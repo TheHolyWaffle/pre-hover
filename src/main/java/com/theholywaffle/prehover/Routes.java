@@ -248,7 +248,7 @@ public class Routes implements TransitionTracker.Listener
 		WorldView worldView = client.getTopLevelWorldView();
 		for (WorldPoint p : worldTiles(snapshot.getLocation()))
 		{
-			TileObject o = SceneReader.object(worldView, p, snapshot.getObjectId());
+			TileObject o = SceneReader.object(client, worldView, p, snapshot.getObjectId());
 			if (o != null)
 			{
 				return o;
@@ -351,12 +351,20 @@ public class Routes implements TransitionTracker.Listener
 		{
 			return;
 		}
-		int id = event.getIdentifier();
+		int examined = event.getIdentifier();
 		Tile location = objectTile(event.getActionParam0(), event.getActionParam1());
+		// Examine carries the ID of the form a multiloc shows; store the base ID the scene and other clicks use.
+		TileObject object = find(new ObjectSnapshot(examined, location));
+		int id = object == null ? examined : object.getId();
 		Target existing = book.targetWith(d, id, location);
+		if (existing == null && id != examined)
+		{
+			existing = book.targetWith(d, examined, location);
+		}
 		if (existing != null)
 		{
-			addEntry("Pre-hover off", event.getTarget(), e -> remove(existing));
+			Target off = existing;
+			addEntry("Pre-hover off", event.getTarget(), e -> remove(off));
 			return;
 		}
 		String name = Text.removeTags(event.getTarget());
@@ -404,7 +412,7 @@ public class Routes implements TransitionTracker.Listener
 				Tile t = new Tile(location.getX() + dx, location.getY() + dy, location.getPlane());
 				for (WorldPoint p : worldTiles(t))
 				{
-					if (SceneReader.object(worldView, p, id) != null)
+					if (SceneReader.object(client, worldView, p, id) != null)
 					{
 						out.add(t);
 						break;

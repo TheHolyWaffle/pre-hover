@@ -13,6 +13,7 @@ import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
 import net.runelite.api.GroundObject;
 import net.runelite.api.Model;
+import net.runelite.api.ObjectComposition;
 import net.runelite.api.Perspective;
 import net.runelite.api.Renderable;
 import net.runelite.api.Tile;
@@ -43,8 +44,11 @@ public final class SceneReader
 		return LocalPoint.fromWorld(worldView, tile.getX(), tile.getY());
 	}
 
-	/** The object with {@code id} on {@code tile}, or null. */
-	public static TileObject object(WorldView worldView, WorldPoint tile, int id)
+	/**
+	 * The object on {@code tile} that is {@code id}, or null. An object that changes form (a multiloc) also matches
+	 * the IDs of its forms: Examine menu entries carry the form's ID, the scene the base one.
+	 */
+	public static TileObject object(Client client, WorldView worldView, WorldPoint tile, int id)
 	{
 		LocalPoint local = local(worldView, tile);
 		if (local == null || tile.getPlane() < 0 || tile.getPlane() >= Constants.MAX_Z)
@@ -58,19 +62,40 @@ public final class SceneReader
 		}
 		for (GameObject o : t.getGameObjects())
 		{
-			if (o != null && o.getId() == id)
+			if (o != null && is(client, o, id))
 			{
 				return o;
 			}
 		}
 		for (TileObject o : new TileObject[]{t.getWallObject(), t.getDecorativeObject(), t.getGroundObject()})
 		{
-			if (o != null && o.getId() == id)
+			if (o != null && is(client, o, id))
 			{
 				return o;
 			}
 		}
 		return null;
+	}
+
+	private static boolean is(Client client, TileObject o, int id)
+	{
+		if (o.getId() == id)
+		{
+			return true;
+		}
+		ObjectComposition c = client.getObjectDefinition(o.getId());
+		if (c == null || c.getImpostorIds() == null)
+		{
+			return false;
+		}
+		for (int form : c.getImpostorIds())
+		{
+			if (form == id)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Height of the ground the camera follows on {@code plane} at {@code point}; negative is up. */

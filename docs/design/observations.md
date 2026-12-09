@@ -160,6 +160,17 @@ RuneLite or the game changes.
 - To check live: the per-tile result above (crosshair on the shelves for the whole 50–300 ms window from covered
   tiles) should go from 6 of 9 to (nearly) all, and the coverage shown may drop a little.
 
+**POH altar never drawn** (reported 2026-12-09; fix built, **not verified live yet**)
+
+- The Digsite pendant and the pool drew, the Altar of the Occult didn't. Its stored target had no snapshot and the
+  live lookup never found it: it was stored under ID 31858, which nothing in the scene has.
+- The altar is a multiloc. The Examine menu entry (which shift-right-click "Pre-hover" hangs off) carries the ID of
+  the form it currently shows; `GameObject.getId()` and every other click carry the base ID. RuneLite's Object
+  Indicators plugin handles the same thing by also matching the base object's impostor IDs.
+- Fix: object lookups also match a multiloc's impostor IDs, and new manual targets store the base ID. The existing
+  altar target keeps working without re-adding it; it gets its snapshot on the next arrival in the house, so the
+  first Teleport to House after the fix draws it only after arrival, the ones after that during the cast too.
+
 ## Live scenarios still to run
 
 Step 6 (side panel, import/export) and the aim margin are built and unit-tested but not yet confirmed in the game.
@@ -171,7 +182,8 @@ look at the real dialogs, clipboard and Swing thread.
    Look for: the crosshair sits well inside the shelves' box, not on its edge; fast clicks hit from every tile the
    green region claims to cover.
 2. **Teleport to House with the Digsite pendant target**: 5 casts, clicking the pendant right after the loading
-   screen. Look for: the box stays put through the cast and the loading screen, and clicks hit.
+   screen. Look for: the box stays put through the cast and the loading screen, and clicks hit. Then the same
+   with the Altar of the Occult target: from the second cast on it should draw during the cast.
 3. **Ladders**: the Farming Guild rope ladder, up and down, 5 times each, clicking it again right after arriving,
    once from the tile next to it and once after a 2-tile walk.
 4. **Panel, rename**: open the Pre-Hover side panel, rename a destination (press Enter), then rename another and
