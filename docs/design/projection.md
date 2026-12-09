@@ -37,6 +37,12 @@ live model, or `Perspective.localToCanvas` per vertex for a stored snapshot.
   arrival, where measured clicks land (the target at 150 ms if nothing stays); *After camera
   settles* is the target once the camera has stopped. After arrival Pre-Hover draws the live
   clickbox. Long teleports jump the camera, so there both settings draw the same.
+- **Predict from where the transition starts, not from where the player is.** Each trigger learns
+  its departure tile (where the player stood when the transition moved them). The camera settles
+  there while the transition's animation plays (2+ ticks, so ~2% of the gap is left). So the box
+  depends only on that tile and the camera angle, and holds still while the player walks up to the
+  ladder, which is what lets the mouse rest on it. Without a known departure tile, Pre-Hover models
+  the walk to the walk destination instead; that box drifts a few px per frame.
 - **Self-calibrate at runtime** (`FocalPointCalibration`). When the camera hasn't moved for ~15
   frames and the player hasn't moved for ≥ 2 ticks, the camera axis passes over the player.
   Intersect the axis with the player's position to measure the distance factor and the follow

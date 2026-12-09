@@ -104,3 +104,15 @@ RuneLite or the game changes.
 - The Karuulm elevator ("Activate Elevator") loads a scene but moves the player only 2 tiles. Then the
   game walks the player on and into the dungeon with no further click.
 - Fairy ring in the POH: "Use code" and "Confirm" are two widget clicks. The trigger is the pair.
+
+**Learned ladder route** (Farming Guild rope ladder, learned after 3 first clicks each way)
+
+- With the box predicted from the departure tile, it holds still from the click to arrival: at most
+  1–2 px between frames, including walk-ups of 1–2 tiles (3–4 ticks from click to arrival). Predicting
+  from the player's walk instead moved it up to 3 px per frame, and the player noticed the drift.
+- Fast clicks 196–378 ms after arrival all landed inside the box and on the ladder (15 of 15).
+- At the top of the ladder the player stands one tile from it. Clicking it sets
+  `getLocalDestinationLocation()` on the ladder's tile although the player doesn't walk, so the
+  destination is only a walk while the player actually moves.
+- Players click the ladder again within ~300 ms of arriving. A new click must end the previous
+  route's after-arrival display right away, or the next box shows up late.
