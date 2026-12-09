@@ -4,6 +4,7 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.Shape;
 import javax.inject.Inject;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
@@ -36,8 +37,10 @@ class PreHoverOverlay extends Overlay
 			return null;
 		}
 		Color color = config.highlightColor();
-		graphics.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha() / 3));
-		graphics.fill(prediction.getClickbox());
+		Shape fill = prediction.getAim() != null ? prediction.getAim() : prediction.getClickbox();
+		graphics.setColor(prediction.getAim() != null ? color
+			: new Color(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha() / 3));
+		graphics.fill(fill);
 		graphics.setColor(color);
 		graphics.setStroke(OUTLINE);
 		graphics.draw(prediction.getClickbox());

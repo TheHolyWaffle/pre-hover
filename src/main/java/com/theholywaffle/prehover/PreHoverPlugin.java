@@ -47,6 +47,13 @@ public class PreHoverPlugin extends Plugin
 	private static final int ROUTE_TIMEOUT_TICKS = 30;
 	/** Keep drawing this long after arrival, so the click can land. */
 	private static final int SHOW_AFTER_ARRIVAL_TICKS = 3;
+	/**
+	 * When clicks land after arrival, in ms. The camera is still easing then, so aim where the target stays from the
+	 * earliest to the latest; the outline shows it at the typical one.
+	 */
+	private static final double CLICK_EARLIEST_MS = 50;
+	private static final double CLICK_TYPICAL_MS = 150;
+	private static final double CLICK_LATEST_MS = 300;
 
 	@Inject
 	private Client client;
@@ -221,7 +228,7 @@ public class PreHoverPlugin extends Plugin
 		if (routeArrivalTick >= 0)
 		{
 			Shape live = routeTarget.getClickbox();
-			return live == null ? null : new Prediction(routeTarget, landing, null, live);
+			return live == null ? null : new Prediction(routeTarget, landing, null, live, null);
 		}
 		WorldView worldView = client.getTopLevelWorldView();
 		LocalPoint local = SceneReader.local(worldView, landing);
@@ -229,10 +236,35 @@ public class PreHoverPlugin extends Plugin
 		{
 			return null;
 		}
-		CameraState camera = calibration.getModel().cameraAfterArrival(SceneReader.camera(client), local.getX(),
-			local.getY(), SceneReader.ground(client, worldView, landing.getPlane()), 0);
-		Shape clickbox = clickbox(camera, SceneReader.models(routeTarget));
-		return clickbox == null ? null : new Prediction(routeTarget, landing, camera, clickbox);
+		CameraState now = SceneReader.camera(client);
+		FocalPointModel.Ground ground = SceneReader.ground(client, worldView, landing.getPlane());
+		List<PlacedModel> models = SceneReader.models(routeTarget);
+		CameraState middle = null;
+		Shape clickbox = null;
+		Area aim = null;
+		for (double ms : new double[]{CLICK_EARLIEST_MS, CLICK_TYPICAL_MS, CLICK_LATEST_MS})
+		{
+			CameraState camera = calibration.getModel().cameraAfterArrival(now, local.getX(), local.getY(), ground, ms);
+			Shape box = clickbox(camera, models);
+			if (box == null)
+			{
+				return null;
+			}
+			if (ms == CLICK_TYPICAL_MS)
+			{
+				middle = camera;
+				clickbox = box;
+			}
+			if (aim == null)
+			{
+				aim = new Area(box);
+			}
+			else
+			{
+				aim.intersect(new Area(box));
+			}
+		}
+		return new Prediction(routeTarget, landing, middle, clickbox, aim.isEmpty() ? null : aim);
 	}
 
 	public static Shape clickbox(CameraState camera, List<PlacedModel> models)
