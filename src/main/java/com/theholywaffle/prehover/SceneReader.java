@@ -8,12 +8,14 @@ import java.util.ArrayList;
 import java.util.List;
 import net.runelite.api.AABB;
 import net.runelite.api.Client;
+import net.runelite.api.Constants;
 import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
 import net.runelite.api.GroundObject;
 import net.runelite.api.Model;
 import net.runelite.api.Perspective;
 import net.runelite.api.Renderable;
+import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
 import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
@@ -39,6 +41,36 @@ public final class SceneReader
 	{
 		// The WorldPoint overload returns null for tiles on another plane than the player's.
 		return LocalPoint.fromWorld(worldView, tile.getX(), tile.getY());
+	}
+
+	/** The object with {@code id} on {@code tile}, or null. */
+	public static TileObject object(WorldView worldView, WorldPoint tile, int id)
+	{
+		LocalPoint local = local(worldView, tile);
+		if (local == null || tile.getPlane() < 0 || tile.getPlane() >= Constants.MAX_Z)
+		{
+			return null;
+		}
+		Tile t = worldView.getScene().getTiles()[tile.getPlane()][local.getSceneX()][local.getSceneY()];
+		if (t == null)
+		{
+			return null;
+		}
+		for (GameObject o : t.getGameObjects())
+		{
+			if (o != null && o.getId() == id)
+			{
+				return o;
+			}
+		}
+		for (TileObject o : new TileObject[]{t.getWallObject(), t.getDecorativeObject(), t.getGroundObject()})
+		{
+			if (o != null && o.getId() == id)
+			{
+				return o;
+			}
+		}
+		return null;
 	}
 
 	/** Height of the ground the camera follows on {@code plane} at {@code point}; negative is up. */

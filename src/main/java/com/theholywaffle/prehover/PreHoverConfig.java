@@ -5,6 +5,7 @@ import net.runelite.client.config.Alpha;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.Range;
 
 @ConfigGroup(PreHoverConfig.GROUP)
 public interface PreHoverConfig extends Config
@@ -33,5 +34,29 @@ public interface PreHoverConfig extends Config
 	default AimTiming aimTiming()
 	{
 		return AimTiming.FAST_CLICK;
+	}
+
+	@ConfigItem(
+		keyName = "learnTargets",
+		name = "Learn targets automatically",
+		description = "After the same object is the first thing you click after arriving somewhere "
+			+ "3 times, show it during that transition from then on",
+		position = 2
+	)
+	default boolean learnTargets()
+	{
+		return true;
+	}
+
+	@Range(min = 1, max = 20)
+	@ConfigItem(
+		keyName = "minArrivals",
+		name = "Arrivals before predicting",
+		description = "How many times a click must have led to the same place before Pre-Hover predicts it",
+		position = 3
+	)
+	default int minArrivals()
+	{
+		return 1;
 	}
 }

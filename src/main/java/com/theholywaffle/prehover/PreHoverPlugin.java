@@ -1,34 +1,41 @@
 package com.theholywaffle.prehover;
 
+import com.google.gson.Gson;
 import com.google.inject.Provides;
 import com.theholywaffle.prehover.projection.CameraState;
 import com.theholywaffle.prehover.projection.Clickbox;
 import com.theholywaffle.prehover.projection.FocalPointCalibration;
 import com.theholywaffle.prehover.projection.FocalPointModel;
 import com.theholywaffle.prehover.projection.PlacedModel;
+import com.theholywaffle.prehover.route.Arrival;
+import com.theholywaffle.prehover.route.Destination;
+import com.theholywaffle.prehover.route.RouteBook;
+import com.theholywaffle.prehover.route.Target;
+import com.theholywaffle.prehover.route.Tile;
 import java.awt.Shape;
 import java.awt.geom.Area;
 import java.util.List;
+import java.util.Map;
 import javax.inject.Inject;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
-import net.runelite.api.MenuAction;
 import net.runelite.api.Player;
-import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.GraphicChanged;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
@@ -57,6 +64,10 @@ public class PreHoverPlugin extends Plugin
 	private static final double CLICK_EARLIEST_MS = 50;
 	private static final double CLICK_TYPICAL_MS = 150;
 	private static final double CLICK_LATEST_MS = 300;
+	private static final double TICK_MS = 600;
+	/** Local units per ms, walking and running. */
+	private static final double WALK_SPEED = 128 / TICK_MS;
+	private static final double RUN_SPEED = 256 / TICK_MS;
 
 	@Inject
 	private Client client;
@@ -70,6 +81,15 @@ public class PreHoverPlugin extends Plugin
 	@Inject
 	private PreHoverOverlay overlay;
 
+	@Inject
+	private ConfigManager configManager;
+
+	@Inject
+	private Gson gson;
+
+	@Inject
+	private ChatMessageManager chatMessageManager;
+
 	@Getter
 	private FocalPointCalibration calibration;
 	private CameraState lastFrameCamera;
@@ -78,12 +98,18 @@ public class PreHoverPlugin extends Plugin
 	private int stillTicks;
 	private boolean calibratedThisStill;
 
-	private HardcodedRoutes.Route route;
+	@Getter
+	private Routes routes;
+	private RouteBook.Route route;
 	private TileObject routeTarget;
-	private int routeClickTick;
+	private WorldPoint routeLanding;
 	private int routeArrivalTick;
+	private Arrival handledArrival;
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
+	/** Tiles the player moved on the last tick: 2 when running. */
+	private int stepTiles;
+	private long tickMs;
 
 	@Override
 	protected void startUp()
@@ -95,6 +121,10 @@ public class PreHoverPlugin extends Plugin
 		stillTicks = 0;
 		calibratedThisStill = false;
 		fading = false;
+		stepTiles = 0;
+		tickMs = System.currentTimeMillis();
+		handledArrival = null;
+		routes = new Routes(client, config, configManager, gson, chatMessageManager);
 		clearRoute();
 		overlayManager.add(overlay);
 	}
@@ -114,6 +144,7 @@ public class PreHoverPlugin extends Plugin
 			// TileObjects don't survive a scene load.
 			routeTarget = null;
 			lastTile = null;
+			routes.getTracker().loading();
 		}
 	}
 
@@ -157,8 +188,37 @@ public class PreHoverPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onAnimationChanged(AnimationChanged event)
+	{
+		Player player = client.getLocalPlayer();
+		if (event.getActor() != player || player == null)
+		{
+			return;
+		}
+		if (player.getAnimation() == -1)
+		{
+			routes.getTracker().animationEnded(client.getTickCount());
+		}
+		else
+		{
+			routes.getTracker().animationStarted(client.getTickCount(), player.getSpotAnims().iterator().hasNext());
+		}
+	}
+
+	@Subscribe
+	public void onGraphicChanged(GraphicChanged event)
+	{
+		Player player = client.getLocalPlayer();
+		if (event.getActor() == player && player != null)
+		{
+			routes.getTracker().spotAnimChanged(player.getSpotAnims().iterator().hasNext());
+		}
+	}
+
+	@Subscribe
 	public void onGameTick(GameTick event)
 	{
+		tickMs = System.currentTimeMillis();
 		Player player = client.getLocalPlayer();
 		if (player == null)
 		{
@@ -168,39 +228,25 @@ public class PreHoverPlugin extends Plugin
 		if (tile.equals(lastTile))
 		{
 			stillTicks++;
+			stepTiles = 0;
 		}
 		else
 		{
+			stepTiles = lastTile == null || lastTile.getPlane() != tile.getPlane() ? 0 : lastTile.distanceTo2D(tile);
 			stillTicks = 0;
 			calibratedThisStill = false;
 		}
 		lastTile = tile;
 		calibrate(player);
-		updateRoute(tile);
+		routes.tick(player);
+		updateRoute();
 	}
 
 	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
-		if (!isObjectAction(event.getMenuAction()))
-		{
-			return;
-		}
-		WorldView worldView = client.getTopLevelWorldView();
-		WorldPoint clicked = WorldPoint.fromScene(worldView, event.getParam0(), event.getParam1(), worldView.getPlane());
-		for (HardcodedRoutes.Route r : HardcodedRoutes.routes())
-		{
-			if (r.getTriggerId() == event.getId() && r.getTriggerTile().equals(clicked))
-			{
-				TileObject target = findObject(worldView, r.getTargetTile(), r.getTargetId());
-				log.debug("Route from {} armed, target {}", clicked, target != null ? "found" : "missing");
-				route = r;
-				routeTarget = target;
-				routeClickTick = client.getTickCount();
-				routeArrivalTick = -1;
-				return;
-			}
-		}
+		routes.clicked(event);
+		updateRoute();
 	}
 
 	private void calibrate(Player player)
@@ -219,63 +265,122 @@ public class PreHoverPlugin extends Plugin
 		}
 	}
 
-	private void updateRoute(WorldPoint tile)
+	private void updateRoute()
 	{
-		if (route == null)
-		{
-			return;
-		}
 		int tick = client.getTickCount();
-		if (routeArrivalTick < 0 && tile.equals(route.getLanding()))
+		Arrival arrival = routes.getLastArrival();
+		if (arrival != null && arrival != handledArrival)
 		{
-			routeArrivalTick = tick;
+			handledArrival = arrival;
+			if (route != null)
+			{
+				routeArrivalTick = arrival.getTick();
+			}
 		}
-		// The scene stays black for a few ticks after some arrivals; the marker is all the player sees then.
-		boolean expired = !fading && (routeArrivalTick >= 0
-			? tick - routeArrivalTick > SHOW_AFTER_ARRIVAL_TICKS
-			: tick - routeClickTick > ROUTE_TIMEOUT_TICKS);
-		if (expired)
+		if (routeArrivalTick >= 0)
+		{
+			boolean clickedOn = !routes.getTracker().getPending().isEmpty()
+				&& routes.getTracker().getPendingClickTick() > routeArrivalTick;
+			// The scene stays black for a few ticks after some arrivals; the marker is all the player sees then.
+			if (clickedOn || !fading && tick - routeArrivalTick > SHOW_AFTER_ARRIVAL_TICKS)
+			{
+				clearRoute();
+			}
+			else
+			{
+				if (routeTarget == null)
+				{
+					// After a scene load the target is only now in the scene.
+					routeTarget = findTarget(route.getDestination());
+					routeLanding = landing(route.getDestination());
+				}
+				return;
+			}
+		}
+
+		RouteBook.Route next = routes.predict();
+		if (next == null || tick - routes.getTracker().getPendingClickTick() > ROUTE_TIMEOUT_TICKS)
 		{
 			clearRoute();
+			return;
 		}
+		if (route == null || next.getDestination() != route.getDestination() || routeTarget == null)
+		{
+			routeTarget = findTarget(next.getDestination());
+			routeLanding = landing(next.getDestination());
+		}
+		route = next;
+	}
+
+	private TileObject findTarget(Destination d)
+	{
+		for (Target t : routes.getBook().targetsAt(d))
+		{
+			TileObject o = routes.find(t);
+			if (o != null)
+			{
+				return o;
+			}
+		}
+		return null;
+	}
+
+	/** The tile most arrivals at {@code d} landed on, in today's world coordinates. */
+	private WorldPoint landing(Destination d)
+	{
+		String best = null;
+		int bestCount = 0;
+		for (Map.Entry<String, Integer> e : d.getLandings().entrySet())
+		{
+			if (e.getValue() > bestCount)
+			{
+				best = e.getKey();
+				bestCount = e.getValue();
+			}
+		}
+		List<WorldPoint> tiles = best == null ? List.of() : routes.worldTiles(Tile.parse(best));
+		return tiles.isEmpty() ? null : tiles.get(0);
 	}
 
 	private void clearRoute()
 	{
 		route = null;
 		routeTarget = null;
+		routeLanding = null;
 		routeArrivalTick = -1;
 	}
 
-	/** The current route's target as it will look the moment the player arrives, for this frame. */
+	/** The current route's target as it will look when the player clicks it after arriving, for this frame. */
 	public Prediction predict()
 	{
-		if (route == null || routeTarget == null)
+		if (route == null || routeTarget == null || routeLanding == null)
 		{
 			return null;
 		}
-		WorldPoint landing = route.getLanding();
 		if (routeArrivalTick >= 0)
 		{
 			Shape live = routeTarget.getClickbox();
-			return live == null ? null : new Prediction(routeTarget, landing, null, live);
+			return live == null ? null : new Prediction(routeTarget, routeLanding, null, live);
 		}
 		WorldView worldView = client.getTopLevelWorldView();
-		LocalPoint local = SceneReader.local(worldView, landing);
-		if (local == null)
+		LocalPoint local = SceneReader.local(worldView, routeLanding);
+		Player player = client.getLocalPlayer();
+		if (local == null || player == null)
 		{
 			return null;
 		}
 		CameraState now = SceneReader.camera(client);
-		FocalPointModel.Ground ground = SceneReader.ground(client, worldView, landing.getPlane());
+		FocalPointModel.Ground ground = SceneReader.ground(client, worldView, routeLanding.getPlane());
 		List<PlacedModel> models = SceneReader.models(routeTarget);
 		FocalPointModel model = calibration.getModel();
+		FocalPointModel.Approach approach = approach(player);
+		double msUntil = msUntilArrival(approach);
 		if (config.aimTiming() == AimTiming.CAMERA_SETTLED)
 		{
-			CameraState settled = model.cameraAfterArrival(now, local.getX(), local.getY(), ground,
+			CameraState settled = model.cameraAfterArrival(now, approach, msUntil, local.getX(), local.getY(), ground,
 				Double.POSITIVE_INFINITY);
 			Shape clickbox = clickbox(settled, models);
-			return clickbox == null ? null : new Prediction(routeTarget, landing, settled, clickbox);
+			return clickbox == null ? null : new Prediction(routeTarget, routeLanding, settled, clickbox);
 		}
 
 		CameraState typical = null;
@@ -283,7 +388,8 @@ public class PreHoverPlugin extends Plugin
 		Area stays = null;
 		for (double ms : new double[]{CLICK_EARLIEST_MS, CLICK_TYPICAL_MS, CLICK_LATEST_MS})
 		{
-			CameraState camera = model.cameraAfterArrival(now, local.getX(), local.getY(), ground, ms);
+			CameraState camera = model.cameraAfterArrival(now, approach, msUntil, local.getX(), local.getY(), ground,
+				ms);
 			Shape box = clickbox(camera, models);
 			if (box == null)
 			{
@@ -303,7 +409,32 @@ public class PreHoverPlugin extends Plugin
 				stays.intersect(new Area(box));
 			}
 		}
-		return new Prediction(routeTarget, landing, typical, stays.isEmpty() ? typicalBox : stays);
+		return new Prediction(routeTarget, routeLanding, typical, stays.isEmpty() ? typicalBox : stays);
+	}
+
+	/** Where the player walks before the transition starts: to the walk destination, if any. */
+	private FocalPointModel.Approach approach(Player player)
+	{
+		LocalPoint from = player.getLocalLocation();
+		LocalPoint to = client.getLocalDestinationLocation();
+		if (to == null || to.equals(from))
+		{
+			return FocalPointModel.Approach.standingAt(from.getX(), from.getY());
+		}
+		double speed = stepTiles >= 2 ? RUN_SPEED : WALK_SPEED;
+		double distance = Math.hypot(to.getX() - from.getX(), to.getY() - from.getY());
+		return new FocalPointModel.Approach(from.getX(), from.getY(), to.getX(), to.getY(), distance / speed);
+	}
+
+	/** Time until the transition moves the player: the walk there, then the learned delay after the last step. */
+	private double msUntilArrival(FocalPointModel.Approach approach)
+	{
+		int tick = client.getTickCount();
+		double startTick = approach.getWalkMs() > 0
+			? tick + Math.ceil(approach.getWalkMs() / TICK_MS)
+			: Math.max(routes.getTracker().getPendingClickTick(), routes.getTracker().getLastMoveTick());
+		double ms = (startTick + route.getTailTicks() - tick) * TICK_MS - (System.currentTimeMillis() - tickMs);
+		return Math.max(0, ms);
 	}
 
 	public static Shape clickbox(CameraState camera, List<PlacedModel> models)
@@ -329,50 +460,6 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		return union;
-	}
-
-	private static boolean isObjectAction(MenuAction action)
-	{
-		switch (action)
-		{
-			case GAME_OBJECT_FIRST_OPTION:
-			case GAME_OBJECT_SECOND_OPTION:
-			case GAME_OBJECT_THIRD_OPTION:
-			case GAME_OBJECT_FOURTH_OPTION:
-			case GAME_OBJECT_FIFTH_OPTION:
-				return true;
-			default:
-				return false;
-		}
-	}
-
-	private static TileObject findObject(WorldView worldView, WorldPoint tile, int id)
-	{
-		LocalPoint local = SceneReader.local(worldView, tile);
-		if (local == null)
-		{
-			return null;
-		}
-		Tile t = worldView.getScene().getTiles()[tile.getPlane()][local.getSceneX()][local.getSceneY()];
-		if (t == null)
-		{
-			return null;
-		}
-		for (GameObject o : t.getGameObjects())
-		{
-			if (o != null && o.getId() == id)
-			{
-				return o;
-			}
-		}
-		for (TileObject o : new TileObject[]{t.getWallObject(), t.getDecorativeObject(), t.getGroundObject()})
-		{
-			if (o != null && o.getId() == id)
-			{
-				return o;
-			}
-		}
-		return null;
 	}
 
 	@Provides
