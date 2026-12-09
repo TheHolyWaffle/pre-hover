@@ -82,10 +82,32 @@ public class TransitionTrackerTest
 		assertEquals(1, sameTile);
 		for (Arrival a : r.landed)
 		{
-			assertEquals("WIDGET:25362448:Teleport Farming cape(t)", trigger(a));
+			assertEquals("TAB:25362448:Teleport Farming cape(t)", trigger(a));
 			assertTrue(a.getLanding().toString(), a.getLanding().getX() >= 1247 && a.getLanding().getX() <= 1249);
 			assertTrue(a.getLanding().getY() >= 3724 && a.getLanding().getY() <= 3726);
 		}
 		assertEquals(9, r.landed.size());
+	}
+
+	@Test
+	public void aSpellAfterAnObjectClickStartsItsOwnChain()
+	{
+		Replay r = new Replay();
+		ClickKey search = new ClickKey(ClickKey.Kind.OBJECT, 34506, "Search", new Tile(1246, 3733, 0));
+		ClickKey cape = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport Farming cape(t)", null);
+		r.tracker.click(search, 100);
+		r.tracker.click(cape, 104);
+		assertEquals(List.of(cape), r.tracker.getPending());
+	}
+
+	@Test
+	public void aMenuPickAfterAnObjectClickContinuesItsChain()
+	{
+		Replay r = new Replay();
+		ClickKey tree = new ClickKey(ClickKey.Kind.OBJECT, 33733, "Travel", new Tile(1250, 3750, 0));
+		ClickKey pick = new ClickKey(ClickKey.Kind.WIDGET, 12255235, "Continue", null);
+		r.tracker.click(tree, 100);
+		r.tracker.click(pick, 104);
+		assertEquals(List.of(tree, pick), r.tracker.getPending());
 	}
 }

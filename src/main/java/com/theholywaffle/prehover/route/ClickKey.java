@@ -14,6 +14,9 @@ public class ClickKey
 		OBJECT,
 		NPC,
 		ITEM,
+		/** A spell, worn item or other side-panel button: always starts a chain. */
+		TAB,
+		/** A button in a menu an earlier click opened (fairy ring code, jewellery box): continues a chain. */
 		WIDGET,
 		DIALOG
 	}
@@ -28,6 +31,12 @@ public class ClickKey
 	public boolean isRoot()
 	{
 		return kind != Kind.DIALOG;
+	}
+
+	/** Whether this click can continue the chain before it. */
+	public boolean continuesChain()
+	{
+		return kind == Kind.WIDGET || kind == Kind.DIALOG;
 	}
 
 	@Override

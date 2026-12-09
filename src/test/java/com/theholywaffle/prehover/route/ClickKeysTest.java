@@ -18,7 +18,7 @@ public class ClickKeysTest
 	@Test
 	public void spellsAndWornItemsAreKeyedOnWidgetAndName()
 	{
-		assertEquals("WIDGET:14286882:Cast Teleport to House", ClickKeys.key(MenuAction.CC_OP, 1, -1, "Cast",
+		assertEquals("TAB:14286882:Cast Teleport to House", ClickKeys.key(MenuAction.CC_OP, 1, -1, "Cast",
 			"Teleport to House", -1, 14286882, null, -1).toString());
 		assertEquals("WIDGET:26083354:Confirm", ClickKeys.key(MenuAction.CC_OP, 1, -1, "Confirm", "", -1, 26083354,
 			null, -1).toString());

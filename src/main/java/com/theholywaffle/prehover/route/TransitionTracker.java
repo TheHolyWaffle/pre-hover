@@ -97,8 +97,7 @@ public class TransitionTracker
 			chain.clear();
 			return;
 		}
-		boolean continues = !chain.isEmpty() && tick - lastClickTick <= CHAIN_STEP_TICKS
-			&& (key.getKind() == ClickKey.Kind.WIDGET || key.getKind() == ClickKey.Kind.DIALOG)
+		boolean continues = !chain.isEmpty() && tick - lastClickTick <= CHAIN_STEP_TICKS && key.continuesChain()
 			&& !key.equals(chain.get(chain.size() - 1));
 		if (!continues)
 		{

@@ -91,9 +91,17 @@ public final class ClickKeys
 					return new ClickKey(ClickKey.Kind.ITEM, itemId, option, null);
 				}
 				// Worn items and spells have no item ID here; the target names the item or spell.
-				return new ClickKey(ClickKey.Kind.WIDGET, param1, target.isEmpty() ? option : option + " " + target,
-					null);
+				return new ClickKey(isSidePanel(param1) ? ClickKey.Kind.TAB : ClickKey.Kind.WIDGET, param1,
+					target.isEmpty() ? option : option + " " + target, null);
 		}
+	}
+
+	/** Spells, worn items, inventory and prayers: clicked on their own, never as a step of a menu. */
+	private static boolean isSidePanel(int widgetId)
+	{
+		int group = widgetId >>> 16;
+		return group == InterfaceID.MAGIC_SPELLBOOK || group == InterfaceID.WORNITEMS
+			|| group == InterfaceID.INVENTORY || group == InterfaceID.PRAYERBOOK;
 	}
 
 	/** Side-panel tab buttons and the like sit on the top-level interface. */
