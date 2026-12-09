@@ -10,15 +10,28 @@ import net.runelite.api.Perspective;
  * <p>
  * Measured: {@code distance = distanceScale * (600 + 3 * pitch)} with pitch in 2048ths of a turn and
  * {@code followHeight = followBase + 36 * ln(scale)}.
+ * <p>
+ * The focal point doesn't jump with the player. Horizontally it closes 1/16 of the gap every 20 ms client cycle
+ * (~86% per tick), unless the gap is over {@link #SNAP_DISTANCE} on an axis. Its height is always the ground under
+ * it, so a plane change moves it up or down at once.
  */
 @Value
 public class FocalPointModel
 {
 	public static final double DEFAULT_DISTANCE_SCALE = 1.25;
-	public static final double DEFAULT_FOLLOW_BASE = 0;
+	public static final double DEFAULT_FOLLOW_BASE = -164;
 	public static final double FOLLOW_PER_LN_SCALE = 36.0;
 	private static final double DISTANCE_BASE = 600;
 	private static final double DISTANCE_PER_PITCH_UNIT = 3;
+	static final double EASE_PER_CYCLE = 15.0 / 16;
+	static final double CYCLE_MS = 20;
+	static final double SNAP_DISTANCE = 500;
+
+	/** Height of the ground at a local point on the plane the player will stand on; negative is up. */
+	public interface Ground
+	{
+		double at(double x, double y);
+	}
 
 	public static final FocalPointModel DEFAULT = new FocalPointModel(DEFAULT_DISTANCE_SCALE, DEFAULT_FOLLOW_BASE);
 
@@ -57,6 +70,29 @@ public class FocalPointModel
 	public double[] focusAt(double x, double y, double ground, int scale)
 	{
 		return new double[]{x, y, ground - followHeight(scale)};
+	}
+
+	/** Horizontal focal point {@code ms} after the player appeared at ({@code x}, {@code y}). */
+	public static double[] easedFocus(double fromX, double fromY, double x, double y, double ms)
+	{
+		if (Math.abs(fromX - x) > SNAP_DISTANCE || Math.abs(fromY - y) > SNAP_DISTANCE)
+		{
+			return new double[]{x, y};
+		}
+		double left = Math.pow(EASE_PER_CYCLE, Math.max(0, ms) / CYCLE_MS);
+		return new double[]{x + (fromX - x) * left, y + (fromY - y) * left};
+	}
+
+	/**
+	 * The camera {@code ms} after the player appears at local ({@code x}, {@code y}), if the focal point is where
+	 * {@code now} has it when they do.
+	 */
+	public CameraState cameraAfterArrival(CameraState now, double x, double y, Ground ground, double ms)
+	{
+		double[] from = focus(now);
+		double[] xy = easedFocus(from[0], from[1], x, y, ms);
+		double z = ground.at(xy[0], xy[1]) - followHeight(now.getScale());
+		return now.translate(xy[0] - from[0], xy[1] - from[1], z - from[2]);
 	}
 
 	/**

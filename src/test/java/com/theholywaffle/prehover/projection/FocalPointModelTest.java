@@ -2,6 +2,7 @@ package com.theholywaffle.prehover.projection;
 
 import com.theholywaffle.prehover.projection.Cameras.StillSample;
 import java.util.List;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import org.junit.Test;
 
@@ -70,5 +71,39 @@ public class FocalPointModelTest
 		assertEquals(settled.getX(), predicted.getX(), 0.01);
 		assertEquals(settled.getY(), predicted.getY(), 0.01);
 		assertEquals(settled.getZ(), predicted.getZ(), 0.01);
+	}
+
+	/** Focal x on the ticks after a recorded climb up the Farming Guild rope ladder; it ends at 7231.7. */
+	@Test
+	public void easesLikeTheRecordedClimb()
+	{
+		double target = 7231.7;
+		assertEquals(7248.6, FocalPointModel.easedFocus(7352.5, 0, target, 0, 600)[0], 1.5);
+		assertEquals(7233.9, FocalPointModel.easedFocus(7248.6, 0, target, 0, 600)[0], 1.0);
+	}
+
+	@Test
+	public void snapsWhenTheJumpIsLong()
+	{
+		assertArrayEquals(new double[]{9000, 7000}, FocalPointModel.easedFocus(7000, 7000, 9000, 7000, 0), 0);
+	}
+
+	@Test
+	public void arrivalInstantKeepsTheFocusButTakesTheNewGround()
+	{
+		FocalPointModel model = new FocalPointModel(1.25, -164);
+		CameraState now = Cameras.looking(model.focusAt(7104, 6848, -160, 500), 1.0f, 0.5f, 500, model.distance(1.0f));
+		FocalPointModel.Ground upstairs = (x, y) -> -1056;
+
+		CameraState instant = model.cameraAfterArrival(now, 7104 - 128, 6848, upstairs, 0);
+		assertEquals(now.getX(), instant.getX(), 0.01);
+		assertEquals(now.getY(), instant.getY(), 0.01);
+		assertEquals(now.getZ() - 896, instant.getZ(), 0.01);
+
+		CameraState settled = model.cameraAfterArrival(now, 7104 - 128, 6848, upstairs, 5000);
+		CameraState expected = model.cameraAt(now, 7104 - 128, 6848, -1056);
+		assertEquals(expected.getX(), settled.getX(), 0.01);
+		assertEquals(expected.getY(), settled.getY(), 0.01);
+		assertEquals(expected.getZ(), settled.getZ(), 0.01);
 	}
 }
