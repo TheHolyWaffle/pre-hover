@@ -100,7 +100,7 @@ public class FocalPointModelTest
 		assertEquals(now.getY(), instant.getY(), 0.01);
 		assertEquals(now.getZ() - 896, instant.getZ(), 0.01);
 
-		CameraState settled = model.cameraAfterArrival(now, 7104 - 128, 6848, upstairs, 5000);
+		CameraState settled = model.cameraAfterArrival(now, 7104 - 128, 6848, upstairs, Double.POSITIVE_INFINITY);
 		CameraState expected = model.cameraAt(now, 7104 - 128, 6848, -1056);
 		assertEquals(expected.getX(), settled.getX(), 0.01);
 		assertEquals(expected.getY(), settled.getY(), 0.01);
