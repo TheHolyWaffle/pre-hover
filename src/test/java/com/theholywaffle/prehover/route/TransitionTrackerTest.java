@@ -125,4 +125,39 @@ public class TransitionTrackerTest
 		r.tracker.click(pick, 104);
 		assertEquals(List.of(tree, pick), r.tracker.getPending());
 	}
+
+	@Test
+	public void anAnimationThatEndsWithoutMovingIsNoTransition()
+	{
+		Replay r = new Replay();
+		Tile pool = new Tile(1922, 7051, 1);
+		ClickKey drink = new ClickKey(ClickKey.Kind.OBJECT, 29241, "Drink", new Tile(1967, 7040, 2));
+		r.tracker.tick(100, pool, pool);
+		r.tracker.click(drink, 101);
+		r.tracker.animationStarted(102, false);
+		r.tracker.tick(102, pool, pool);
+		r.tracker.animationEnded(104);
+		r.tracker.tick(104, pool, pool);
+		r.tracker.tick(105, pool, pool);
+		r.tracker.tick(106, pool, pool);
+		assertTrue(r.tracker.getPending().isEmpty());
+		assertTrue(r.arrived.isEmpty());
+	}
+
+	@Test
+	public void aSpellThatDoesNotStartIsDropped()
+	{
+		Replay r = new Replay();
+		Tile here = new Tile(1922, 7051, 1);
+		ClickKey cast = new ClickKey(ClickKey.Kind.TAB, 14286882, "Cast Teleport to House", null);
+		r.tracker.tick(100, here, here);
+		r.tracker.click(cast, 101);
+		for (int t = 101; t <= 105; t++)
+		{
+			r.tracker.tick(t, here, here);
+		}
+		assertEquals(List.of(cast), r.tracker.getPending());
+		r.tracker.tick(107, here, here);
+		assertTrue(r.tracker.getPending().isEmpty());
+	}
 }

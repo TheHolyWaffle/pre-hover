@@ -201,7 +201,7 @@ public class TransitionTracker
 		{
 			resolveSameTile(tick);
 		}
-		if (!chain.isEmpty() && tick - lastClickTick > CHAIN_TIMEOUT_TICKS)
+		if (!chain.isEmpty() && (tick - lastClickTick > CHAIN_TIMEOUT_TICKS || castDidNotStart(tick)))
 		{
 			chain.clear();
 		}
@@ -209,6 +209,17 @@ public class TransitionTracker
 		{
 			flight = null;
 		}
+	}
+
+	/**
+	 * A spell or item teleport starts its animation right away (or opens a menu, whose click continues the chain).
+	 * Without either it didn't go through: a spell cast where it can't be.
+	 */
+	private boolean castDidNotStart(int tick)
+	{
+		ClickKey last = chain.get(chain.size() - 1);
+		return (last.getKind() == ClickKey.Kind.TAB || last.getKind() == ClickKey.Kind.ITEM)
+			&& tick - lastClickTick > ANIMATION_AFTER_CLICK_TICKS;
 	}
 
 	/** Forced movement while the transition's animation plays, or the POH's settle right after the load. */
@@ -227,6 +238,12 @@ public class TransitionTracker
 			{
 				arrive(tick, lastKey, Arrival.Reason.CAST_SAME_TILE);
 				land();
+			}
+			else
+			{
+				// An animation that ended without moving the player or a teleport graphic (drinking from a pool)
+				// wasn't a transition.
+				flight = null;
 			}
 		}
 	}
