@@ -204,10 +204,47 @@ public class RouteBook
 		targets.remove(target);
 	}
 
+	/** Forgets where arrivals landed at {@code d}, keeping its triggers and targets. */
+	public void resetLandings(Destination d)
+	{
+		d.getLandings().clear();
+		d.getGround().clear();
+		d.getBlocked().clear();
+	}
+
+	/** Removes {@code d} and its targets. */
+	public void forget(Destination d)
+	{
+		destinations.remove(d);
+		targets.removeIf(t -> t.getDestinationId() == d.getId());
+	}
+
 	/** Drops what an older or damaged store can't use. */
 	public void clean()
 	{
+		// Chains recorded before spells, worn items, objects and NPCs always started their own chain.
+		for (Destination d : destinations)
+		{
+			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
+		}
 		targets.removeIf(t -> t.getObjects() == null || t.getObjects().isEmpty() || destination(t.getDestinationId()) == null);
+	}
+
+	private static boolean impossibleChain(String key)
+	{
+		String[] clicks = key.split(CHAIN_SEPARATOR);
+		for (int i = 1; i < clicks.length; i++)
+		{
+			String[] p = clicks[i].split(":", 3);
+			boolean menu = p[0].equals(ClickKey.Kind.DIALOG.name())
+				// Side-panel widgets were recorded as WIDGET before they were told apart.
+				|| p[0].equals(ClickKey.Kind.WIDGET.name()) && !ClickKeys.isSidePanel(Integer.parseInt(p[1]));
+			if (!menu)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Drops the destinations with the fewest arrivals over the cap, with their targets. */

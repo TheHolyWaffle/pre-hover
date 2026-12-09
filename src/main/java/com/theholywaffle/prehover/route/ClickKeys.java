@@ -97,7 +97,7 @@ public final class ClickKeys
 	}
 
 	/** Spells, worn items, inventory and prayers: clicked on their own, never as a step of a menu. */
-	private static boolean isSidePanel(int widgetId)
+	static boolean isSidePanel(int widgetId)
 	{
 		int group = widgetId >>> 16;
 		return group == InterfaceID.MAGIC_SPELLBOOK || group == InterfaceID.WORNITEMS

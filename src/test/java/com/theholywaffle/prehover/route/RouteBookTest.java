@@ -157,4 +157,16 @@ public class RouteBookTest
 		assertEquals(RouteBook.MAX_DESTINATIONS, book.getDestinations().size());
 		assertNull(book.destinationNear(new Tile(0, 0, 0)));
 	}
+
+	@Test
+	public void cleanDropsChainsThatCanNoLongerHappen()
+	{
+		RouteBook book = new RouteBook();
+		ClickKey search = new ClickKey(ClickKey.Kind.OBJECT, 34506, "Search", new Tile(1246, 3733, 0));
+		book.record(List.of(search, CAPE), null, new Tile(1248, 3726, 0), 3);
+		book.record(List.of(RUB, FEROX), null, new Tile(3150, 3635, 0), 4);
+		book.clean();
+		assertNull(book.predict(List.of(search), 1));
+		assertNotNull(book.predict(List.of(RUB, FEROX), 1));
+	}
 }
