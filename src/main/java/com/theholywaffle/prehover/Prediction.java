@@ -2,6 +2,7 @@ package com.theholywaffle.prehover;
 
 import com.theholywaffle.prehover.projection.CameraState;
 import java.awt.Shape;
+import java.awt.geom.Point2D;
 import lombok.Value;
 import net.runelite.api.TileObject;
 import net.runelite.api.coords.WorldPoint;
@@ -17,7 +18,12 @@ public class Prediction
 	WorldPoint landing;
 	/** The camera when the click is expected to land; null once arrived. */
 	CameraState camera;
+	/** Before arrival: every point about as good as {@link #aim}. After: the live clickbox. */
 	Shape clickbox;
+	/** The point that hits from the most landings; null once arrived. */
+	Point2D aim;
+	/** Weighted share of landings where clicking {@link #aim} hits. */
+	double coverage;
 
 	public boolean isLive()
 	{
