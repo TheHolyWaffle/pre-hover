@@ -1,6 +1,6 @@
 # Pre-Hover design
 
-Input for the implementation sessions. Nothing here is built yet.
+Input for the implementation sessions. The build order below says what's built.
 
 ## Goal
 
@@ -38,7 +38,7 @@ actions to the server (see [agents/hub-restrictions.md](agents/hub-restrictions.
 1. Pure projection + focal-point model + calibration, with unit tests. Then a live object in
    case A: prove it on a ladder or stairs with one hardcoded object. Done.
 2. Fades on stairs, ladders and shortcuts: check which layers are still visible. Done.
-3. Detect triggers, transitions and arrivals, and keep the landing histogram.
-4. Geometry snapshots (case B) and the manual shift-right-click flow.
+3. Detect triggers, transitions and arrivals, and keep the landing histogram. Done.
+4. Geometry snapshots (case B) and the manual shift-right-click flow. Done.
 5. The landing-area algorithm.
 6. Learn-by-doing, the side panel, import/export.

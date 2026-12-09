@@ -116,3 +116,15 @@ RuneLite or the game changes.
   destination is only a walk while the player actually moves.
 - Players click the ladder again within ~300 ms of arriving. A new click must end the previous
   route's after-arrival display right away, or the next box shows up late.
+
+**Snapshots, Teleport to House** (target: Digsite Pendant, and a pool added with shift-right-click)
+
+- Drawn from the snapshot during the cast and the house loading screen, then one tick after
+  arrival: IoU 0.91–0.93, < 1 px from the live clickbox. Clicks 38–178 ms after arrival hit.
+- The first attempts were off by ~35 px vertically: the ground survey read heights on the template
+  plane (2), but the house's instance floor is on plane 1. Instance tiles must use today's plane.
+- On the arrival tick the camera is still on the pre-settle tile (47 px off), so the pre-arrival
+  box must stay until the player has landed.
+- A template tile can map to several instance copies; pick the copy nearest the player, and take
+  a snapshot's origin from where the player stands.
+- `GameState.LOADING` briefly has no local player; drawing a snapshot doesn't need one.

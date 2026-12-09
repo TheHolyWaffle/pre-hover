@@ -11,11 +11,20 @@
   - Dialog or menu picks after the first click (jewellery "Rub" → "Ferox Enclave", spirit tree,
     fairy ring code): the key is the *chain* of clicks since the first one, so
     `Rub ring of dueling → Ferox Enclave` differs from `Rub ring of dueling → Castle Wars`.
+    Built: clicks in a menu that an earlier click opened (and dialog picks) continue the chain
+    within 10 ticks. Side-panel clicks (spells, worn items, inventory, prayers) always start a new
+    one: a cape teleport right after an unrelated object click is its own trigger.
 - **Transition**: detected after a trigger by any of these: a teleport animation or graphic on
   the local player, `GameState.LOADING`, a plane change, or a jump of more than 2 tiles in
   `WorldPoint` within one tick.
 - **Arrival**: the first tick after the transition on which the player is standing still on a
-  tile (`LOGGED_IN`).
+  tile (`LOGGED_IN`). Built as two moments: *arrived* (the tick the transition moves the player;
+  switch to the live object) and *landed* (standing still with no animation playing; record the
+  landing tile). In between the landing follows forced movement while the transition's animation
+  plays (agility shortcuts) and the POH's settle a tick after the load. A teleport moves the
+  player on the tick its animation ends; a step while it plays is the walk before it.
+- **Departure**: the tile the player stood on when the transition moved them, learned per trigger.
+  Predicting from it keeps the box still while the player walks up (see projection.md).
 - **Destination**: a cluster of landing tiles, i.e. where arrivals end up. It's many-to-one:
   several triggers can lead to the same destination (ring of dueling and the Ferox portal both
   land at Ferox). Targets belong to a **destination**, not a trigger, so they work for every way
