@@ -32,9 +32,11 @@ live model, or `Perspective.localToCanvas` per vertex for a stored snapshot.
 - **Aim for when the click lands, not for the settled view.** After a short transition (a ladder
   moves the player one tile) the camera is still sliding while the player clicks, and a ladder
   slides ~25 px in the first tick. `FocalPointModel.cameraAfterArrival(now, L, ground, ms)` gives
-  the camera `ms` after arrival. Pre-Hover fills the part of the target that stays clickable from
-  50 to 300 ms after arrival (where measured clicks land) and outlines it at 150 ms. After arrival
-  it draws the live clickbox.
+  the camera `ms` after arrival. The `Aim for` setting picks what to draw, always as one shape:
+  *Fast click* (default) is the part of the target that stays clickable from 50 to 300 ms after
+  arrival, where measured clicks land (the target at 150 ms if nothing stays); *After camera
+  settles* is the target once the camera has stopped. After arrival Pre-Hover draws the live
+  clickbox. Long teleports jump the camera, so there both settings draw the same.
 - **Self-calibrate at runtime** (`FocalPointCalibration`). When the camera hasn't moved for ~15
   frames and the player hasn't moved for ≥ 2 ticks, the camera axis passes over the player.
   Intersect the axis with the player's position to measure the distance factor and the follow

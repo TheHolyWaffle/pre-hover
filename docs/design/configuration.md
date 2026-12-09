@@ -43,5 +43,7 @@ For overview and cleanup, not the main flow:
 
 - Display: `Sweet spot only` / `Sweet spot + per-tile outlines` / `Heatmap`. Default: the first.
 - How long to keep showing after arrival: ~2 s or until the target is clicked.
+- `Aim for`: *Fast click* or *After camera settles*. Only matters for short moves (ladders,
+  stairs) where the camera slides for about a second after arrival. Built.
 - Minimum arrivals before predicting a destination (default 1).
 - A hotkey to hide temporarily.
