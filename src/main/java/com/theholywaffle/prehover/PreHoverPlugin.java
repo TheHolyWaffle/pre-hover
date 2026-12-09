@@ -128,10 +128,7 @@ public class PreHoverPlugin extends Plugin
 
 	@Getter
 	private Routes routes;
-	private PreHoverPanel panel;
 	private NavigationButton navButton;
-	/** The routes as JSON at the last change, for export from the Swing thread. */
-	private volatile String routesJson;
 	private RouteBook.Route route;
 	private List<Target> routeTargets;
 	/** The target's objects that are in the loaded scene. */
@@ -164,7 +161,8 @@ public class PreHoverPlugin extends Plugin
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
 		handledArrival = null;
-		panel = new PreHoverPanel(new PanelActions());
+		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute);
+		PreHoverPanel panel = new PreHoverPanel(actions);
 		navButton = NavigationButton.builder()
 			.tooltip("Pre-Hover")
 			.icon(icon())
@@ -172,8 +170,9 @@ public class PreHoverPlugin extends Plugin
 			.panel(panel)
 			.build();
 		clientToolbar.addNavigation(navButton);
-		routes = new Routes(client, config, configManager, gson, chatMessageManager, this::refreshPanel);
-		clientThread.invokeLater(this::refreshPanel);
+		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh);
+		actions.attach(routes, panel);
+		clientThread.invokeLater(actions::refresh);
 		clearRoute();
 		overlayManager.add(overlay);
 	}
@@ -786,128 +785,6 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		return union;
-	}
-
-	/** Sends a copy of the routes to the panel. Client thread. */
-	private void refreshPanel()
-	{
-		String json = gson.toJson(routes.getBook());
-		routesJson = json;
-		SwingUtilities.invokeLater(() -> panel.show(gson.fromJson(json, RouteBook.class)));
-	}
-
-	/** The panel's changes, carried out on the client thread. */
-	private class PanelActions implements PreHoverPanel.Actions
-	{
-		@Override
-		public void rename(int destinationId, String name)
-		{
-			clientThread.invoke(() ->
-			{
-				Destination d = routes.getBook().destination(destinationId);
-				if (d != null && !name.isBlank())
-				{
-					d.setName(name.trim());
-					routes.save();
-				}
-				else
-				{
-					// Put the old name back in the panel.
-					refreshPanel();
-				}
-			});
-		}
-
-		@Override
-		public void setEnabled(Target target, boolean enabled)
-		{
-			clientThread.invoke(() ->
-			{
-				Target t = routes.getBook().find(target);
-				if (t != null)
-				{
-					t.setEnabled(enabled);
-					clearRoute();
-					routes.save();
-				}
-				else
-				{
-					refreshPanel();
-				}
-			});
-		}
-
-		@Override
-		public void removeTarget(Target target)
-		{
-			clientThread.invoke(() ->
-			{
-				Target t = routes.getBook().find(target);
-				if (t != null)
-				{
-					routes.getBook().remove(t);
-					clearRoute();
-					routes.save();
-				}
-			});
-		}
-
-		@Override
-		public void resetLandings(int destinationId)
-		{
-			clientThread.invoke(() ->
-			{
-				Destination d = routes.getBook().destination(destinationId);
-				if (d != null)
-				{
-					routes.getBook().resetLandings(d);
-					clearRoute();
-					routes.save();
-				}
-			});
-		}
-
-		@Override
-		public void forget(int destinationId)
-		{
-			clientThread.invoke(() ->
-			{
-				Destination d = routes.getBook().destination(destinationId);
-				if (d != null)
-				{
-					routes.getBook().forget(d);
-					clearRoute();
-					routes.save();
-				}
-			});
-		}
-
-		@Override
-		public String export()
-		{
-			return routesJson == null ? "{}" : routesJson;
-		}
-
-		@Override
-		public String importJson(String json)
-		{
-			RouteBook imported;
-			try
-			{
-				imported = RouteBook.fromJson(gson, json);
-			}
-			catch (IllegalArgumentException e)
-			{
-				log.debug("Rejected import", e);
-				return "That isn't a Pre-Hover export.";
-			}
-			clientThread.invoke(() ->
-			{
-				clearRoute();
-				routes.replace(imported);
-			});
-			return null;
-		}
 	}
 
 	/** A small target with a crosshair, drawn here so the plugin ships no image. */

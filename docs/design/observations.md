@@ -163,6 +163,8 @@ RuneLite or the game changes.
 ## Live scenarios still to run
 
 Step 6 (side panel, import/export) and the aim margin are built and unit-tested but not yet confirmed in the game.
+`PreHoverPanelTest` covers scenarios 4–9 from the panel down to the stored config; in the game they still need a
+look at the real dialogs, clipboard and Swing thread.
 
 1. **Farming cape(t) teleports from several tiles**: cast from at least 4 different tiles inside the Farming Guild
    and from outside it (e.g. the POH), about 5 casts each, clicking the shelves as fast as possible after arriving.

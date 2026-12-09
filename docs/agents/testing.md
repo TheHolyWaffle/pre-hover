@@ -8,6 +8,10 @@ account banned.
   `Client` dependency, and cover it with unit tests and recorded fixtures
   (`src/test/resources/fixtures/`). Run them with `./gradlew test` (see
   [build-and-run.md](build-and-run.md) for the JDK).
+- The side panel has integration tests (`PreHoverPanelTest`): the real panel, `PanelActions` and `Routes`, with
+  the config in memory (Mockito), dialogs and clipboard faked, and both threads run in place. Tests run headless.
+  Drive it by component name (`export`, `import`, `destination:<id>`, `name`, `enabled`, `remove`, `reset`,
+  `forget`), and add a test for every new panel action.
 - For behaviour in the game, launch the client with `./gradlew run`, give the user a concrete
   scenario to play (e.g. "cast Varrock Teleport 3 times"), and tell them what to look for.
 - Don't call a task done until the tests pass and the in-game behaviour is confirmed.

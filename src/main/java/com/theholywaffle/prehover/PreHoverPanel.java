@@ -4,6 +4,7 @@ import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Target;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.awt.Toolkit;
@@ -56,20 +57,78 @@ class PreHoverPanel extends PluginPanel
 		String importJson(String json);
 	}
 
+	/** Dialogs and the clipboard. */
+	interface Ui
+	{
+		boolean confirm(Component parent, String question);
+
+		void tell(Component parent, String message, boolean error);
+
+		/** Null when the clipboard holds no text. */
+		String clipboard();
+
+		void copy(String text);
+	}
+
+	static final Ui SWING = new Ui()
+	{
+		@Override
+		public boolean confirm(Component parent, String question)
+		{
+			return JOptionPane.showConfirmDialog(parent, question, "Pre-Hover", JOptionPane.OK_CANCEL_OPTION)
+				== JOptionPane.OK_OPTION;
+		}
+
+		@Override
+		public void tell(Component parent, String message, boolean error)
+		{
+			JOptionPane.showMessageDialog(parent, message, "Pre-Hover",
+				error ? JOptionPane.ERROR_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
+		}
+
+		@Override
+		public String clipboard()
+		{
+			try
+			{
+				return (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
+			}
+			catch (UnsupportedFlavorException | IOException | IllegalStateException e)
+			{
+				return null;
+			}
+		}
+
+		@Override
+		public void copy(String text)
+		{
+			Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+		}
+	};
+
 	private final Actions actions;
+	private final Ui ui;
 	private final JPanel destinations = new JPanel();
 
 	PreHoverPanel(Actions actions)
 	{
+		this(actions, SWING);
+	}
+
+	PreHoverPanel(Actions actions, Ui ui)
+	{
 		this.actions = actions;
+		this.ui = ui;
 		setLayout(new BorderLayout(0, 8));
 		setBorder(new EmptyBorder(10, 10, 10, 10));
 
 		JPanel top = new JPanel(new GridLayout(1, 2, 6, 0));
 		JButton export = new JButton("Export");
+		export.setName("export");
 		export.setToolTipText("Copy all destinations and targets to the clipboard");
 		export.addActionListener(e -> exportToClipboard());
 		JButton importButton = new JButton("Import");
+		importButton.setName("import");
 		importButton.setToolTipText("Replace everything with destinations and targets from the clipboard");
 		importButton.addActionListener(e -> importFromClipboard());
 		top.add(export);
@@ -105,11 +164,13 @@ class PreHoverPanel extends PluginPanel
 	private JPanel destination(RouteBook book, Destination d)
 	{
 		JPanel box = new JPanel();
+		box.setName("destination:" + d.getId());
 		box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
 		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		box.setBorder(new EmptyBorder(6, 6, 6, 6));
 
 		JTextField name = new JTextField(d.getName());
+		name.setName("name");
 		name.setToolTipText("Rename this destination");
 		name.addActionListener(e -> actions.rename(d.getId(), name.getText()));
 		name.addFocusListener(new FocusAdapter()
@@ -142,14 +203,15 @@ class PreHoverPanel extends PluginPanel
 		JPanel buttons = new JPanel(new GridLayout(1, 2, 4, 0));
 		buttons.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		JButton reset = new JButton("Reset landings");
+		reset.setName("reset");
 		reset.setToolTipText("Forget where arrivals landed here, but keep the targets");
 		reset.addActionListener(e -> actions.resetLandings(d.getId()));
 		JButton forget = new JButton("Forget");
+		forget.setName("forget");
 		forget.setToolTipText("Remove this destination and its targets");
 		forget.addActionListener(e ->
 		{
-			if (JOptionPane.showConfirmDialog(this, "Forget " + d.getName() + " and its targets?", "Pre-Hover",
-				JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION)
+			if (ui.confirm(this, "Forget " + d.getName() + " and its targets?"))
 			{
 				actions.forget(d.getId());
 			}
@@ -167,11 +229,13 @@ class PreHoverPanel extends PluginPanel
 		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		String objects = t.getObjects().size() > 1 ? " (" + t.getObjects().size() + ")" : "";
 		JCheckBox enabled = new JCheckBox(t.getName() + objects, t.isEnabled());
+		enabled.setName("enabled");
 		enabled.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		enabled.setToolTipText(t.getSource() == Target.Source.LEARNED ? "Learned from your clicks" : "Added by hand");
 		enabled.addActionListener(e -> actions.setEnabled(t, enabled.isSelected()));
 		JLabel badge = small(t.getSource() == Target.Source.LEARNED ? "learned" : "manual");
 		JButton remove = new JButton("x");
+		remove.setName("remove");
 		remove.setToolTipText("Stop pre-hovering this");
 		remove.setPreferredSize(new Dimension(24, 20));
 		remove.addActionListener(e -> actions.removeTarget(t));
@@ -184,7 +248,7 @@ class PreHoverPanel extends PluginPanel
 		return row;
 	}
 
-	private static JPanel row(java.awt.Component c)
+	private static JPanel row(Component c)
 	{
 		JPanel row = new JPanel(new BorderLayout());
 		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
@@ -219,31 +283,26 @@ class PreHoverPanel extends PluginPanel
 
 	private void exportToClipboard()
 	{
-		Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(actions.export()), null);
-		JOptionPane.showMessageDialog(this, "Copied to the clipboard.", "Pre-Hover", JOptionPane.INFORMATION_MESSAGE);
+		ui.copy(actions.export());
+		ui.tell(this, "Copied to the clipboard.", false);
 	}
 
 	private void importFromClipboard()
 	{
-		String json;
-		try
+		String json = ui.clipboard();
+		if (json == null)
 		{
-			json = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
-		}
-		catch (UnsupportedFlavorException | IOException | IllegalStateException e)
-		{
-			JOptionPane.showMessageDialog(this, "The clipboard holds no text.", "Pre-Hover", JOptionPane.ERROR_MESSAGE);
+			ui.tell(this, "The clipboard holds no text.", true);
 			return;
 		}
-		if (JOptionPane.showConfirmDialog(this, "Replace all destinations and targets with the ones on the clipboard?",
-			"Pre-Hover", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
+		if (!ui.confirm(this, "Replace all destinations and targets with the ones on the clipboard?"))
 		{
 			return;
 		}
 		String error = actions.importJson(json);
 		if (error != null)
 		{
-			JOptionPane.showMessageDialog(this, error, "Pre-Hover", JOptionPane.ERROR_MESSAGE);
+			ui.tell(this, error, true);
 		}
 	}
 }
