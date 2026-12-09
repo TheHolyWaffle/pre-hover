@@ -269,7 +269,7 @@ class PreHoverPanel extends PluginPanel
 	static String describe(String chain)
 	{
 		List<String> parts = new ArrayList<>();
-		for (String click : chain.split(" > "))
+		for (String click : chain.split(RouteBook.CHAIN_SEPARATOR))
 		{
 			String[] p = click.split(":", 3);
 			String option = p.length == 3 ? p[2] : click;

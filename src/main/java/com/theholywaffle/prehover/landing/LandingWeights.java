@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover.landing;
 
+import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.Tile;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -16,6 +17,11 @@ public final class LandingWeights
 
 	private LandingWeights()
 	{
+	}
+
+	public static Map<Tile, Double> of(Destination d)
+	{
+		return of(d.getLandings(), d.getBlocked(), d.getGround().keySet());
 	}
 
 	/** {@code blocked} and {@code surveyed} are tile keys; an unsurveyed tile gets no prior, since it may be a wall. */
@@ -54,8 +60,14 @@ public final class LandingWeights
 	/** How good object {@code o} is from landing {@code l} when {@code nearest} is the closest equivalent one. */
 	public static double utility(Tile l, Tile o, Tile nearest)
 	{
+		return utility(l.chebyshev(o) - l.chebyshev(nearest));
+	}
+
+	/** How good an object is that takes {@code extraTiles} more walking than the nearest equivalent one. */
+	public static double utility(double extraTiles)
+	{
 		// Running covers 2 tiles a tick.
-		double extraTicks = (l.chebyshev(o) - l.chebyshev(nearest)) / 2.0;
+		double extraTicks = extraTiles / 2;
 		return 1 / (1 + 0.5 * extraTicks);
 	}
 }

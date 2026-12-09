@@ -147,8 +147,21 @@ public class FocalPointModel
 	public CameraState cameraAfterArrival(CameraState now, Approach approach, double msUntilArrival, double x,
 		double y, Ground ground, double msAfter)
 	{
+		return cameraAfterArrival(now, focusOnArrival(now, approach, msUntilArrival), x, y, ground, msAfter);
+	}
+
+	/** The horizontal focal point when the player arrives, as {@link #cameraAfterArrival} works it out. */
+	public double[] focusOnArrival(CameraState now, Approach approach, double msUntilArrival)
+	{
 		double[] from = focus(now);
-		double[] start = approach == null ? from : followedFocus(from[0], from[1], approach, msUntilArrival);
+		return approach == null ? from : followedFocus(from[0], from[1], approach, msUntilArrival);
+	}
+
+	/** {@link #cameraAfterArrival} from {@code start}, a {@link #focusOnArrival} for the same {@code now}. */
+	public CameraState cameraAfterArrival(CameraState now, double[] start, double x, double y, Ground ground,
+		double msAfter)
+	{
+		double[] from = focus(now);
 		double[] xy = easedFocus(start[0], start[1], x, y, msAfter);
 		double z = ground.at(xy[0], xy[1]) - followHeight(now.getScale());
 		return now.translate(xy[0] - from[0], xy[1] - from[1], z - from[2]);

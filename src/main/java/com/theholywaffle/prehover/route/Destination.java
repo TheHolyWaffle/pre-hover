@@ -59,11 +59,6 @@ public class Destination
 		return best == null ? null : Tile.parse(best);
 	}
 
-	public int plane()
-	{
-		return landings.isEmpty() ? -1 : Tile.parse(landings.keySet().iterator().next()).getPlane();
-	}
-
 	/** Whether a landing on {@code tile} belongs here: same plane and within {@code tiles} of one seen before. */
 	boolean near(Tile tile, int tiles)
 	{

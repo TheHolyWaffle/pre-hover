@@ -22,18 +22,13 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.Shape;
-import java.awt.geom.Area;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
-import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
@@ -118,7 +113,6 @@ public class PreHoverPlugin extends Plugin
 	@Inject
 	private ClientThread clientThread;
 
-	@Getter
 	private FocalPointCalibration calibration;
 	private CameraState lastFrameCamera;
 	private int stillFrames;
@@ -126,7 +120,6 @@ public class PreHoverPlugin extends Plugin
 	private int stillTicks;
 	private boolean calibratedThisStill;
 
-	@Getter
 	private Routes routes;
 	private NavigationButton navButton;
 	private RouteBook.Route route;
@@ -172,7 +165,7 @@ public class PreHoverPlugin extends Plugin
 		clientToolbar.addNavigation(navButton);
 		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh);
 		actions.attach(routes, panel);
-		clientThread.invokeLater(actions::refresh);
+		clientThread.invokeLater(() -> actions.refresh());
 		clearRoute();
 		overlayManager.add(overlay);
 	}
@@ -364,9 +357,7 @@ public class PreHoverPlugin extends Plugin
 			List<Target> targets = routes.getBook().targetsAt(next.getDestination());
 			routeTargets = targets;
 			routeObjects = find(targets);
-			lastShown = null;
-			aimKey = null;
-			lastAim = null;
+			resetAim();
 			routeLanding = landing(next.getDestination());
 		}
 		route = next;
@@ -375,18 +366,8 @@ public class PreHoverPlugin extends Plugin
 	/** The tile most arrivals at {@code d} landed on, in today's world coordinates. */
 	private WorldPoint landing(Destination d)
 	{
-		String best = null;
-		int bestCount = 0;
-		for (Map.Entry<String, Integer> e : d.getLandings().entrySet())
-		{
-			if (e.getValue() > bestCount)
-			{
-				best = e.getKey();
-				bestCount = e.getValue();
-			}
-		}
-		List<WorldPoint> tiles = best == null ? List.of() : routes.worldTiles(Tile.parse(best));
-		return tiles.isEmpty() ? null : tiles.get(0);
+		Tile t = d.mostLanded();
+		return t == null ? null : routes.worldTile(t);
 	}
 
 	private void clearRoute()
@@ -396,6 +377,11 @@ public class PreHoverPlugin extends Plugin
 		routeObjects = List.of();
 		routeLanding = null;
 		routeArrivalTick = -1;
+		resetAim();
+	}
+
+	private void resetAim()
+	{
 		lastShown = null;
 		aimKey = null;
 		lastAim = null;
@@ -421,11 +407,6 @@ public class PreHoverPlugin extends Plugin
 
 	private Prediction computePrediction()
 	{
-		if (route == null || routeTargets.isEmpty())
-		{
-			return null;
-		}
-		TileObject first = routeObjects.isEmpty() ? null : routeObjects.get(0);
 		if (routeArrivalTick >= 0)
 		{
 			Arrival landed = routes.getLastLanded();
@@ -438,7 +419,7 @@ public class PreHoverPlugin extends Plugin
 				return null;
 			}
 			Shape live = liveClickbox();
-			return live == null ? null : new Prediction(first, routeLanding, null, live, null, 1, Set.of());
+			return live == null ? null : new Prediction(null, live, null, 1);
 		}
 		WorldView worldView = client.getTopLevelWorldView();
 		CameraState now = SceneReader.camera(client);
@@ -455,7 +436,7 @@ public class PreHoverPlugin extends Plugin
 			{
 				return null;
 			}
-			LocalPoint departure = departure(worldView);
+			LocalPoint departure = departure();
 			departureKnown = departure != null;
 			if (departureKnown)
 			{
@@ -494,9 +475,8 @@ public class PreHoverPlugin extends Plugin
 		{
 			return lastShown;
 		}
-		List<Tile> tiles = new ArrayList<>();
-		List<LandingArea.Landing> landings = live ? liveLandings(worldView, now, model, approach, msUntil, tiles)
-			: snapshotLandings(now, model, tiles);
+		List<LandingArea.Landing> landings = live ? liveLandings(worldView, now, model, approach, msUntil)
+			: snapshotLandings(now, model);
 		LandingArea.Result result = LandingArea.solve(landings);
 		if (result == null)
 		{
@@ -512,36 +492,7 @@ public class PreHoverPlugin extends Plugin
 		}
 		lastAim = aim;
 		aimKey = key;
-		return new Prediction(routeObjects.isEmpty() ? null : routeObjects.get(0), routeLanding, now,
-			result.getSafeRegion(), aim, result.getCoverage(), covered(landings, tiles, aim));
-	}
-
-	/** The landing tiles from which clicking {@code aim} hits a target at most click moments. */
-	private static Set<Tile> covered(List<LandingArea.Landing> landings, List<Tile> tiles, Point2D aim)
-	{
-		Map<Tile, int[]> votes = new LinkedHashMap<>();
-		for (int i = 0; i < landings.size(); i++)
-		{
-			int[] v = votes.computeIfAbsent(tiles.get(i), t -> new int[2]);
-			v[1]++;
-			for (LandingArea.Candidate c : landings.get(i).getCandidates())
-			{
-				if (c.getShape().contains(aim))
-				{
-					v[0]++;
-					break;
-				}
-			}
-		}
-		Set<Tile> out = new LinkedHashSet<>();
-		votes.forEach((t, v) ->
-		{
-			if (2 * v[0] > v[1])
-			{
-				out.add(t);
-			}
-		});
-		return out;
+		return new Prediction(now, result.getSafeRegion(), aim, result.getCoverage());
 	}
 
 	/** The click moments to aim for after arrival: fast clicks land 50-300 ms in, or wait for the camera. */
@@ -557,7 +508,7 @@ public class PreHoverPlugin extends Plugin
 	 * moments share the tile's weight, so a spot that holds through all of them counts fully.
 	 */
 	private List<LandingArea.Landing> liveLandings(WorldView worldView, CameraState now, FocalPointModel model,
-		FocalPointModel.Approach approach, double msUntil, List<Tile> tilesOut)
+		FocalPointModel.Approach approach, double msUntil)
 	{
 		Destination d = route.getDestination();
 		List<List<PlacedModel>> models = new ArrayList<>();
@@ -566,22 +517,21 @@ public class PreHoverPlugin extends Plugin
 			models.add(SceneReader.models(o));
 		}
 		double[] moments = clickMoments();
+		double[] start = model.focusOnArrival(now, approach, msUntil);
 		List<LandingArea.Landing> landings = new ArrayList<>();
-		for (Map.Entry<Tile, Double> e : LandingWeights.of(d.getLandings(), d.getBlocked(), d.getGround().keySet())
-			.entrySet())
+		for (Map.Entry<Tile, Double> e : LandingWeights.of(d).entrySet())
 		{
-			List<WorldPoint> tiles = routes.worldTiles(e.getKey());
-			LocalPoint local = tiles.isEmpty() ? null : SceneReader.local(worldView, tiles.get(0));
+			WorldPoint world = routes.worldTile(e.getKey());
+			LocalPoint local = world == null ? null : SceneReader.local(worldView, world);
 			if (local == null)
 			{
 				continue;
 			}
-			FocalPointModel.Ground ground = SceneReader.ground(client, worldView, tiles.get(0).getPlane());
+			FocalPointModel.Ground ground = SceneReader.ground(client, worldView, world.getPlane());
 			double[] utility = utilities(local);
 			for (double ms : moments)
 			{
-				CameraState camera = model.cameraAfterArrival(now, approach, msUntil, local.getX(), local.getY(),
-					ground, ms);
+				CameraState camera = model.cameraAfterArrival(now, start, local.getX(), local.getY(), ground, ms);
 				List<LandingArea.Candidate> candidates = new ArrayList<>();
 				for (int j = 0; j < routeObjects.size(); j++)
 				{
@@ -592,7 +542,6 @@ public class PreHoverPlugin extends Plugin
 					}
 				}
 				landings.add(new LandingArea.Landing(e.getValue() / moments.length, candidates));
-				tilesOut.add(e.getKey());
 			}
 		}
 		return landings;
@@ -613,7 +562,7 @@ public class PreHoverPlugin extends Plugin
 		double[] utility = new double[tiles.length];
 		for (int j = 0; j < tiles.length; j++)
 		{
-			utility[j] = 1 / (1 + 0.5 * (tiles[j] - nearest) / 2);
+			utility[j] = LandingWeights.utility(tiles[j] - nearest);
 		}
 		return utility;
 	}
@@ -640,31 +589,19 @@ public class PreHoverPlugin extends Plugin
 
 	private Shape liveClickbox()
 	{
-		Area union = null;
+		List<Shape> boxes = new ArrayList<>();
 		for (TileObject o : routeObjects)
 		{
-			Shape s = o.getClickbox();
-			if (s == null)
-			{
-				continue;
-			}
-			if (union == null)
-			{
-				union = new Area(s);
-			}
-			else
-			{
-				union.add(new Area(s));
-			}
+			boxes.add(o.getClickbox());
 		}
-		return union;
+		return Clickbox.union(boxes);
 	}
 
 	/**
 	 * For each landing tile, the target objects from their snapshots, for a destination whose scene isn't loaded: a
 	 * teleport snaps the camera onto the landing tile, so each snapshot is seen from there.
 	 */
-	private List<LandingArea.Landing> snapshotLandings(CameraState now, FocalPointModel model, List<Tile> tilesOut)
+	private List<LandingArea.Landing> snapshotLandings(CameraState now, FocalPointModel model)
 	{
 		Destination d = route.getDestination();
 		List<ObjectSnapshot> objects = new ArrayList<>();
@@ -677,8 +614,7 @@ public class PreHoverPlugin extends Plugin
 		}
 		List<LandingArea.Landing> landings = new ArrayList<>();
 		Tile mostLanded = d.mostLanded();
-		for (Map.Entry<Tile, Double> e : LandingWeights.of(d.getLandings(), d.getBlocked(), d.getGround().keySet())
-			.entrySet())
+		for (Map.Entry<Tile, Double> e : LandingWeights.of(d).entrySet())
 		{
 			Tile landing = e.getKey();
 			Integer ground = d.getGround().get(landing.key());
@@ -713,7 +649,6 @@ public class PreHoverPlugin extends Plugin
 				}
 			}
 			landings.add(new LandingArea.Landing(e.getValue(), candidates));
-			tilesOut.add(landing);
 		}
 		return landings;
 	}
@@ -722,7 +657,7 @@ public class PreHoverPlugin extends Plugin
 	 * Where the player stood when this route's transition moved them last time, if it's in the scene. Only for an
 	 * object or NPC, which the player walks up to; a spell or item starts wherever they are.
 	 */
-	private LocalPoint departure(WorldView worldView)
+	private LocalPoint departure()
 	{
 		Tile tile = route.getDeparture();
 		List<ClickKey> pending = routes.getTracker().getPending();
@@ -731,8 +666,7 @@ public class PreHoverPlugin extends Plugin
 		{
 			return null;
 		}
-		List<WorldPoint> tiles = routes.worldTiles(tile);
-		return tiles.isEmpty() ? null : SceneReader.local(worldView, tiles.get(0));
+		return routes.local(tile);
 	}
 
 	/** Where the player walks before the transition starts: to the walk destination, if any. */
@@ -741,7 +675,7 @@ public class PreHoverPlugin extends Plugin
 		LocalPoint from = player.getLocalLocation();
 		LocalPoint to = client.getLocalDestinationLocation();
 		// Clicking an object next to the player sets a destination on the object's tile without any walking.
-		boolean moving = stepTiles > 0 || (from.getX() & 127) != 64 || (from.getY() & 127) != 64;
+		boolean moving = stepTiles > 0 || !atTileCentre(from.getX()) || !atTileCentre(from.getY());
 		if (to == null || to.equals(from) || !moving)
 		{
 			return FocalPointModel.Approach.standingAt(from.getX(), from.getY());
@@ -749,6 +683,11 @@ public class PreHoverPlugin extends Plugin
 		double speed = stepTiles >= 2 ? RUN_SPEED : WALK_SPEED;
 		double distance = Math.hypot(to.getX() - from.getX(), to.getY() - from.getY());
 		return new FocalPointModel.Approach(from.getX(), from.getY(), to.getX(), to.getY(), distance / speed);
+	}
+
+	private static boolean atTileCentre(int local)
+	{
+		return local % Perspective.LOCAL_TILE_SIZE == Perspective.LOCAL_HALF_TILE_SIZE;
 	}
 
 	/** Time until the transition moves the player: the walk there, then the learned delay after the last step. */
@@ -762,29 +701,14 @@ public class PreHoverPlugin extends Plugin
 		return Math.max(0, ms);
 	}
 
-	public static Shape clickbox(CameraState camera, List<PlacedModel> models)
+	private static Shape clickbox(CameraState camera, List<PlacedModel> models)
 	{
-		if (models.size() == 1)
-		{
-			return Clickbox.of(camera, models.get(0));
-		}
-		Area union = null;
+		List<Shape> boxes = new ArrayList<>();
 		for (PlacedModel m : models)
 		{
-			Shape s = Clickbox.of(camera, m);
-			if (s != null)
-			{
-				if (union == null)
-				{
-					union = new Area(s);
-				}
-				else
-				{
-					union.add(new Area(s));
-				}
-			}
+			boxes.add(Clickbox.of(camera, m));
 		}
-		return union;
+		return Clickbox.union(boxes);
 	}
 
 	/** A small target with a crosshair, drawn here so the plugin ships no image. */

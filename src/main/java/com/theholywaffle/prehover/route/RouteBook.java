@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -25,7 +24,7 @@ public class RouteBook
 	static final int MAX_DESTINATIONS = 200;
 	/** The same first object click after arriving this many times makes it a learned target. */
 	public static final int LEARN_AFTER = 3;
-	private static final String CHAIN_SEPARATOR = " > ";
+	public static final String CHAIN_SEPARATOR = " > ";
 
 	@Getter
 	private List<Destination> destinations = new ArrayList<>();
@@ -345,7 +344,6 @@ public class RouteBook
 	/** Drops what an older or damaged store can't use. */
 	public void clean()
 	{
-		// Chains recorded before spells, worn items, objects and NPCs always started their own chain.
 		for (Destination d : destinations)
 		{
 			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
@@ -368,7 +366,7 @@ public class RouteBook
 		{
 			String[] p = clicks[i].split(":", 3);
 			boolean menu = p[0].equals(ClickKey.Kind.DIALOG.name())
-				// Side-panel widgets were recorded as WIDGET before they were told apart.
+				// Only side-panel widgets can carry on a chain; other widgets start their own.
 				|| p[0].equals(ClickKey.Kind.WIDGET.name()) && !ClickKeys.isSidePanel(Integer.parseInt(p[1]));
 			if (!menu)
 			{
@@ -388,13 +386,6 @@ public class RouteBook
 		List<Destination> sorted = new ArrayList<>(destinations);
 		sorted.remove(keep);
 		sorted.sort(Comparator.comparingInt(Destination::arrivals));
-		Destination drop = sorted.get(0);
-		destinations.remove(drop);
-		targets.removeIf(t -> t.getDestinationId() == drop.getId());
-	}
-
-	public List<Destination> destinationsView()
-	{
-		return Collections.unmodifiableList(destinations);
+		forget(sorted.get(0));
 	}
 }

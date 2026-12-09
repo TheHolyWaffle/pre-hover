@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover.projection;
 
 import java.awt.Shape;
+import java.awt.geom.Area;
 import java.util.ArrayList;
 import java.util.List;
 import net.runelite.api.geometry.RectangleUnion;
@@ -15,6 +16,33 @@ public final class Clickbox
 
 	private Clickbox()
 	{
+	}
+
+	/** The union of the non-null {@code shapes}; null when there are none. */
+	public static Shape union(List<Shape> shapes)
+	{
+		Shape only = null;
+		Area union = null;
+		for (Shape s : shapes)
+		{
+			if (s == null)
+			{
+				continue;
+			}
+			if (only == null)
+			{
+				only = s;
+			}
+			else
+			{
+				if (union == null)
+				{
+					union = new Area(only);
+				}
+				union.add(new Area(s));
+			}
+		}
+		return union != null ? union : only;
 	}
 
 	/** Null when nothing of the model is on screen. */

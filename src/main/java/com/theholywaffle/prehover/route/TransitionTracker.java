@@ -80,11 +80,6 @@ public class TransitionTracker
 		return lastMoveTick;
 	}
 
-	public boolean isCasting()
-	{
-		return castPending;
-	}
-
 	/** A click that sent something to the server; null for one that can't start a transition, like walking. */
 	public void click(ClickKey key, int tick)
 	{

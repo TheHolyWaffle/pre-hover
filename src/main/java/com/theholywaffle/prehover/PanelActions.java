@@ -5,6 +5,8 @@ import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Target;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 
 /** Carries out the side panel's changes to the routes on the client thread, and sends the panel copies of them. */
@@ -38,7 +40,12 @@ final class PanelActions implements PreHoverPanel.Actions
 	/** Sends a copy of the routes to the panel. Client thread. */
 	void refresh()
 	{
-		String routesJson = gson.toJson(routes.getBook());
+		refresh(gson.toJson(routes.getBook()));
+	}
+
+	/** Sends the panel a copy of the routes stored as {@code routesJson}. Client thread. */
+	void refresh(String routesJson)
+	{
 		json = routesJson;
 		RouteBook copy = gson.fromJson(routesJson, RouteBook.class);
 		swing.execute(() -> panel.show(copy));
@@ -66,64 +73,51 @@ final class PanelActions implements PreHoverPanel.Actions
 	@Override
 	public void setEnabled(Target target, boolean enabled)
 	{
-		clientThread.execute(() ->
-		{
-			Target t = routes.getBook().find(target);
-			if (t != null)
-			{
-				t.setEnabled(enabled);
-				routesChanged.run();
-				routes.save();
-			}
-			else
-			{
-				refresh();
-			}
-		});
+		changeTarget(target, t -> t.setEnabled(enabled));
 	}
 
 	@Override
 	public void removeTarget(Target target)
 	{
-		clientThread.execute(() ->
-		{
-			Target t = routes.getBook().find(target);
-			if (t != null)
-			{
-				routes.getBook().remove(t);
-				routesChanged.run();
-				routes.save();
-			}
-		});
+		changeTarget(target, t -> routes.getBook().remove(t));
 	}
 
 	@Override
 	public void resetLandings(int destinationId)
 	{
-		clientThread.execute(() ->
-		{
-			Destination d = routes.getBook().destination(destinationId);
-			if (d != null)
-			{
-				routes.getBook().resetLandings(d);
-				routesChanged.run();
-				routes.save();
-			}
-		});
+		changeDestination(destinationId, d -> routes.getBook().resetLandings(d));
 	}
 
 	@Override
 	public void forget(int destinationId)
 	{
+		changeDestination(destinationId, d -> routes.getBook().forget(d));
+	}
+
+	private void changeTarget(Target copy, Consumer<Target> change)
+	{
+		change(() -> routes.getBook().find(copy), change);
+	}
+
+	private void changeDestination(int id, Consumer<Destination> change)
+	{
+		change(() -> routes.getBook().destination(id), change);
+	}
+
+	/** Applies {@code change} to what {@code find} finds on the client thread, or shows the panel it's gone. */
+	private <T> void change(Supplier<T> find, Consumer<T> change)
+	{
 		clientThread.execute(() ->
 		{
-			Destination d = routes.getBook().destination(destinationId);
-			if (d != null)
+			T item = find.get();
+			if (item == null)
 			{
-				routes.getBook().forget(d);
-				routesChanged.run();
-				routes.save();
+				refresh();
+				return;
 			}
+			change.accept(item);
+			routesChanged.run();
+			routes.save();
 		});
 	}
 

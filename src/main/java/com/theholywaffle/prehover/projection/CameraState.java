@@ -32,11 +32,4 @@ public class CameraState
 		double cosPitch = Math.cos(pitch);
 		return new double[]{-Math.sin(yaw) * cosPitch, Math.cos(yaw) * cosPitch, Math.sin(pitch)};
 	}
-
-	/** True when two states project every point to the same pixel, ignoring the camera position. */
-	public boolean sameView(CameraState o)
-	{
-		return o != null && pitch == o.pitch && yaw == o.yaw && scale == o.scale && viewportX == o.viewportX
-			&& viewportY == o.viewportY && viewportWidth == o.viewportWidth && viewportHeight == o.viewportHeight;
-	}
 }

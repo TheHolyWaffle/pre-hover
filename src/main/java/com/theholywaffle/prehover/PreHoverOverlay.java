@@ -10,6 +10,7 @@ import javax.inject.Inject;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
+import net.runelite.client.util.ColorUtil;
 
 class PreHoverOverlay extends Overlay
 {
@@ -43,7 +44,7 @@ class PreHoverOverlay extends Overlay
 		}
 		Color color = color(prediction.getCoverage());
 		Shape shape = prediction.getClickbox();
-		graphics.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha() / 3));
+		graphics.setColor(ColorUtil.colorWithAlpha(color, color.getAlpha() / 3));
 		graphics.fill(shape);
 		graphics.setColor(color);
 		graphics.setStroke(OUTLINE);
@@ -69,6 +70,6 @@ class PreHoverOverlay extends Overlay
 			return base;
 		}
 		Color warn = coverage >= PARTIAL_COVERAGE ? Color.ORANGE : Color.RED;
-		return new Color(warn.getRed(), warn.getGreen(), warn.getBlue(), base.getAlpha());
+		return ColorUtil.colorWithAlpha(warn, base.getAlpha());
 	}
 }

@@ -2,36 +2,37 @@ package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
 import com.theholywaffle.prehover.projection.Snapshot;
+import com.theholywaffle.prehover.route.Arrival;
+import com.theholywaffle.prehover.route.ClickKey;
+import com.theholywaffle.prehover.route.ClickKeys;
+import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
+import com.theholywaffle.prehover.route.RouteBook;
+import com.theholywaffle.prehover.route.Target;
+import com.theholywaffle.prehover.route.Tile;
+import com.theholywaffle.prehover.route.TransitionTracker;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
 import net.runelite.api.CollisionData;
 import net.runelite.api.CollisionDataFlag;
 import net.runelite.api.KeyCode;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
-import net.runelite.api.Perspective;
-import net.runelite.api.events.MenuEntryAdded;
-import com.theholywaffle.prehover.route.Arrival;
-import com.theholywaffle.prehover.route.ClickKey;
-import com.theholywaffle.prehover.route.ClickKeys;
-import com.theholywaffle.prehover.route.Destination;
-import com.theholywaffle.prehover.route.RouteBook;
-import com.theholywaffle.prehover.route.Target;
-import com.theholywaffle.prehover.route.Tile;
-import com.theholywaffle.prehover.route.TransitionTracker;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import lombok.Getter;
-import lombok.extern.slf4j.Slf4j;
-import net.runelite.api.ChatMessageType;
-import net.runelite.api.Client;
 import net.runelite.api.NPC;
 import net.runelite.api.Player;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -64,8 +65,8 @@ public class Routes implements TransitionTracker.Listener
 
 	@Getter
 	private RouteBook book;
-	/** Called after every saved change, on the client thread. */
-	private final Runnable onChange;
+	/** Called with the stored JSON after every saved change, on the client thread. */
+	private final Consumer<String> onChange;
 	@Getter
 	private final TransitionTracker tracker = new TransitionTracker(this);
 	/** Menu targets of recent clicks, to name destinations and targets. */
@@ -78,11 +79,9 @@ public class Routes implements TransitionTracker.Listener
 		}
 	};
 
+	/** Where {@link #lastLanded} was recorded, until the routes are replaced. */
 	private Destination landedAt;
-	/** Key tile of the last landing, and when it happened. */
-	private Tile landedTile;
 	private long landedMs;
-	private int landedTick;
 	private boolean firstClickTaken;
 
 	@Getter
@@ -92,7 +91,7 @@ public class Routes implements TransitionTracker.Listener
 	private Arrival lastLanded;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
-		Runnable onChange)
+		Consumer<String> onChange)
 	{
 		this.onChange = onChange;
 		this.client = client;
@@ -123,8 +122,9 @@ public class Routes implements TransitionTracker.Listener
 
 	void save()
 	{
-		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, gson.toJson(book));
-		onChange.run();
+		String json = gson.toJson(book);
+		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, json);
+		onChange.accept(json);
 	}
 
 	/** Replaces everything with a book from {@link RouteBook#fromJson}, e.g. an import. */
@@ -150,10 +150,9 @@ public class Routes implements TransitionTracker.Listener
 		}
 		NPC npc = event.getMenuEntry().getNpc();
 		Tile location = objectTile(event.getParam0(), event.getParam1());
-		ClickKey key = ClickKeys.key(event.getMenuAction(), event.getId(), event.getItemId(), event.getMenuOption(),
-			Text.removeTags(event.getMenuTarget()), event.getParam0(), event.getParam1(), location,
-			npc == null ? -1 : npc.getId());
 		String name = Text.removeTags(event.getMenuTarget());
+		ClickKey key = ClickKeys.key(event.getMenuAction(), event.getId(), event.getItemId(), event.getMenuOption(),
+			name, event.getParam0(), event.getParam1(), location, npc == null ? -1 : npc.getId());
 		labels.put(key, name.isEmpty() ? event.getMenuOption() : name + " (" + event.getMenuOption() + ")");
 		// Lands an arrival still settling, so the click can count as the first one there.
 		tracker.click(key, tick);
@@ -163,7 +162,7 @@ public class Routes implements TransitionTracker.Listener
 	private void learn(ClickKey key, String name, int tick)
 	{
 		if (key.getKind() != ClickKey.Kind.OBJECT || landedAt == null || firstClickTaken
-			|| tick - landedTick > FIRST_CLICK_TICKS || !config.learnTargets())
+			|| tick - lastLanded.getTick() > FIRST_CLICK_TICKS || !config.learnTargets())
 		{
 			return;
 		}
@@ -171,7 +170,7 @@ public class Routes implements TransitionTracker.Listener
 		Target target = book.firstClick(landedAt, key, name);
 		if (target != null)
 		{
-			snapshot(target, landedTile);
+			snapshot(target, lastLanded.getLanding());
 		}
 		save();
 		if (target != null)
@@ -208,9 +207,7 @@ public class Routes implements TransitionTracker.Listener
 		}
 		save();
 		landedAt = d;
-		landedTile = arrival.getLanding();
 		landedMs = System.currentTimeMillis();
-		landedTick = arrival.getTick();
 		firstClickTaken = false;
 		log.debug("Landed at {} ({}), {} arrivals", arrival.getLanding(), d.getName(), d.arrivals());
 	}
@@ -298,15 +295,15 @@ public class Routes implements TransitionTracker.Listener
 			for (int dy = -SURVEY_TILES; dy <= SURVEY_TILES; dy++)
 			{
 				Tile t = new Tile(landing.getX() + dx, landing.getY() + dy, landing.getPlane());
-				List<WorldPoint> copies = worldTiles(t);
-				LocalPoint local = copies.isEmpty() ? null : SceneReader.local(worldView, copies.get(0));
+				WorldPoint world = worldTile(t);
+				LocalPoint local = world == null ? null : SceneReader.local(worldView, world);
 				if (local == null)
 				{
 					continue;
 				}
 				// In an instance the template plane isn't the plane the tile is on today.
-				int plane = copies.get(0).getPlane();
-				d.getGround().put(t.key(), Perspective.getTileHeight(client, local, plane));
+				int plane = world.getPlane();
+				d.getGround().put(t.key(), SceneReader.ground(client, local, plane));
 				CollisionData[] maps = worldView.getCollisionMaps();
 				boolean blocked = maps != null && maps[plane] != null
 					&& (maps[plane].getFlags()[local.getSceneX()][local.getSceneY()]
@@ -332,8 +329,8 @@ public class Routes implements TransitionTracker.Listener
 	/** Today's local point of a stored tile, or null when it isn't in the scene. */
 	LocalPoint local(Tile tile)
 	{
-		List<WorldPoint> tiles = worldTiles(tile);
-		return tiles.isEmpty() ? null : SceneReader.local(client.getTopLevelWorldView(), tiles.get(0));
+		WorldPoint world = worldTile(tile);
+		return world == null ? null : SceneReader.local(client.getTopLevelWorldView(), world);
 	}
 
 	/**
@@ -376,7 +373,7 @@ public class Routes implements TransitionTracker.Listener
 		addEntry("Pre-hover", event.getTarget(), e -> addManual(d, name, id, List.of(location)));
 	}
 
-	private void addEntry(String option, String target, java.util.function.Consumer<MenuEntry> onClick)
+	private void addEntry(String option, String target, Consumer<MenuEntry> onClick)
 	{
 		client.getMenu().createMenuEntry(-1)
 			.setOption(option)
@@ -458,9 +455,16 @@ public class Routes implements TransitionTracker.Listener
 		if (player != null)
 		{
 			WorldPoint at = player.getWorldLocation();
-			copies.sort(java.util.Comparator.comparingInt(at::distanceTo2D));
+			copies.sort(Comparator.comparingInt(at::distanceTo2D));
 		}
 		return copies;
+	}
+
+	/** The first of {@link #worldTiles}, or null when the tile has no copy in the current instance. */
+	WorldPoint worldTile(Tile tile)
+	{
+		List<WorldPoint> tiles = worldTiles(tile);
+		return tiles.isEmpty() ? null : tiles.get(0);
 	}
 
 	private Tile objectTile(int sceneX, int sceneY)
