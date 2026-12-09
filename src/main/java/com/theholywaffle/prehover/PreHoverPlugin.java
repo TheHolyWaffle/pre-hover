@@ -106,7 +106,7 @@ public class PreHoverPlugin extends Plugin
 	@Getter
 	private Routes routes;
 	private RouteBook.Route route;
-	private Target routeTarget;
+	private List<Target> routeTargets;
 	/** The target's objects that are in the loaded scene. */
 	private List<TileObject> routeObjects;
 	private WorldPoint routeLanding;
@@ -130,6 +130,7 @@ public class PreHoverPlugin extends Plugin
 		calibratedThisStill = false;
 		fading = false;
 		routeObjects = List.of();
+		routeTargets = List.of();
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
 		handledArrival = null;
@@ -303,10 +304,10 @@ public class PreHoverPlugin extends Plugin
 			}
 			else
 			{
-				if (routeTarget != null && routeObjects.isEmpty())
+				if (!routeTargets.isEmpty() && routeObjects.isEmpty())
 				{
 					// After a scene load the target is only now in the scene.
-					routeObjects = routes.find(routeTarget);
+					routeObjects = find(routeTargets);
 					routeLanding = landing(route.getDestination());
 				}
 				return;
@@ -319,11 +320,11 @@ public class PreHoverPlugin extends Plugin
 			clearRoute();
 			return;
 		}
-		if (route == null || next.getDestination() != route.getDestination() || routeTarget == null)
+		if (route == null || next.getDestination() != route.getDestination() || routeTargets.isEmpty())
 		{
 			List<Target> targets = routes.getBook().targetsAt(next.getDestination());
-			routeTarget = targets.isEmpty() ? null : targets.get(0);
-			routeObjects = routeTarget == null ? List.of() : routes.find(routeTarget);
+			routeTargets = targets;
+			routeObjects = find(targets);
 			routeLanding = landing(next.getDestination());
 		}
 		route = next;
@@ -349,7 +350,7 @@ public class PreHoverPlugin extends Plugin
 	private void clearRoute()
 	{
 		route = null;
-		routeTarget = null;
+		routeTargets = List.of();
 		routeObjects = List.of();
 		routeLanding = null;
 		routeArrivalTick = -1;
@@ -376,7 +377,7 @@ public class PreHoverPlugin extends Plugin
 
 	private Prediction computePrediction()
 	{
-		if (route == null || routeTarget == null)
+		if (route == null || routeTargets.isEmpty())
 		{
 			return null;
 		}
@@ -465,6 +466,26 @@ public class PreHoverPlugin extends Plugin
 		return new Prediction(first, routeLanding, typical, stays.isEmpty() ? typicalBox : stays);
 	}
 
+	private List<TileObject> find(List<Target> targets)
+	{
+		List<TileObject> out = new ArrayList<>();
+		for (Target t : targets)
+		{
+			out.addAll(routes.find(t));
+		}
+		return out;
+	}
+
+	private List<ObjectSnapshot> snapshots()
+	{
+		List<ObjectSnapshot> out = new ArrayList<>();
+		for (Target t : routeTargets)
+		{
+			out.addAll(t.getObjects());
+		}
+		return out;
+	}
+
 	private Shape liveClickbox()
 	{
 		Area union = null;
@@ -500,7 +521,7 @@ public class PreHoverPlugin extends Plugin
 			return null;
 		}
 		Area union = null;
-		for (ObjectSnapshot o : routeTarget.getObjects())
+		for (ObjectSnapshot o : snapshots())
 		{
 			if (!o.hasShape())
 			{
