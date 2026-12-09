@@ -417,7 +417,9 @@ public class PreHoverPlugin extends Plugin
 	{
 		LocalPoint from = player.getLocalLocation();
 		LocalPoint to = client.getLocalDestinationLocation();
-		if (to == null || to.equals(from))
+		// Clicking an object next to the player sets a destination on the object's tile without any walking.
+		boolean moving = stepTiles > 0 || (from.getX() & 127) != 64 || (from.getY() & 127) != 64;
+		if (to == null || to.equals(from) || !moving)
 		{
 			return FocalPointModel.Approach.standingAt(from.getX(), from.getY());
 		}
