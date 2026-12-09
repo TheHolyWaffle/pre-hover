@@ -57,3 +57,34 @@ RuneLite or the game changes.
 - Same scene, so no `LOADING`. The move is 1–2 tiles and happens on the tick the animation ends,
   3 ticks after the click. A distance threshold alone can't detect it: tie it to the
   click-triggered animation.
+
+**Camera** (Farming Guild, flat ground; the Camera plugin was on with default zoom and pitch limits)
+
+- Camera distance to the focal point: `1.25 · (600 + 3·pitch)` local units, with pitch in 2048ths
+  of a turn (`pitch / Perspective.UNIT`). Checked at pitch 128–383; zoom doesn't change it.
+- Zoom only changes `client.getScale()` (334–2674 seen).
+- Focal height above the ground: `−164.3 + 36 · ln(scale)`, within ±0.5 on every tile, on planes 0
+  and 1, at every zoom. Our projection then matches the game's clickboxes exactly.
+- The focal point follows the player horizontally by 1/16 of the gap per 20 ms client cycle (the
+  gap shrinks ~86% per tick); its height snaps to the new ground on a plane change.
+
+**Farming Guild rope ladder** (`KEBOS_FARMING_GUILD_REDWOOD_LADDER_BOTTOM/TOP`, both at
+(1233,3755))
+
+| | Value |
+| --- | --- |
+| Click to arrival | 2 ticks (3 if clicked mid-step) |
+| Landing going up | (1232,3755, plane 1) |
+| Landing going down | (1233,3755, plane 0) |
+| Target slide after arrival | ~25 px in the first tick, ~30 px in total |
+
+- First clicks after arrival land 60–380 ms after the arrival tick. Aiming at where the ladder was
+  at the arrival instant hit only when the click came within ~100 ms; clicks at 140–300 ms landed
+  on "Walk here". Aiming at the region the ladder covers throughout 50–300 ms after arrival: 9 of 9
+  clicks within 400 ms hit, 14 of 14 within 3 s.
+- No single spot works for both a fast click and a click after the camera settles: the ladder
+  slides further than it is wide. A player who waits has to follow the live clickbox.
+- Clicking the ladder while still walking to it gave one 53 px miss: the focal point was still
+  trailing the player when the prediction froze it. Predicting that needs the time until arrival
+  (the trigger step).
+

@@ -21,17 +21,28 @@ live model, or `Perspective.localToCanvas` per vertex for a stored snapshot.
   `getCameraFpX/Y/Z()`.
 - `focus(now) = camera + distance · forward`. `focus(L) = (L.x, L.y, ground(L) − followHeight)`.
 - `client.getCameraFocalPoint*` is only valid in free-camera mode, so `distance` and
-  `followHeight` have to be modelled. Hypothesis to verify: `distance` is proportional to
-  `600 + 3·pitch/Perspective.UNIT`, and `followHeight` is roughly linear in
-  `ln(client.getScale())`.
-- **Self-calibrate at runtime.** When the camera hasn't moved for ~15 frames and the player hasn't
-  moved for ≥ 2 ticks, the camera axis passes over the player. Intersect the axis with the
-  player's position to measure `distance` and `followHeight`. Reject outliers and blend the
-  measurement in gradually. Measure starting values in a dev session and hardcode them as
-  defaults.
-- `ground(L)`: the camera follows the **highest** ground under the player's footprint (centre
-  and corners, i.e. the minimum `Perspective.getTileHeight`, because negative is up). Check this
-  against `Perspective.getFootprintTileHeight` on slopes.
+  `followHeight` are modelled (`FocalPointModel`). Measured (see
+  [observations.md](observations.md)): `distance = 1.25 · (600 + 3·pitch/Perspective.UNIT)`,
+  independent of zoom, and `followHeight = −164 + 36 · ln(client.getScale())`.
+- Zoom changes only `client.getScale()`, never the camera distance.
+- The focal point trails the player: horizontally it closes 1/16 of the gap every 20 ms client
+  cycle (~86% per tick), unless the gap is over 500 units on an axis, then it jumps. Its height is
+  the ground under it, so a plane change moves it up or down at once. So `focus(now)` must come
+  from the camera axis, not from the player's position.
+- **Aim for when the click lands, not for the settled view.** After a short transition (a ladder
+  moves the player one tile) the camera is still sliding while the player clicks, and a ladder
+  slides ~25 px in the first tick. `FocalPointModel.cameraAfterArrival(now, L, ground, ms)` gives
+  the camera `ms` after arrival. Pre-Hover fills the part of the target that stays clickable from
+  50 to 300 ms after arrival (where measured clicks land) and outlines it at 150 ms. After arrival
+  it draws the live clickbox.
+- **Self-calibrate at runtime** (`FocalPointCalibration`). When the camera hasn't moved for ~15
+  frames and the player hasn't moved for ≥ 2 ticks, the camera axis passes over the player.
+  Intersect the axis with the player's position to measure the distance factor and the follow
+  base. Reject outliers, blend the measurement in gradually, and start over after 5 outliers in
+  a row (other camera settings).
+- `ground(L)`: `Perspective.getTileHeight` at the tile centre on the landing plane. On flat
+  ground it agrees with the footprint heights. Still to check on slopes: the camera may follow
+  the highest ground under the footprint (`Perspective.getFootprintTileHeight`).
 - Use `LocalPoint.fromWorld(worldView, x, y)` for tiles on another plane. The `WorldPoint`
   overload returns null for those, which breaks ladders and stairs.
 
@@ -45,7 +56,9 @@ live model, or `Perspective.localToCanvas` per vertex for a stored snapshot.
 | `GroundObject` | `getRenderable()` | |
 
 Get the `Model` from the `Renderable` (`instanceof Model` or `getModel()`) and union the shapes
-into an `Area`.
+into an `Area`. Checked live: this matches `TileObject.getClickbox()` exactly for game, ground and
+most wall objects. Two walls at the Farming Guild (10372, 34479) come out ~5 px off; the right
+recipe for those is still open.
 
 ## Two cases
 
