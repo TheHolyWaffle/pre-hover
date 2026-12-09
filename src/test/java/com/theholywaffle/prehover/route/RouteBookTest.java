@@ -19,9 +19,9 @@ public class RouteBookTest
 	public void randomLandingsShareOneDestination()
 	{
 		RouteBook book = new RouteBook();
-		Destination a = book.record(List.of(CAPE), new Tile(1248, 3726, 0), 3);
-		Destination b = book.record(List.of(CAPE), new Tile(1249, 3724, 0), 3);
-		book.record(List.of(CAPE), new Tile(1248, 3726, 0), 3);
+		Destination a = book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
+		Destination b = book.record(List.of(CAPE), null, new Tile(1249, 3724, 0), 3);
+		book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
 		assertSame(a, b);
 		assertEquals(1, book.getDestinations().size());
 		assertEquals(Integer.valueOf(2), a.getLandings().get("1248,3726,0"));
@@ -32,9 +32,9 @@ public class RouteBookTest
 	public void otherPlaneOrFarAwayIsAnotherDestination()
 	{
 		RouteBook book = new RouteBook();
-		book.record(List.of(CAPE), new Tile(1248, 3726, 0), 3);
-		book.record(List.of(CAPE), new Tile(1248, 3726, 1), 3);
-		book.record(List.of(CAPE), new Tile(1260, 3726, 0), 3);
+		book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
+		book.record(List.of(CAPE), null, new Tile(1248, 3726, 1), 3);
+		book.record(List.of(CAPE), null, new Tile(1260, 3726, 0), 3);
 		assertEquals(3, book.getDestinations().size());
 	}
 
@@ -42,8 +42,8 @@ public class RouteBookTest
 	public void dialogChainsPredictOnceThePickIsMade()
 	{
 		RouteBook book = new RouteBook();
-		Destination ferox = book.record(List.of(RUB, FEROX), new Tile(3150, 3635, 0), 4);
-		Destination castleWars = book.record(List.of(RUB, CASTLE_WARS), new Tile(2440, 3090, 0), 4);
+		Destination ferox = book.record(List.of(RUB, FEROX), null, new Tile(3150, 3635, 0), 4);
+		Destination castleWars = book.record(List.of(RUB, CASTLE_WARS), null, new Tile(2440, 3090, 0), 4);
 		// Rub alone leads to both, so it predicts nothing yet.
 		assertNull(book.predict(List.of(RUB), 1));
 		assertSame(ferox, book.predict(List.of(RUB, FEROX), 1).getDestination());
@@ -58,13 +58,13 @@ public class RouteBookTest
 		Tile there = new Tile(3000, 3000, 0);
 		for (int i = 0; i < 4; i++)
 		{
-			book.record(List.of(CAPE), here, 3);
+			book.record(List.of(CAPE), null, here, 3);
 		}
-		book.record(List.of(CAPE), there, 3);
+		book.record(List.of(CAPE), null, there, 3);
 		RouteBook.Route r = book.predict(List.of(CAPE), 1);
 		assertNotNull(r);
 		assertEquals(here.key(), r.getDestination().getLandings().keySet().iterator().next());
-		book.record(List.of(CAPE), there, 3);
+		book.record(List.of(CAPE), null, there, 3);
 		assertNull(book.predict(List.of(CAPE), 1));
 	}
 
@@ -72,17 +72,28 @@ public class RouteBookTest
 	public void predictsOnlyAfterMinimumArrivalsAndAveragesTheTail()
 	{
 		RouteBook book = new RouteBook();
-		book.record(List.of(CAPE), new Tile(1248, 3726, 0), 3);
+		book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
 		assertNull(book.predict(List.of(CAPE), 2));
-		book.record(List.of(CAPE), new Tile(1248, 3725, 0), 4);
+		book.record(List.of(CAPE), null, new Tile(1248, 3725, 0), 4);
 		assertEquals(3.5, book.predict(List.of(CAPE), 2).getTailTicks(), 1e-9);
+	}
+
+	@Test
+	public void remembersWhereTheTransitionStarts()
+	{
+		RouteBook book = new RouteBook();
+		ClickKey ladder = new ClickKey(ClickKey.Kind.OBJECT, 34478, "Climb-down", new Tile(1233, 3755, 1));
+		book.record(List.of(ladder), null, new Tile(1233, 3755, 0), 2);
+		assertNull(book.predict(List.of(ladder), 1).getDeparture());
+		book.record(List.of(ladder), new Tile(1232, 3755, 1), new Tile(1233, 3755, 0), 2);
+		assertEquals(new Tile(1232, 3755, 1), book.predict(List.of(ladder), 1).getDeparture());
 	}
 
 	@Test
 	public void sameFirstClickThreeTimesBecomesATarget()
 	{
 		RouteBook book = new RouteBook();
-		Destination d = book.record(List.of(CAPE), new Tile(1248, 3726, 0), 3);
+		Destination d = book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
 		ClickKey booth = new ClickKey(ClickKey.Kind.OBJECT, 10355, "Bank", new Tile(1253, 3741, 0));
 		assertNull(book.firstClick(d, booth, "Bank booth"));
 		assertNull(book.firstClick(d, booth, "Bank booth"));
@@ -101,7 +112,7 @@ public class RouteBookTest
 	public void survivesJson()
 	{
 		RouteBook book = new RouteBook();
-		Destination d = book.record(List.of(RUB, FEROX), new Tile(3150, 3635, 0), 4);
+		Destination d = book.record(List.of(RUB, FEROX), null, new Tile(3150, 3635, 0), 4);
 		ClickKey booth = new ClickKey(ClickKey.Kind.OBJECT, 26711, "Bank", new Tile(3130, 3631, 0));
 		for (int i = 0; i < RouteBook.LEARN_AFTER; i++)
 		{
@@ -111,8 +122,8 @@ public class RouteBookTest
 		RouteBook copy = gson.fromJson(gson.toJson(book), RouteBook.class);
 		assertSame(copy.destination(d.getId()), copy.predict(List.of(RUB, FEROX), 1).getDestination());
 		assertEquals(book.getTargets(), copy.getTargets());
-		assertEquals(2, copy.record(List.of(RUB, FEROX), new Tile(3151, 3635, 0), 4).arrivals());
-		assertEquals(2, copy.record(List.of(CAPE), new Tile(1248, 3726, 0), 3).getId());
+		assertEquals(2, copy.record(List.of(RUB, FEROX), null, new Tile(3151, 3635, 0), 4).arrivals());
+		assertEquals(2, copy.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3).getId());
 	}
 
 	@Test
@@ -122,10 +133,10 @@ public class RouteBookTest
 		for (int i = 0; i <= RouteBook.MAX_DESTINATIONS; i++)
 		{
 			Tile t = new Tile(i * 100, 0, 0);
-			book.record(List.of(CAPE), t, 3);
+			book.record(List.of(CAPE), null, t, 3);
 			if (i > 0)
 			{
-				book.record(List.of(CAPE), t, 3);
+				book.record(List.of(CAPE), null, t, 3);
 			}
 		}
 		assertEquals(RouteBook.MAX_DESTINATIONS, book.getDestinations().size());

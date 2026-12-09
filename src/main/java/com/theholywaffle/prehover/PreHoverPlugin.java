@@ -373,8 +373,21 @@ public class PreHoverPlugin extends Plugin
 		FocalPointModel.Ground ground = SceneReader.ground(client, worldView, routeLanding.getPlane());
 		List<PlacedModel> models = SceneReader.models(routeTarget);
 		FocalPointModel model = calibration.getModel();
-		FocalPointModel.Approach approach = approach(player);
-		double msUntil = msUntilArrival(approach);
+		FocalPointModel.Approach approach;
+		double msUntil;
+		LocalPoint departure = departure(worldView);
+		if (departure != null)
+		{
+			// The camera settles on the tile the transition starts from while it plays. Predicting from there
+			// keeps the box still while the player walks up to it.
+			approach = FocalPointModel.Approach.standingAt(departure.getX(), departure.getY());
+			msUntil = route.getTailTicks() * TICK_MS;
+		}
+		else
+		{
+			approach = approach(player);
+			msUntil = msUntilArrival(approach);
+		}
 		if (config.aimTiming() == AimTiming.CAMERA_SETTLED)
 		{
 			CameraState settled = model.cameraAfterArrival(now, approach, msUntil, local.getX(), local.getY(), ground,
@@ -410,6 +423,18 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		return new Prediction(routeTarget, routeLanding, typical, stays.isEmpty() ? typicalBox : stays);
+	}
+
+	/** Where the player stood when this route's transition moved them last time, if it's in the scene. */
+	private LocalPoint departure(WorldView worldView)
+	{
+		Tile tile = route.getDeparture();
+		if (tile == null)
+		{
+			return null;
+		}
+		List<WorldPoint> tiles = routes.worldTiles(tile);
+		return tiles.isEmpty() ? null : SceneReader.local(worldView, tiles.get(0));
 	}
 
 	/** Where the player walks before the transition starts: to the walk destination, if any. */

@@ -14,6 +14,8 @@ public class Destination
 		int count;
 		/** Mean ticks from the last click or step to the arrival. */
 		double tailTicks;
+		/** Tile key the player stood on when the transition last moved them. */
+		String departure;
 	}
 
 	int id;

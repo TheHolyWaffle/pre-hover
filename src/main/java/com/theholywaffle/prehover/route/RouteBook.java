@@ -31,6 +31,8 @@ public class RouteBook
 		Destination destination;
 		/** Expected ticks from the last click or step to the arrival. */
 		double tailTicks;
+		/** Where the player stands when the transition moves them; null when unknown. */
+		Tile departure;
 	}
 
 	public static String chainKey(List<ClickKey> chain)
@@ -47,8 +49,8 @@ public class RouteBook
 		return sb.toString();
 	}
 
-	/** Records a landing and returns its destination. */
-	public Destination record(List<ClickKey> chain, Tile landing, int tailTicks)
+	/** Records a landing from {@code departure} and returns its destination. */
+	public Destination record(List<ClickKey> chain, Tile departure, Tile landing, int tailTicks)
 	{
 		Destination d = destinationNear(landing);
 		if (d == null)
@@ -63,6 +65,7 @@ public class RouteBook
 			k -> new Destination.TriggerStats());
 		stats.setTailTicks((stats.getTailTicks() * stats.getCount() + tailTicks) / (stats.getCount() + 1));
 		stats.setCount(stats.getCount() + 1);
+		stats.setDeparture(departure == null ? null : departure.key());
 		return d;
 	}
 
@@ -104,11 +107,14 @@ public class RouteBook
 		Destination best = null;
 		int bestCount = 0;
 		double bestTail = 0;
+		String bestDeparture = null;
 		int total = 0;
 		for (Destination d : destinations)
 		{
 			int count = 0;
 			double tail = 0;
+			String departure = null;
+			int departureCount = 0;
 			for (java.util.Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
 			{
 				String key = e.getKey();
@@ -116,6 +122,11 @@ public class RouteBook
 				{
 					count += e.getValue().getCount();
 					tail += e.getValue().getTailTicks() * e.getValue().getCount();
+					if (e.getValue().getDeparture() != null && e.getValue().getCount() > departureCount)
+					{
+						departure = e.getValue().getDeparture();
+						departureCount = e.getValue().getCount();
+					}
 				}
 			}
 			total += count;
@@ -124,13 +135,14 @@ public class RouteBook
 				best = d;
 				bestCount = count;
 				bestTail = tail / count;
+				bestDeparture = departure;
 			}
 		}
 		if (best == null || total < minArrivals || bestCount < DOMINANT_SHARE * total)
 		{
 			return null;
 		}
-		return new Route(best, bestTail);
+		return new Route(best, bestTail, bestDeparture == null ? null : Tile.parse(bestDeparture));
 	}
 
 	public List<Target> targetsAt(Destination d)

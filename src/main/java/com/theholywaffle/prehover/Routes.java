@@ -158,7 +158,7 @@ public class Routes implements TransitionTracker.Listener
 	@Override
 	public void landed(Arrival arrival)
 	{
-		Destination d = book.record(arrival.getTrigger(), arrival.getLanding(), arrival.getTailTicks());
+		Destination d = book.record(arrival.getTrigger(), arrival.getFrom(), arrival.getLanding(), arrival.getTailTicks());
 		if (d.getName() == null)
 		{
 			d.setName(labels.getOrDefault(arrival.getTrigger().get(0), "Destination " + d.getId()));
