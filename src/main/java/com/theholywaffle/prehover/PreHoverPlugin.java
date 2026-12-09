@@ -1,7 +1,6 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
 import com.google.inject.Provides;
 import com.theholywaffle.prehover.landing.LandingArea;
 import com.theholywaffle.prehover.landing.LandingWeights;
@@ -811,33 +810,42 @@ public class PreHoverPlugin extends Plugin
 					d.setName(name.trim());
 					routes.save();
 				}
-			});
-		}
-
-		@Override
-		public void setEnabled(int target, boolean enabled)
-		{
-			clientThread.invoke(() ->
-			{
-				List<Target> targets = routes.getBook().getTargets();
-				if (target < targets.size())
+				else
 				{
-					targets.get(target).setEnabled(enabled);
-					clearRoute();
-					routes.save();
+					// Put the old name back in the panel.
+					refreshPanel();
 				}
 			});
 		}
 
 		@Override
-		public void removeTarget(int target)
+		public void setEnabled(Target target, boolean enabled)
 		{
 			clientThread.invoke(() ->
 			{
-				List<Target> targets = routes.getBook().getTargets();
-				if (target < targets.size())
+				Target t = routes.getBook().find(target);
+				if (t != null)
 				{
-					routes.getBook().remove(targets.get(target));
+					t.setEnabled(enabled);
+					clearRoute();
+					routes.save();
+				}
+				else
+				{
+					refreshPanel();
+				}
+			});
+		}
+
+		@Override
+		public void removeTarget(Target target)
+		{
+			clientThread.invoke(() ->
+			{
+				Target t = routes.getBook().find(target);
+				if (t != null)
+				{
+					routes.getBook().remove(t);
 					clearRoute();
 					routes.save();
 				}
@@ -886,14 +894,11 @@ public class PreHoverPlugin extends Plugin
 			RouteBook imported;
 			try
 			{
-				imported = gson.fromJson(json, RouteBook.class);
+				imported = RouteBook.fromJson(gson, json);
 			}
-			catch (JsonParseException e)
+			catch (IllegalArgumentException e)
 			{
-				return "That isn't a Pre-Hover export.";
-			}
-			if (imported == null || imported.getDestinations() == null || imported.getTargets() == null)
-			{
+				log.debug("Rejected import", e);
 				return "That isn't a Pre-Hover export.";
 			}
 			clientThread.invoke(() ->

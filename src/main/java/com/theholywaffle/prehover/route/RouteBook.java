@@ -1,9 +1,17 @@
 package com.theholywaffle.prehover.route;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import lombok.Getter;
 import lombok.Value;
 
@@ -33,6 +41,108 @@ public class RouteBook
 		double tailTicks;
 		/** Where the player stands when the transition moves them; null when unknown. */
 		Tile departure;
+	}
+
+	/** Reads a stored or exported book and cleans it. Throws {@link IllegalArgumentException} when it isn't one. */
+	public static RouteBook fromJson(Gson gson, String json)
+	{
+		RouteBook book;
+		try
+		{
+			JsonElement tree = gson.fromJson(json, JsonElement.class);
+			if (tree == null || !tree.isJsonObject() || !tree.getAsJsonObject().has("destinations")
+				|| !tree.getAsJsonObject().has("targets"))
+			{
+				throw new IllegalArgumentException("not a route book");
+			}
+			book = gson.fromJson(tree, RouteBook.class);
+		}
+		catch (JsonParseException | IllegalStateException e)
+		{
+			throw new IllegalArgumentException(e);
+		}
+		book.check();
+		book.clean();
+		return book;
+	}
+
+	/** Rejects what would break the plugin later; fills in collections an older store left out. */
+	private void check()
+	{
+		if (destinations == null || targets == null)
+		{
+			throw new IllegalArgumentException("missing destinations or targets");
+		}
+		Set<Integer> ids = new HashSet<>();
+		for (Destination d : destinations)
+		{
+			if (d == null || !ids.add(d.getId()) || d.getLandings() == null)
+			{
+				throw new IllegalArgumentException("bad destination");
+			}
+			for (Map.Entry<String, Integer> e : d.getLandings().entrySet())
+			{
+				checkTile(e.getKey());
+				if (e.getValue() == null || e.getValue() <= 0)
+				{
+					throw new IllegalArgumentException("bad landing count");
+				}
+			}
+			if (d.getTriggers() == null)
+			{
+				d.setTriggers(new LinkedHashMap<>());
+			}
+			if (d.getTriggers().containsValue(null))
+			{
+				throw new IllegalArgumentException("bad trigger");
+			}
+			if (d.getFirstClicks() == null)
+			{
+				d.setFirstClicks(new LinkedHashMap<>());
+			}
+			if (d.getGround() == null)
+			{
+				d.setGround(new LinkedHashMap<>());
+			}
+			if (d.getGround().containsValue(null))
+			{
+				throw new IllegalArgumentException("bad ground height");
+			}
+			if (d.getBlocked() == null)
+			{
+				d.setBlocked(new LinkedHashSet<>());
+			}
+		}
+		for (Target t : targets)
+		{
+			if (t == null)
+			{
+				throw new IllegalArgumentException("bad target");
+			}
+			if (t.getObjects() == null)
+			{
+				continue;
+			}
+			for (ObjectSnapshot o : t.getObjects())
+			{
+				if (o == null || o.getLocation() == null)
+				{
+					throw new IllegalArgumentException("bad target object");
+				}
+			}
+		}
+	}
+
+	private static void checkTile(String key)
+	{
+		try
+		{
+			Tile.parse(key);
+		}
+		catch (NumberFormatException | IndexOutOfBoundsException e)
+		{
+			throw new IllegalArgumentException("bad tile " + key, e);
+		}
 	}
 
 	public static String chainKey(List<ClickKey> chain)
@@ -204,6 +314,19 @@ public class RouteBook
 		targets.remove(target);
 	}
 
+	/** The target here that stands for {@code copy}, a copy of one taken earlier, or null when it's gone. */
+	public Target find(Target copy)
+	{
+		for (Target t : targets)
+		{
+			if (t.getDestinationId() == copy.getDestinationId() && t.sameObjects(copy))
+			{
+				return t;
+			}
+		}
+		return null;
+	}
+
 	/** Forgets where arrivals landed at {@code d}, keeping its triggers and targets. */
 	public void resetLandings(Destination d)
 	{
@@ -228,6 +351,14 @@ public class RouteBook
 			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
 		}
 		targets.removeIf(t -> t.getObjects() == null || t.getObjects().isEmpty() || destination(t.getDestinationId()) == null);
+		for (Destination d : destinations)
+		{
+			nextId = Math.max(nextId, d.getId() + 1);
+			if (d.getName() == null || d.getName().isBlank())
+			{
+				d.setName("Destination " + d.getId());
+			}
+		}
 	}
 
 	private static boolean impossibleChain(String key)

@@ -39,4 +39,22 @@ public class Target
 		}
 		return false;
 	}
+
+	/** Whether {@code o} is made of the same objects, in the same order. */
+	public boolean sameObjects(Target o)
+	{
+		if (objects.size() != o.objects.size())
+		{
+			return false;
+		}
+		for (int i = 0; i < objects.size(); i++)
+		{
+			ObjectSnapshot a = objects.get(i);
+			if (!o.objects.get(i).isAt(a.getObjectId(), a.getLocation()))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 }

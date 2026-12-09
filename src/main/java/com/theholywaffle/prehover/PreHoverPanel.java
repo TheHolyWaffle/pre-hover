@@ -40,10 +40,10 @@ class PreHoverPanel extends PluginPanel
 	{
 		void rename(int destinationId, String name);
 
-		/** {@code target} is the index in {@link RouteBook#getTargets()}. */
-		void setEnabled(int target, boolean enabled);
+		/** {@code target} is the panel's copy; the routes' own one is found by its objects. */
+		void setEnabled(Target target, boolean enabled);
 
-		void removeTarget(int target);
+		void removeTarget(Target target);
 
 		void resetLandings(int destinationId);
 
@@ -131,13 +131,11 @@ class PreHoverPanel extends PluginPanel
 			box.add(row(small("via " + describe(trigger))));
 		}
 
-		List<Target> targets = book.getTargets();
-		for (int i = 0; i < targets.size(); i++)
+		for (Target t : book.getTargets())
 		{
-			Target t = targets.get(i);
 			if (t.getDestinationId() == d.getId())
 			{
-				box.add(target(t, i));
+				box.add(target(t));
 			}
 		}
 
@@ -163,7 +161,7 @@ class PreHoverPanel extends PluginPanel
 		return box;
 	}
 
-	private JPanel target(Target t, int index)
+	private JPanel target(Target t)
 	{
 		JPanel row = new JPanel(new BorderLayout(4, 0));
 		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
@@ -171,12 +169,12 @@ class PreHoverPanel extends PluginPanel
 		JCheckBox enabled = new JCheckBox(t.getName() + objects, t.isEnabled());
 		enabled.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		enabled.setToolTipText(t.getSource() == Target.Source.LEARNED ? "Learned from your clicks" : "Added by hand");
-		enabled.addActionListener(e -> actions.setEnabled(index, enabled.isSelected()));
+		enabled.addActionListener(e -> actions.setEnabled(t, enabled.isSelected()));
 		JLabel badge = small(t.getSource() == Target.Source.LEARNED ? "learned" : "manual");
 		JButton remove = new JButton("x");
 		remove.setToolTipText("Stop pre-hovering this");
 		remove.setPreferredSize(new Dimension(24, 20));
-		remove.addActionListener(e -> actions.removeTarget(index));
+		remove.addActionListener(e -> actions.removeTarget(t));
 		JPanel right = new JPanel(new BorderLayout(4, 0));
 		right.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		right.add(badge, BorderLayout.WEST);
@@ -232,7 +230,7 @@ class PreHoverPanel extends PluginPanel
 		{
 			json = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
 		}
-		catch (UnsupportedFlavorException | IOException e)
+		catch (UnsupportedFlavorException | IOException | IllegalStateException e)
 		{
 			JOptionPane.showMessageDialog(this, "The clipboard holds no text.", "Pre-Hover", JOptionPane.ERROR_MESSAGE);
 			return;

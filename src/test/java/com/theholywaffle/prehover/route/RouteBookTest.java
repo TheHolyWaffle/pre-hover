@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import org.junit.Test;
 
 public class RouteBookTest
@@ -168,5 +169,86 @@ public class RouteBookTest
 		book.clean();
 		assertNull(book.predict(List.of(search), 1));
 		assertNotNull(book.predict(List.of(RUB, FEROX), 1));
+	}
+
+	private static RouteBook learned()
+	{
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(RUB, FEROX), new Tile(3100, 3500, 0), new Tile(3150, 3635, 0), 4);
+		book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3).setName("Farming Guild");
+		ClickKey chest = new ClickKey(ClickKey.Kind.OBJECT, 26711, "Bank", new Tile(3130, 3631, 0));
+		for (int i = 0; i < RouteBook.LEARN_AFTER; i++)
+		{
+			book.firstClick(d, chest, "Bank chest");
+		}
+		book.addManual(d, "Pool", List.of(new ObjectSnapshot(29241, new Tile(3129, 3636, 0))));
+		d.getGround().put("3150,3635,0", -120);
+		d.getBlocked().add("3151,3635,0");
+		d.setName("Ferox");
+		return book;
+	}
+
+	@Test
+	public void exportImportRoundTrips()
+	{
+		Gson gson = new Gson();
+		RouteBook book = learned();
+		String exported = gson.toJson(book);
+		RouteBook imported = RouteBook.fromJson(gson, exported);
+		assertEquals(exported, gson.toJson(imported));
+		assertEquals(book.getTargets(), imported.getTargets());
+		assertEquals("Ferox", imported.getDestinations().get(0).getName());
+	}
+
+	@Test
+	public void importRejectsGarbage()
+	{
+		Gson gson = new Gson();
+		String[] garbage = {
+			"", "hello", "[]", "42", "{}", "{\"foo\":1}", "{\"destinations\":[]", "{\"destinations\":3,\"targets\":[]}",
+			"{\"destinations\":[null],\"targets\":[]}",
+			"{\"destinations\":[{\"id\":1,\"landings\":{\"nope\":1}}],\"targets\":[]}",
+			"{\"destinations\":[{\"id\":1,\"landings\":{\"1,2\":1}}],\"targets\":[]}",
+			"{\"destinations\":[{\"id\":1,\"landings\":{\"1,2,0\":null}}],\"targets\":[]}",
+			"{\"destinations\":[{\"id\":1,\"landings\":{}},{\"id\":1,\"landings\":{}}],\"targets\":[]}",
+			"{\"destinations\":[],\"targets\":[{\"destinationId\":1,\"objects\":[{\"objectId\":3}]}]}",
+		};
+		for (String json : garbage)
+		{
+			try
+			{
+				RouteBook.fromJson(gson, json);
+				fail("accepted " + json);
+			}
+			catch (IllegalArgumentException expected)
+			{
+				// Rejected, as it should be.
+			}
+		}
+	}
+
+	@Test
+	public void importFillsInWhatAnOlderStoreLeftOut()
+	{
+		RouteBook book = RouteBook.fromJson(new Gson(),
+			"{\"destinations\":[{\"id\":7,\"landings\":{\"1248,3726,0\":2}}],\"targets\":[]}");
+		Destination d = book.destination(7);
+		assertEquals("Destination 7", d.getName());
+		assertTrue(d.getGround().isEmpty() && d.getBlocked().isEmpty() && d.getTriggers().isEmpty());
+		// New destinations don't reuse an imported ID.
+		assertEquals(8, book.record(List.of(CAPE), null, new Tile(3000, 3000, 0), 3).getId());
+	}
+
+	@Test
+	public void findsATargetFromACopy()
+	{
+		Gson gson = new Gson();
+		RouteBook book = learned();
+		RouteBook copy = gson.fromJson(gson.toJson(book), RouteBook.class);
+		Target pool = copy.getTargets().get(1);
+		assertSame(book.getTargets().get(1), book.find(pool));
+		book.remove(book.find(pool));
+		assertNull(book.find(pool));
+		assertEquals(1, book.getTargets().size());
 	}
 }

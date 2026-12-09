@@ -1,7 +1,6 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonParseException;
 import com.theholywaffle.prehover.projection.Snapshot;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
 import java.util.ArrayList;
@@ -113,15 +112,9 @@ public class Routes implements TransitionTracker.Listener
 		}
 		try
 		{
-			RouteBook loaded = gson.fromJson(json, RouteBook.class);
-			if (loaded == null)
-			{
-				return new RouteBook();
-			}
-			loaded.clean();
-			return loaded;
+			return RouteBook.fromJson(gson, json);
 		}
-		catch (JsonParseException e)
+		catch (IllegalArgumentException e)
 		{
 			log.warn("Unable to read the stored routes, starting over", e);
 			return new RouteBook();
@@ -134,10 +127,9 @@ public class Routes implements TransitionTracker.Listener
 		onChange.run();
 	}
 
-	/** Replaces everything, e.g. with an import. */
+	/** Replaces everything with a book from {@link RouteBook#fromJson}, e.g. an import. */
 	void replace(RouteBook imported)
 	{
-		imported.clean();
 		book = imported;
 		landedAt = null;
 		save();
