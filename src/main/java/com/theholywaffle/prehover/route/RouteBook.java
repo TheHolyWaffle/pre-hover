@@ -160,34 +160,54 @@ public class RouteBook
 
 	/**
 	 * Counts the first object click after arriving at {@code d}. Returns the new target once the same one has been
-	 * clicked first {@link #LEARN_AFTER} times, else null.
+	 * clicked first {@link #LEARN_AFTER} times, else null. Its snapshot is still to be taken.
 	 */
 	public Target firstClick(Destination d, ClickKey click, String name)
 	{
 		String key = click + "|" + name;
 		int n = d.getFirstClicks().merge(key, 1, Integer::sum);
-		if (n < LEARN_AFTER || hasTarget(d, click))
+		if (n < LEARN_AFTER || targetWith(d, click.getId(), click.getLocation()) != null)
 		{
 			return null;
 		}
 		d.getFirstClicks().remove(key);
-		Target t = new Target(d.getId(), name, click.getId(), click.getLocation(), click.getOption(),
-			Target.Source.LEARNED, true);
+		List<ObjectSnapshot> objects = new ArrayList<>();
+		objects.add(new ObjectSnapshot(click.getId(), click.getLocation()));
+		Target t = new Target(d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects);
 		targets.add(t);
 		return t;
 	}
 
-	private boolean hasTarget(Destination d, ClickKey click)
+	/** Adds a target the player picked by hand: one object or a group. */
+	public Target addManual(Destination d, String name, List<ObjectSnapshot> objects)
+	{
+		Target t = new Target(d.getId(), name, null, Target.Source.MANUAL, true, new ArrayList<>(objects));
+		targets.add(t);
+		return t;
+	}
+
+	/** The target at {@code d} that includes the object, or null. */
+	public Target targetWith(Destination d, int objectId, Tile location)
 	{
 		for (Target t : targets)
 		{
-			if (t.getDestinationId() == d.getId() && t.getObjectId() == click.getId()
-				&& t.getLocation().equals(click.getLocation()))
+			if (t.getDestinationId() == d.getId() && t.contains(objectId, location))
 			{
-				return true;
+				return t;
 			}
 		}
-		return false;
+		return null;
+	}
+
+	public void remove(Target target)
+	{
+		targets.remove(target);
+	}
+
+	/** Drops what an older or damaged store can't use. */
+	public void clean()
+	{
+		targets.removeIf(t -> t.getObjects() == null || t.getObjects().isEmpty() || destination(t.getDestinationId()) == null);
 	}
 
 	/** Drops the destinations with the fewest arrivals over the cap, with their targets. */

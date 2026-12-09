@@ -2,6 +2,16 @@ package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+import com.theholywaffle.prehover.projection.Snapshot;
+import com.theholywaffle.prehover.route.ObjectSnapshot;
+import java.util.ArrayList;
+import net.runelite.api.CollisionData;
+import net.runelite.api.CollisionDataFlag;
+import net.runelite.api.KeyCode;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.Perspective;
+import net.runelite.api.events.MenuEntryAdded;
 import com.theholywaffle.prehover.route.Arrival;
 import com.theholywaffle.prehover.route.ClickKey;
 import com.theholywaffle.prehover.route.ClickKeys;
@@ -37,6 +47,12 @@ import net.runelite.client.util.Text;
 public class Routes implements TransitionTracker.Listener
 {
 	static final String CONFIG_KEY = "routes";
+	/** Survey ground and walkability this many tiles around each landing. */
+	private static final int SURVEY_TILES = 2;
+	/** "Pre-hover all" takes in objects with the same ID this close. */
+	private static final int ALIKE_TILES = 15;
+	/** Away from a destination, shift-right-click still links to one arrived at this recently. */
+	private static final long MANUAL_LINK_MS = 5 * 60 * 1000;
 	/** Learn the first object clicked within this many ticks of arriving. */
 	private static final int FIRST_CLICK_TICKS = 10;
 	private static final int MAX_LABELS = 32;
@@ -62,11 +78,17 @@ public class Routes implements TransitionTracker.Listener
 	};
 
 	private Destination landedAt;
+	/** Key tile of the last landing, and when it happened. */
+	private Tile landedTile;
+	private long landedMs;
 	private int landedTick;
 	private boolean firstClickTaken;
 
 	@Getter
 	private Arrival lastArrival;
+	/** The last arrival once the player stood still: the POH moves them a tick after the load. */
+	@Getter
+	private Arrival lastLanded;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat)
 	{
@@ -88,7 +110,12 @@ public class Routes implements TransitionTracker.Listener
 		try
 		{
 			RouteBook loaded = gson.fromJson(json, RouteBook.class);
-			return loaded == null ? new RouteBook() : loaded;
+			if (loaded == null)
+			{
+				return new RouteBook();
+			}
+			loaded.clean();
+			return loaded;
 		}
 		catch (JsonParseException e)
 		{
@@ -136,6 +163,10 @@ public class Routes implements TransitionTracker.Listener
 		}
 		firstClickTaken = true;
 		Target target = book.firstClick(landedAt, key, name);
+		if (target != null)
+		{
+			snapshot(target, landedTile);
+		}
 		save();
 		if (target != null)
 		{
@@ -158,13 +189,21 @@ public class Routes implements TransitionTracker.Listener
 	@Override
 	public void landed(Arrival arrival)
 	{
+		lastLanded = arrival;
 		Destination d = book.record(arrival.getTrigger(), arrival.getFrom(), arrival.getLanding(), arrival.getTailTicks());
 		if (d.getName() == null)
 		{
 			d.setName(labels.getOrDefault(arrival.getTrigger().get(0), "Destination " + d.getId()));
 		}
+		survey(d, arrival.getLanding());
+		for (Target t : book.targetsAt(d))
+		{
+			snapshot(t, arrival.getLanding());
+		}
 		save();
 		landedAt = d;
+		landedTile = arrival.getLanding();
+		landedMs = System.currentTimeMillis();
 		landedTick = arrival.getTick();
 		firstClickTaken = false;
 		log.debug("Landed at {} ({}), {} arrivals", arrival.getLanding(), d.getName(), d.arrivals());
@@ -183,13 +222,27 @@ public class Routes implements TransitionTracker.Listener
 		return pending.isEmpty() ? null : book.predict(pending, config.minArrivals());
 	}
 
-	/** The live object of {@code target}, when it's in the loaded scene. */
-	TileObject find(Target target)
+	/** The live objects of {@code target} that are in the loaded scene. */
+	List<TileObject> find(Target target)
+	{
+		List<TileObject> out = new ArrayList<>();
+		for (ObjectSnapshot s : target.getObjects())
+		{
+			TileObject o = find(s);
+			if (o != null)
+			{
+				out.add(o);
+			}
+		}
+		return out;
+	}
+
+	private TileObject find(ObjectSnapshot snapshot)
 	{
 		WorldView worldView = client.getTopLevelWorldView();
-		for (WorldPoint p : worldTiles(target.getLocation()))
+		for (WorldPoint p : worldTiles(snapshot.getLocation()))
 		{
-			TileObject o = SceneReader.object(worldView, p, target.getObjectId());
+			TileObject o = SceneReader.object(worldView, p, snapshot.getObjectId());
 			if (o != null)
 			{
 				return o;
@@ -198,11 +251,202 @@ public class Routes implements TransitionTracker.Listener
 		return null;
 	}
 
-	/** The world tiles a stored tile stands for: itself, or its copies in the current instance. */
+	/**
+	 * Keeps the shape of each of the target's objects that is in the scene, relative to {@code ref}, a landing tile,
+	 * for predicting while the scene isn't loaded.
+	 */
+	void snapshot(Target target, Tile ref)
+	{
+		LocalPoint origin = ref == null ? null : standingOn(ref) ? client.getLocalPlayer().getLocalLocation() : local(ref);
+		if (origin == null)
+		{
+			return;
+		}
+		for (ObjectSnapshot s : target.getObjects())
+		{
+			TileObject o = find(s);
+			if (o == null)
+			{
+				continue;
+			}
+			List<float[]> points = Snapshot.extremePoints(Snapshot.localPoints(SceneReader.models(o)),
+				Snapshot.DIRECTIONS);
+			int[][] relative = new int[points.size()][];
+			for (int i = 0; i < relative.length; i++)
+			{
+				float[] p = points.get(i);
+				relative[i] = new int[]{Math.round(p[0] - origin.getX()), Math.round(p[1] - origin.getY()),
+					Math.round(p[2])};
+			}
+			s.setRef(ref);
+			s.setPoints(relative);
+		}
+	}
+
+	/** Ground heights and blocked tiles around a landing, for predicting other landings in the same area. */
+	private void survey(Destination d, Tile landing)
+	{
+		WorldView worldView = client.getTopLevelWorldView();
+		for (int dx = -SURVEY_TILES; dx <= SURVEY_TILES; dx++)
+		{
+			for (int dy = -SURVEY_TILES; dy <= SURVEY_TILES; dy++)
+			{
+				Tile t = new Tile(landing.getX() + dx, landing.getY() + dy, landing.getPlane());
+				List<WorldPoint> copies = worldTiles(t);
+				LocalPoint local = copies.isEmpty() ? null : SceneReader.local(worldView, copies.get(0));
+				if (local == null)
+				{
+					continue;
+				}
+				// In an instance the template plane isn't the plane the tile is on today.
+				int plane = copies.get(0).getPlane();
+				d.getGround().put(t.key(), Perspective.getTileHeight(client, local, plane));
+				CollisionData[] maps = worldView.getCollisionMaps();
+				boolean blocked = maps != null && maps[plane] != null
+					&& (maps[plane].getFlags()[local.getSceneX()][local.getSceneY()]
+					& CollisionDataFlag.BLOCK_MOVEMENT_FULL) != 0;
+				if (blocked)
+				{
+					d.getBlocked().add(t.key());
+				}
+				else
+				{
+					d.getBlocked().remove(t.key());
+				}
+			}
+		}
+	}
+
+	private boolean standingOn(Tile tile)
+	{
+		Player player = client.getLocalPlayer();
+		return player != null && tile.equals(keyTile(player.getWorldLocation(), player.getLocalLocation()));
+	}
+
+	/** Today's local point of a stored tile, or null when it isn't in the scene. */
+	LocalPoint local(Tile tile)
+	{
+		List<WorldPoint> tiles = worldTiles(tile);
+		return tiles.isEmpty() ? null : SceneReader.local(client.getTopLevelWorldView(), tiles.get(0));
+	}
+
+	/**
+	 * Shift-right-click on an object: client-only entries to pre-hover it (or every object like it nearby) when
+	 * arriving here, or to stop. Nothing is sent to the server.
+	 */
+	void menuEntryAdded(MenuEntryAdded event)
+	{
+		if (event.getType() != MenuAction.EXAMINE_OBJECT.getId() || !client.isKeyPressed(KeyCode.KC_SHIFT))
+		{
+			return;
+		}
+		Destination d = manualDestination();
+		if (d == null)
+		{
+			return;
+		}
+		int id = event.getIdentifier();
+		Tile location = objectTile(event.getActionParam0(), event.getActionParam1());
+		Target existing = book.targetWith(d, id, location);
+		if (existing != null)
+		{
+			addEntry("Pre-hover off", event.getTarget(), e -> remove(existing));
+			return;
+		}
+		String name = Text.removeTags(event.getTarget());
+		List<Tile> alike = alike(id, location);
+		if (alike.size() > 1)
+		{
+			addEntry("Pre-hover all", event.getTarget(), e -> addManual(d, name, id, alike));
+		}
+		addEntry("Pre-hover", event.getTarget(), e -> addManual(d, name, id, List.of(location)));
+	}
+
+	private void addEntry(String option, String target, java.util.function.Consumer<MenuEntry> onClick)
+	{
+		client.getMenu().createMenuEntry(-1)
+			.setOption(option)
+			.setTarget(target)
+			.setType(MenuAction.RUNELITE)
+			.onClick(onClick);
+	}
+
+	/** The destination the player is at, or the one they arrived at in the last few minutes. */
+	private Destination manualDestination()
+	{
+		Player player = client.getLocalPlayer();
+		if (player != null)
+		{
+			Destination here = book.destinationNear(keyTile(player.getWorldLocation(), player.getLocalLocation()));
+			if (here != null)
+			{
+				return here;
+			}
+		}
+		return landedAt != null && System.currentTimeMillis() - landedMs < MANUAL_LINK_MS ? landedAt : null;
+	}
+
+	/** Tiles of every object with {@code id} within {@link #ALIKE_TILES} of {@code location}. */
+	private List<Tile> alike(int id, Tile location)
+	{
+		WorldView worldView = client.getTopLevelWorldView();
+		List<Tile> out = new ArrayList<>();
+		for (int dx = -ALIKE_TILES; dx <= ALIKE_TILES; dx++)
+		{
+			for (int dy = -ALIKE_TILES; dy <= ALIKE_TILES; dy++)
+			{
+				Tile t = new Tile(location.getX() + dx, location.getY() + dy, location.getPlane());
+				for (WorldPoint p : worldTiles(t))
+				{
+					if (SceneReader.object(worldView, p, id) != null)
+					{
+						out.add(t);
+						break;
+					}
+				}
+			}
+		}
+		return out;
+	}
+
+	private void addManual(Destination d, String name, int id, List<Tile> tiles)
+	{
+		List<ObjectSnapshot> objects = new ArrayList<>();
+		for (Tile t : tiles)
+		{
+			objects.add(new ObjectSnapshot(id, t));
+		}
+		Target target = book.addManual(d, name, objects);
+		snapshot(target, d.mostLanded());
+		save();
+		log.debug("Manual target {} at {}", target, d.getName());
+	}
+
+	private void remove(Target target)
+	{
+		book.remove(target);
+		save();
+	}
+
+	/**
+	 * The world tiles a stored tile stands for: itself, or its copies in the current instance, nearest to the player
+	 * first. A POH can use the same template chunk for more than one room.
+	 */
 	List<WorldPoint> worldTiles(Tile tile)
 	{
 		WorldPoint p = new WorldPoint(tile.getX(), tile.getY(), tile.getPlane());
-		return client.isInInstancedRegion() ? List.copyOf(WorldPoint.toLocalInstance(client, p)) : List.of(p);
+		if (!client.isInInstancedRegion())
+		{
+			return List.of(p);
+		}
+		List<WorldPoint> copies = new ArrayList<>(WorldPoint.toLocalInstance(client, p));
+		Player player = client.getLocalPlayer();
+		if (player != null)
+		{
+			WorldPoint at = player.getWorldLocation();
+			copies.sort(java.util.Comparator.comparingInt(at::distanceTo2D));
+		}
+		return copies;
 	}
 
 	private Tile objectTile(int sceneX, int sceneY)

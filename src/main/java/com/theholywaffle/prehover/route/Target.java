@@ -1,10 +1,15 @@
 package com.theholywaffle.prehover.route;
 
+import java.util.ArrayList;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** An object to pre-hover when arriving at a destination. Stored as JSON. */
+/**
+ * What to pre-hover when arriving at a destination: one object, or a group of equivalent ones (a row of bank booths)
+ * of which any will do. Stored as JSON.
+ */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -18,10 +23,20 @@ public class Target
 
 	int destinationId;
 	String name;
-	int objectId;
-	/** Template tile in instances. */
-	Tile location;
 	String option;
 	Source source;
 	boolean enabled;
+	List<ObjectSnapshot> objects = new ArrayList<>();
+
+	public boolean contains(int objectId, Tile location)
+	{
+		for (ObjectSnapshot o : objects)
+		{
+			if (o.isAt(objectId, location))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 }

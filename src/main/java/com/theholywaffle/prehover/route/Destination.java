@@ -1,7 +1,9 @@
 package com.theholywaffle.prehover.route;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import lombok.Data;
 
 /** Where arrivals end up: a cluster of landing tiles, with the triggers that led there. Stored as JSON. */
@@ -26,6 +28,10 @@ public class Destination
 	Map<String, TriggerStats> triggers = new LinkedHashMap<>();
 	/** Object option clicked first after arriving → times, until one becomes a target. */
 	Map<String, Integer> firstClicks = new LinkedHashMap<>();
+	/** Tile key → ground height at its centre, around the landings. Absolute; negative is up. */
+	Map<String, Integer> ground = new LinkedHashMap<>();
+	/** Tiles around the landings that nobody can stand on. */
+	Set<String> blocked = new LinkedHashSet<>();
 
 	public int arrivals()
 	{
@@ -35,6 +41,22 @@ public class Destination
 			n += c;
 		}
 		return n;
+	}
+
+	/** The tile most arrivals landed on. */
+	public Tile mostLanded()
+	{
+		String best = null;
+		int bestCount = 0;
+		for (Map.Entry<String, Integer> e : landings.entrySet())
+		{
+			if (e.getValue() > bestCount)
+			{
+				best = e.getKey();
+				bestCount = e.getValue();
+			}
+		}
+		return best == null ? null : Tile.parse(best);
 	}
 
 	public int plane()

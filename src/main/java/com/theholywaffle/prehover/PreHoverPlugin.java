@@ -7,13 +7,16 @@ import com.theholywaffle.prehover.projection.Clickbox;
 import com.theholywaffle.prehover.projection.FocalPointCalibration;
 import com.theholywaffle.prehover.projection.FocalPointModel;
 import com.theholywaffle.prehover.projection.PlacedModel;
+import com.theholywaffle.prehover.projection.Snapshot;
 import com.theholywaffle.prehover.route.Arrival;
 import com.theholywaffle.prehover.route.Destination;
+import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Target;
 import com.theholywaffle.prehover.route.Tile;
 import java.awt.Shape;
 import java.awt.geom.Area;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import javax.inject.Inject;
@@ -21,6 +24,7 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
+import net.runelite.api.Perspective;
 import net.runelite.api.Player;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
@@ -31,6 +35,7 @@ import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.GraphicChanged;
+import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WidgetLoaded;
@@ -101,9 +106,12 @@ public class PreHoverPlugin extends Plugin
 	@Getter
 	private Routes routes;
 	private RouteBook.Route route;
-	private TileObject routeTarget;
+	private Target routeTarget;
+	/** The target's objects that are in the loaded scene. */
+	private List<TileObject> routeObjects;
 	private WorldPoint routeLanding;
 	private int routeArrivalTick;
+	private Prediction lastShown;
 	private Arrival handledArrival;
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
@@ -121,6 +129,7 @@ public class PreHoverPlugin extends Plugin
 		stillTicks = 0;
 		calibratedThisStill = false;
 		fading = false;
+		routeObjects = List.of();
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
 		handledArrival = null;
@@ -142,7 +151,7 @@ public class PreHoverPlugin extends Plugin
 		if (event.getGameState() == GameState.LOADING)
 		{
 			// TileObjects don't survive a scene load.
-			routeTarget = null;
+			routeObjects = List.of();
 			lastTile = null;
 			routes.getTracker().loading();
 		}
@@ -243,6 +252,12 @@ public class PreHoverPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onMenuEntryAdded(MenuEntryAdded event)
+	{
+		routes.menuEntryAdded(event);
+	}
+
+	@Subscribe
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
 		routes.clicked(event);
@@ -288,10 +303,10 @@ public class PreHoverPlugin extends Plugin
 			}
 			else
 			{
-				if (routeTarget == null)
+				if (routeTarget != null && routeObjects.isEmpty())
 				{
 					// After a scene load the target is only now in the scene.
-					routeTarget = findTarget(route.getDestination());
+					routeObjects = routes.find(routeTarget);
 					routeLanding = landing(route.getDestination());
 				}
 				return;
@@ -306,23 +321,12 @@ public class PreHoverPlugin extends Plugin
 		}
 		if (route == null || next.getDestination() != route.getDestination() || routeTarget == null)
 		{
-			routeTarget = findTarget(next.getDestination());
+			List<Target> targets = routes.getBook().targetsAt(next.getDestination());
+			routeTarget = targets.isEmpty() ? null : targets.get(0);
+			routeObjects = routeTarget == null ? List.of() : routes.find(routeTarget);
 			routeLanding = landing(next.getDestination());
 		}
 		route = next;
-	}
-
-	private TileObject findTarget(Destination d)
-	{
-		for (Target t : routes.getBook().targetsAt(d))
-		{
-			TileObject o = routes.find(t);
-			if (o != null)
-			{
-				return o;
-			}
-		}
-		return null;
 	}
 
 	/** The tile most arrivals at {@code d} landed on, in today's world coordinates. */
@@ -346,33 +350,69 @@ public class PreHoverPlugin extends Plugin
 	{
 		route = null;
 		routeTarget = null;
+		routeObjects = List.of();
 		routeLanding = null;
 		routeArrivalTick = -1;
+		lastShown = null;
 	}
 
-	/** The current route's target as it will look when the player clicks it after arriving, for this frame. */
+	/**
+	 * The current route's target as it will look when the player clicks it after arriving, for this frame. When it
+	 * can't be worked out for a moment (the game is loading, the live object isn't drawn yet) the last one stays.
+	 */
 	public Prediction predict()
 	{
-		if (route == null || routeTarget == null || routeLanding == null)
+		if (route == null)
 		{
 			return null;
 		}
+		Prediction p = computePrediction();
+		if (p != null)
+		{
+			lastShown = p;
+		}
+		return lastShown;
+	}
+
+	private Prediction computePrediction()
+	{
+		if (route == null || routeTarget == null)
+		{
+			return null;
+		}
+		TileObject first = routeObjects.isEmpty() ? null : routeObjects.get(0);
 		if (routeArrivalTick >= 0)
 		{
-			Shape live = routeTarget.getClickbox();
-			return live == null ? null : new Prediction(routeTarget, routeLanding, null, live);
+			Arrival landed = routes.getLastLanded();
+			if (landed == null || landed.getTick() != routeArrivalTick)
+			{
+				// Until the player stands still the camera may still move (the POH settles a tick after the load),
+				// so the box from before arrival stays.
+				return null;
+			}
+			Shape live = liveClickbox();
+			return live == null ? null : new Prediction(first, routeLanding, null, live);
 		}
 		WorldView worldView = client.getTopLevelWorldView();
-		LocalPoint local = SceneReader.local(worldView, routeLanding);
+		LocalPoint local = routeLanding == null ? null : SceneReader.local(worldView, routeLanding);
+		CameraState now = SceneReader.camera(client);
+		FocalPointModel model = calibration.getModel();
+		if (local == null || routeObjects.isEmpty())
+		{
+			Shape shape = snapshotShape(now, model);
+			return shape == null ? null : new Prediction(null, routeLanding, now, shape);
+		}
 		Player player = client.getLocalPlayer();
-		if (local == null || player == null)
+		if (player == null)
 		{
 			return null;
 		}
-		CameraState now = SceneReader.camera(client);
 		FocalPointModel.Ground ground = SceneReader.ground(client, worldView, routeLanding.getPlane());
-		List<PlacedModel> models = SceneReader.models(routeTarget);
-		FocalPointModel model = calibration.getModel();
+		List<PlacedModel> models = new ArrayList<>();
+		for (TileObject o : routeObjects)
+		{
+			models.addAll(SceneReader.models(o));
+		}
 		FocalPointModel.Approach approach;
 		double msUntil;
 		LocalPoint departure = departure(worldView);
@@ -393,7 +433,7 @@ public class PreHoverPlugin extends Plugin
 			CameraState settled = model.cameraAfterArrival(now, approach, msUntil, local.getX(), local.getY(), ground,
 				Double.POSITIVE_INFINITY);
 			Shape clickbox = clickbox(settled, models);
-			return clickbox == null ? null : new Prediction(routeTarget, routeLanding, settled, clickbox);
+			return clickbox == null ? null : new Prediction(first, routeLanding, settled, clickbox);
 		}
 
 		CameraState typical = null;
@@ -422,7 +462,78 @@ public class PreHoverPlugin extends Plugin
 				stays.intersect(new Area(box));
 			}
 		}
-		return new Prediction(routeTarget, routeLanding, typical, stays.isEmpty() ? typicalBox : stays);
+		return new Prediction(first, routeLanding, typical, stays.isEmpty() ? typicalBox : stays);
+	}
+
+	private Shape liveClickbox()
+	{
+		Area union = null;
+		for (TileObject o : routeObjects)
+		{
+			Shape s = o.getClickbox();
+			if (s == null)
+			{
+				continue;
+			}
+			if (union == null)
+			{
+				union = new Area(s);
+			}
+			else
+			{
+				union.add(new Area(s));
+			}
+		}
+		return union;
+	}
+
+	/**
+	 * The target from its snapshots, for a destination whose scene isn't loaded: a teleport snaps the camera onto the
+	 * landing tile, so each snapshot is seen from there.
+	 */
+	private Shape snapshotShape(CameraState now, FocalPointModel model)
+	{
+		Destination d = route.getDestination();
+		Tile landing = d.mostLanded();
+		if (landing == null)
+		{
+			return null;
+		}
+		Area union = null;
+		for (ObjectSnapshot o : routeTarget.getObjects())
+		{
+			if (!o.hasShape())
+			{
+				continue;
+			}
+			Tile ref = o.getRef();
+			Integer ground = d.getGround().get(landing.key());
+			if (ground == null)
+			{
+				ground = d.getGround().getOrDefault(ref.key(), 0);
+			}
+			List<float[]> points = new ArrayList<>(o.getPoints().length);
+			for (int[] p : o.getPoints())
+			{
+				points.add(new float[]{p[0], p[1], p[2]});
+			}
+			Shape hull = Snapshot.hull(now, Snapshot.seenFrom(points, now, model,
+				(landing.getX() - ref.getX()) * Perspective.LOCAL_TILE_SIZE,
+				(landing.getY() - ref.getY()) * Perspective.LOCAL_TILE_SIZE, ground));
+			if (hull == null)
+			{
+				continue;
+			}
+			if (union == null)
+			{
+				union = new Area(hull);
+			}
+			else
+			{
+				union.add(new Area(hull));
+			}
+		}
+		return union;
 	}
 
 	/** Where the player stood when this route's transition moved them last time, if it's in the scene. */

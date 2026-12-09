@@ -6,6 +6,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class RouteBookTest
@@ -106,6 +107,20 @@ public class RouteBookTest
 			assertNull(book.firstClick(d, booth, "Bank booth"));
 		}
 		assertEquals(1, book.getTargets().size());
+		assertEquals(List.of(new ObjectSnapshot(10355, new Tile(1253, 3741, 0))), t.getObjects());
+	}
+
+	@Test
+	public void manualGroupsAndRemoval()
+	{
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
+		Target row = book.addManual(d, "Bank booth", List.of(new ObjectSnapshot(10355, new Tile(1253, 3741, 0)),
+			new ObjectSnapshot(10355, new Tile(1254, 3741, 0))));
+		assertSame(row, book.targetWith(d, 10355, new Tile(1254, 3741, 0)));
+		assertNull(book.targetWith(d, 10355, new Tile(1255, 3741, 0)));
+		book.remove(row);
+		assertTrue(book.targetsAt(d).isEmpty());
 	}
 
 	@Test
