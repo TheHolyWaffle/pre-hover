@@ -166,7 +166,8 @@ public class TransitionTracker
 			Arrival.Reason reason = loading ? Arrival.Reason.LOADING
 				: plane ? Arrival.Reason.PLANE
 				: world.chebyshev(lastWorld) > JUMP_TILES ? Arrival.Reason.JUMP
-				: castPending ? Arrival.Reason.CAST
+				// A teleport moves the player as its animation ends; a step while it plays is the walk before it.
+				: castPending && !castPlaying ? Arrival.Reason.CAST
 				: null;
 			if (unsettled != null && !partOfArrival(tick))
 			{

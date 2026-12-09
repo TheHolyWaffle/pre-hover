@@ -90,6 +90,21 @@ public class TransitionTrackerTest
 	}
 
 	@Test
+	public void castWhileWalkingLandsWhereTheTeleportPutsThePlayer() throws Exception
+	{
+		Replay r = Replay.of("transition-cape-while-walking.json");
+		assertTrue(r.landed.size() >= 4);
+		for (Arrival a : r.landed)
+		{
+			Tile t = a.getLanding();
+			assertTrue(a.toString(), t.getX() >= 1247 && t.getX() <= 1249 && t.getY() >= 3724 && t.getY() <= 3726);
+			assertEquals("TAB:25362448:Teleport Farming cape(t)", trigger(a));
+		}
+		assertEquals(70, r.landed.get(0).getTick());
+		assertEquals(78, r.landed.get(1).getTick());
+	}
+
+	@Test
 	public void aSpellAfterAnObjectClickStartsItsOwnChain()
 	{
 		Replay r = new Replay();
