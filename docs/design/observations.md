@@ -181,6 +181,10 @@ Step 6 (side panel, import/export) and the aim margin are built and unit-tested 
 `PreHoverPanelTest` covers scenarios 4–9 from the panel down to the stored config; in the game they still need a
 look at the real dialogs, clipboard and Swing thread.
 
+Since then the landing area is solved on a raster and, while walking to a transition, the aim is redone only once
+the player has moved a quarter tile or 100 ms have passed. Scenario 1 checks the first; scenario 3's 2-tile walk
+checks that the box still follows smoothly enough.
+
 1. **Farming cape(t) teleports from several tiles**: cast from at least 4 different tiles inside the Farming Guild
    and from outside it (e.g. the POH), about 5 casts each, clicking the shelves as fast as possible after arriving.
    Look for: the crosshair sits well inside the shelves' box, not on its edge; fast clicks hit from every tile the
