@@ -142,3 +142,8 @@ RuneLite or the game changes.
   and NPCs, which the player walks up to.
 - Scoring on game ticks misleads here: tick 0 still has the old camera, tick 1 the slid one. Score in
   the 50–300 ms window instead.
+- Per landing tile (after the fixes): from tiles the aim covers, the crosshair stayed on the shelves
+  for the whole 50–300 ms window in 6 of 9 casts (one 78%, two mostly off). From tiles it doesn't
+  cover, never (8 of 8 off). The model tells good tiles from bad, but the aim sits too close to the
+  edge of the covered region. **Open:** keep a few px of margin inside each candidate shape when
+  solving, so camera-model error and hand jitter don't push the click off.
