@@ -26,6 +26,8 @@ public class FocalPointModel
 	static final double EASE_PER_CYCLE = 15.0 / 16;
 	static final double CYCLE_MS = 20;
 	static final double SNAP_DISTANCE = 500;
+	/** Ten seconds: by then the camera has caught up anyway. */
+	private static final int MAX_FOLLOW_CYCLES = 500;
 
 	/** Height of the ground at a local point on the plane the player will stand on; negative is up. */
 	public interface Ground
@@ -83,14 +85,71 @@ public class FocalPointModel
 		return new double[]{x + (fromX - x) * left, y + (fromY - y) * left};
 	}
 
+	/** How the player gets to where the transition starts: from where they stand now, in a straight line. */
+	@Value
+	public static class Approach
+	{
+		double fromX;
+		double fromY;
+		double toX;
+		double toY;
+		/** How long the walk there takes; 0 when they're there. */
+		double walkMs;
+
+		public static Approach standingAt(double x, double y)
+		{
+			return new Approach(x, y, x, y, 0);
+		}
+
+		double[] at(double ms)
+		{
+			double f = walkMs <= 0 ? 1 : Math.min(1, ms / walkMs);
+			return new double[]{fromX + (toX - fromX) * f, fromY + (toY - fromY) * f};
+		}
+	}
+
+	/** Horizontal focal point after {@code ms} of following the player along {@code approach}, one cycle at a time. */
+	public static double[] followedFocus(double fromX, double fromY, Approach approach, double ms)
+	{
+		double x = fromX;
+		double y = fromY;
+		int cycles = (int) Math.min(MAX_FOLLOW_CYCLES, Math.max(0, ms) / CYCLE_MS);
+		for (int i = 1; i <= cycles; i++)
+		{
+			double[] p = approach.at(i * CYCLE_MS);
+			if (Math.abs(x - p[0]) > SNAP_DISTANCE || Math.abs(y - p[1]) > SNAP_DISTANCE)
+			{
+				x = p[0];
+				y = p[1];
+			}
+			else
+			{
+				x = p[0] + (x - p[0]) * EASE_PER_CYCLE;
+				y = p[1] + (y - p[1]) * EASE_PER_CYCLE;
+			}
+		}
+		return new double[]{x, y};
+	}
+
 	/**
 	 * The camera {@code ms} after the player appears at local ({@code x}, {@code y}), if the focal point is where
 	 * {@code now} has it when they do.
 	 */
 	public CameraState cameraAfterArrival(CameraState now, double x, double y, Ground ground, double ms)
 	{
+		return cameraAfterArrival(now, null, 0, x, y, ground, ms);
+	}
+
+	/**
+	 * The camera {@code msAfter} after the player appears at local ({@code x}, {@code y}), when that happens in
+	 * {@code msUntilArrival} and the camera follows them along {@code approach} until then (null: it stays put).
+	 */
+	public CameraState cameraAfterArrival(CameraState now, Approach approach, double msUntilArrival, double x,
+		double y, Ground ground, double msAfter)
+	{
 		double[] from = focus(now);
-		double[] xy = easedFocus(from[0], from[1], x, y, ms);
+		double[] start = approach == null ? from : followedFocus(from[0], from[1], approach, msUntilArrival);
+		double[] xy = easedFocus(start[0], start[1], x, y, msAfter);
 		double z = ground.at(xy[0], xy[1]) - followHeight(now.getScale());
 		return now.translate(xy[0] - from[0], xy[1] - from[1], z - from[2]);
 	}

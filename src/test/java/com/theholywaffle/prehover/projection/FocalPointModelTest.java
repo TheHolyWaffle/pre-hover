@@ -4,6 +4,7 @@ import com.theholywaffle.prehover.projection.Cameras.StillSample;
 import java.util.List;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class FocalPointModelTest
@@ -105,5 +106,44 @@ public class FocalPointModelTest
 		assertEquals(expected.getX(), settled.getX(), 0.01);
 		assertEquals(expected.getY(), settled.getY(), 0.01);
 		assertEquals(expected.getZ(), settled.getZ(), 0.01);
+	}
+
+	@Test
+	public void followingAStillPlayerMatchesTheClosedForm()
+	{
+		FocalPointModel.Approach still = FocalPointModel.Approach.standingAt(7000, 7000);
+		double[] f = FocalPointModel.followedFocus(7200, 6900, still, 600);
+		double[] closed = FocalPointModel.easedFocus(7200, 6900, 7000, 7000, 600);
+		assertArrayEquals(closed, f, 1e-6);
+	}
+
+	@Test
+	public void followingAWalkTrailsBehindThePlayer()
+	{
+		// Running two tiles in one tick, then standing.
+		FocalPointModel.Approach run = new FocalPointModel.Approach(7000, 7000, 7256, 7000, 600);
+		double[] during = FocalPointModel.followedFocus(7000, 7000, run, 600);
+		assertEquals(7000, during[1], 1e-9);
+		assertTrue(during[0] > 7000 && during[0] < 7256 - 64);
+		double[] later = FocalPointModel.followedFocus(7000, 7000, run, 3000);
+		assertEquals(7256, later[0], 1);
+	}
+
+	@Test
+	public void arrivalAfterWaitingStartsFromTheCaughtUpFocus()
+	{
+		FocalPointModel model = new FocalPointModel(1.25, -164);
+		double[] trailing = model.focusAt(6900, 6848, -160, 500);
+		CameraState now = Cameras.looking(trailing, 1.0f, 0.5f, 500, model.distance(1.0f));
+		FocalPointModel.Ground flat = (x, y) -> -160;
+		FocalPointModel.Approach standing = FocalPointModel.Approach.standingAt(7104, 6848);
+		// After 5 s of standing next to the ladder the camera has caught up: same as if it had been there all along.
+		CameraState waited = model.cameraAfterArrival(now, standing, 5000, 7104 - 128, 6848, flat, 150);
+		CameraState settledNow = Cameras.looking(model.focusAt(7104, 6848, -160, 500), 1.0f, 0.5f, 500,
+			model.distance(1.0f));
+		CameraState expected = model.cameraAfterArrival(settledNow, 7104 - 128, 6848, flat, 150);
+		assertEquals(expected.getX(), waited.getX(), 0.5);
+		assertEquals(expected.getY(), waited.getY(), 0.5);
+		assertEquals(expected.getZ(), waited.getZ(), 0.5);
 	}
 }
