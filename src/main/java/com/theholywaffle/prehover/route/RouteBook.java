@@ -280,19 +280,20 @@ public class RouteBook
 
 	/**
 	 * Counts the first object click after arriving at {@code d}. Returns the new target once the same one has been
-	 * clicked first {@link #LEARN_AFTER} times, else null. Its snapshot is still to be taken.
+	 * clicked first {@link #LEARN_AFTER} times, else null. Its snapshot is still to be taken. {@code objectId} is the
+	 * ID the scene knows the clicked object by, which for a multiloc isn't the click's.
 	 */
-	public Target firstClick(Destination d, ClickKey click, String name)
+	public Target firstClick(Destination d, ClickKey click, int objectId, String name)
 	{
 		String key = click + "|" + name;
 		int n = d.getFirstClicks().merge(key, 1, Integer::sum);
-		if (n < LEARN_AFTER || targetWith(d, click.getId(), click.getLocation()) != null)
+		if (n < LEARN_AFTER || targetWith(d, objectId, click.getLocation()) != null)
 		{
 			return null;
 		}
 		d.getFirstClicks().remove(key);
 		List<ObjectSnapshot> objects = new ArrayList<>();
-		objects.add(new ObjectSnapshot(click.getId(), click.getLocation()));
+		objects.add(new ObjectSnapshot(objectId, click.getLocation()));
 		Target t = new Target(nextId++, d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects);
 		targets.add(t);
 		return t;

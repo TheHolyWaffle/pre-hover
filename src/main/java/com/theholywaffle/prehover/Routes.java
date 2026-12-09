@@ -32,7 +32,6 @@ import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
-import net.runelite.api.events.MenuEntryAdded;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -167,7 +166,7 @@ public class Routes implements TransitionTracker.Listener
 			return;
 		}
 		firstClickTaken = true;
-		Target target = book.firstClick(landedAt, key, name);
+		Target target = book.firstClick(landedAt, key, baseId(key.getId(), key.getLocation()), name);
 		if (target != null)
 		{
 			snapshot(target, lastLanded.getLanding());
@@ -281,6 +280,8 @@ public class Routes implements TransitionTracker.Listener
 				relative[i] = new int[]{Math.round(p[0] - origin.getX()), Math.round(p[1] - origin.getY()),
 					Math.round(p[2])};
 			}
+			// Older stores may hold the ID of a form a multiloc showed.
+			s.setObjectId(o.getId());
 			s.setRef(ref);
 			s.setPoints(relative);
 		}
@@ -334,12 +335,12 @@ public class Routes implements TransitionTracker.Listener
 	}
 
 	/**
-	 * Shift-right-click on an object: client-only entries to pre-hover it (or every object like it nearby) when
-	 * arriving here, or to stop. Nothing is sent to the server.
+	 * Shift-right-click on an object: client-only entries above its Examine to pre-hover it (or every object like it
+	 * nearby) when arriving here, or to stop. Nothing is sent to the server.
 	 */
-	void menuEntryAdded(MenuEntryAdded event)
+	void menuOpened()
 	{
-		if (event.getType() != MenuAction.EXAMINE_OBJECT.getId() || !client.isKeyPressed(KeyCode.KC_SHIFT))
+		if (!client.isKeyPressed(KeyCode.KC_SHIFT))
 		{
 			return;
 		}
@@ -348,38 +349,53 @@ public class Routes implements TransitionTracker.Listener
 		{
 			return;
 		}
-		int examined = event.getIdentifier();
-		Tile location = objectTile(event.getActionParam0(), event.getActionParam1());
-		// Examine carries the ID of the form a multiloc shows; store the base ID the scene and other clicks use.
-		TileObject object = find(new ObjectSnapshot(examined, location));
-		int id = object == null ? examined : object.getId();
-		Target existing = book.targetWith(d, id, location);
-		if (existing == null && id != examined)
+		MenuEntry[] entries = client.getMenu().getMenuEntries();
+		// Last first, so inserting entries keeps the indexes still to visit.
+		for (int i = entries.length - 1; i >= 0; i--)
 		{
-			existing = book.targetWith(d, examined, location);
+			if (entries[i].getType() == MenuAction.EXAMINE_OBJECT)
+			{
+				addEntries(d, entries[i], i + 1);
+			}
 		}
+	}
+
+	/** Inserts the entries for the object {@code examine} is for at {@code index}; the last inserted shows on top. */
+	private void addEntries(Destination d, MenuEntry examine, int index)
+	{
+		Tile location = objectTile(examine.getParam0(), examine.getParam1());
+		// Examine carries the ID of the form a multiloc shows.
+		int id = baseId(examine.getIdentifier(), location);
+		String target = examine.getTarget();
+		Target existing = book.targetWith(d, id, location);
 		if (existing != null)
 		{
-			Target off = existing;
-			addEntry("Pre-hover off", event.getTarget(), e -> remove(off));
+			addEntry(index, "Pre-hover off", target, e -> remove(existing));
 			return;
 		}
-		String name = Text.removeTags(event.getTarget());
+		String name = Text.removeTags(target);
+		addEntry(index, "Pre-hover", target, e -> addManual(d, name, id, List.of(location)));
 		List<Tile> alike = alike(id, location);
 		if (alike.size() > 1)
 		{
-			addEntry("Pre-hover all", event.getTarget(), e -> addManual(d, name, id, alike));
+			addEntry(index, "Pre-hover all", target, e -> addManual(d, name, id, alike));
 		}
-		addEntry("Pre-hover", event.getTarget(), e -> addManual(d, name, id, List.of(location)));
 	}
 
-	private void addEntry(String option, String target, Consumer<MenuEntry> onClick)
+	private void addEntry(int index, String option, String target, Consumer<MenuEntry> onClick)
 	{
-		client.getMenu().createMenuEntry(-1)
+		client.getMenu().createMenuEntry(index)
 			.setOption(option)
 			.setTarget(target)
 			.setType(MenuAction.RUNELITE)
 			.onClick(onClick);
+	}
+
+	/** The ID the scene knows the object on {@code location} by: a multiloc's base ID rather than its form's. */
+	private int baseId(int id, Tile location)
+	{
+		TileObject o = find(new ObjectSnapshot(id, location));
+		return o == null ? id : o.getId();
 	}
 
 	/** The destination the player is at, or the one they arrived at in the last few minutes. */

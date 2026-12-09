@@ -98,15 +98,15 @@ public class RouteBookTest
 		RouteBook book = new RouteBook();
 		Destination d = book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
 		ClickKey booth = new ClickKey(ClickKey.Kind.OBJECT, 10355, "Bank", new Tile(1253, 3741, 0));
-		assertNull(book.firstClick(d, booth, "Bank booth"));
-		assertNull(book.firstClick(d, booth, "Bank booth"));
-		Target t = book.firstClick(d, booth, "Bank booth");
+		assertNull(book.firstClick(d, booth, booth.getId(), "Bank booth"));
+		assertNull(book.firstClick(d, booth, booth.getId(), "Bank booth"));
+		Target t = book.firstClick(d, booth, booth.getId(), "Bank booth");
 		assertNotNull(t);
 		assertEquals(Target.Source.LEARNED, t.getSource());
 		assertEquals(List.of(t), book.targetsAt(d));
 		for (int i = 0; i < 3; i++)
 		{
-			assertNull(book.firstClick(d, booth, "Bank booth"));
+			assertNull(book.firstClick(d, booth, booth.getId(), "Bank booth"));
 		}
 		assertEquals(1, book.getTargets().size());
 		assertEquals(List.of(new ObjectSnapshot(10355, new Tile(1253, 3741, 0))), t.getObjects());
@@ -133,7 +133,7 @@ public class RouteBookTest
 		ClickKey booth = new ClickKey(ClickKey.Kind.OBJECT, 26711, "Bank", new Tile(3130, 3631, 0));
 		for (int i = 0; i < RouteBook.LEARN_AFTER; i++)
 		{
-			book.firstClick(d, booth, "Bank chest");
+			book.firstClick(d, booth, booth.getId(), "Bank chest");
 		}
 		Gson gson = new Gson();
 		RouteBook copy = gson.fromJson(gson.toJson(book), RouteBook.class);
@@ -182,7 +182,7 @@ public class RouteBookTest
 		ClickKey chest = new ClickKey(ClickKey.Kind.OBJECT, 26711, "Bank", new Tile(3130, 3631, 0));
 		for (int i = 0; i < RouteBook.LEARN_AFTER; i++)
 		{
-			book.firstClick(d, chest, "Bank chest");
+			book.firstClick(d, chest, chest.getId(), "Bank chest");
 		}
 		book.addManual(d, "Pool", List.of(new ObjectSnapshot(29241, new Tile(3129, 3636, 0))));
 		d.getGround().put("3150,3635,0", -120);

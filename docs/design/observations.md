@@ -167,9 +167,13 @@ RuneLite or the game changes.
 - The altar is a multiloc. The Examine menu entry (which shift-right-click "Pre-hover" hangs off) carries the ID of
   the form it currently shows; `GameObject.getId()` and every other click carry the base ID. RuneLite's Object
   Indicators plugin handles the same thing by also matching the base object's impostor IDs.
-- Fix: object lookups also match a multiloc's impostor IDs, and new manual targets store the base ID. The existing
+- Fix: object lookups also match a multiloc's impostor IDs, and every new target (manual or learned) stores the
+  base ID. A target stored under a form ID is rewritten to the base ID when it's next snapshotted. The existing
   altar target keeps working without re-adding it; it gets its snapshot on the next arrival in the house, so the
   first Teleport to House after the fix draws it only after arrival, the ones after that during the cast too.
+- The shift-right-click entries are now added when the menu opens, not as each Examine entry is added (which runs
+  every frame while hovering). `RoutesMenuTest` covers them on a mocked scene. Still to check live: they show right
+  above Examine, and "Pre-hover off" shows on the altar after the next arrival in the house.
 
 ## Live scenarios still to run
 
