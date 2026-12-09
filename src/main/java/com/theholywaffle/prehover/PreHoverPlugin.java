@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
 import com.google.inject.Provides;
 import com.theholywaffle.prehover.landing.LandingArea;
 import com.theholywaffle.prehover.landing.LandingWeights;
@@ -17,13 +18,22 @@ import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Target;
 import com.theholywaffle.prehover.route.Tile;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.Area;
 import java.awt.geom.Point2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.inject.Inject;
+import javax.swing.SwingUtilities;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
@@ -44,11 +54,14 @@ import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 @Slf4j
@@ -74,6 +87,7 @@ public class PreHoverPlugin extends Plugin
 	private static final double CLICK_TYPICAL_MS = 150;
 	private static final double CLICK_LATEST_MS = 300;
 	private static final double TICK_MS = 600;
+	private static final int NAV_PRIORITY = 7;
 	/** Local units per ms, walking and running. */
 	private static final double WALK_SPEED = 128 / TICK_MS;
 	private static final double RUN_SPEED = 256 / TICK_MS;
@@ -99,6 +113,12 @@ public class PreHoverPlugin extends Plugin
 	@Inject
 	private ChatMessageManager chatMessageManager;
 
+	@Inject
+	private ClientToolbar clientToolbar;
+
+	@Inject
+	private ClientThread clientThread;
+
 	@Getter
 	private FocalPointCalibration calibration;
 	private CameraState lastFrameCamera;
@@ -109,6 +129,10 @@ public class PreHoverPlugin extends Plugin
 
 	@Getter
 	private Routes routes;
+	private PreHoverPanel panel;
+	private NavigationButton navButton;
+	/** The routes as JSON at the last change, for export from the Swing thread. */
+	private volatile String routesJson;
 	private RouteBook.Route route;
 	private List<Target> routeTargets;
 	/** The target's objects that are in the loaded scene. */
@@ -141,7 +165,16 @@ public class PreHoverPlugin extends Plugin
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
 		handledArrival = null;
-		routes = new Routes(client, config, configManager, gson, chatMessageManager);
+		panel = new PreHoverPanel(new PanelActions());
+		navButton = NavigationButton.builder()
+			.tooltip("Pre-Hover")
+			.icon(icon())
+			.priority(NAV_PRIORITY)
+			.panel(panel)
+			.build();
+		clientToolbar.addNavigation(navButton);
+		routes = new Routes(client, config, configManager, gson, chatMessageManager, this::refreshPanel);
+		clientThread.invokeLater(this::refreshPanel);
 		clearRoute();
 		overlayManager.add(overlay);
 	}
@@ -150,6 +183,7 @@ public class PreHoverPlugin extends Plugin
 	protected void shutDown()
 	{
 		overlayManager.remove(overlay);
+		clientToolbar.removeNavigation(navButton);
 		clearRoute();
 	}
 
@@ -397,14 +431,16 @@ public class PreHoverPlugin extends Plugin
 		if (routeArrivalTick >= 0)
 		{
 			Arrival landed = routes.getLastLanded();
-			if (landed == null || landed.getTick() != routeArrivalTick)
+			Arrival arrival = routes.getLastArrival();
+			boolean loaded = arrival != null && arrival.getReason() == Arrival.Reason.LOADING;
+			if (loaded && (landed == null || landed.getTick() != routeArrivalTick))
 			{
-				// Until the player stands still the camera may still move (the POH settles a tick after the load),
-				// so the box from before arrival stays.
+				// After a load the player may still be moved (the POH settles a tick later), so the box from
+				// before arrival stays until they stand still.
 				return null;
 			}
 			Shape live = liveClickbox();
-			return live == null ? null : new Prediction(first, routeLanding, null, live, null, 1);
+			return live == null ? null : new Prediction(first, routeLanding, null, live, null, 1, Set.of());
 		}
 		WorldView worldView = client.getTopLevelWorldView();
 		CameraState now = SceneReader.camera(client);
@@ -447,8 +483,9 @@ public class PreHoverPlugin extends Plugin
 		{
 			return lastShown;
 		}
-		List<LandingArea.Landing> landings = live ? liveLandings(worldView, now, model, approach, msUntil)
-			: snapshotLandings(now, model);
+		List<Tile> tiles = new ArrayList<>();
+		List<LandingArea.Landing> landings = live ? liveLandings(worldView, now, model, approach, msUntil, tiles)
+			: snapshotLandings(now, model, tiles);
 		LandingArea.Result result = LandingArea.solve(landings);
 		if (result == null)
 		{
@@ -464,7 +501,35 @@ public class PreHoverPlugin extends Plugin
 		lastAim = aim;
 		aimKey = key;
 		return new Prediction(routeObjects.isEmpty() ? null : routeObjects.get(0), routeLanding, now,
-			result.getSafeRegion(), aim, result.getCoverage());
+			result.getSafeRegion(), aim, result.getCoverage(), covered(landings, tiles, aim));
+	}
+
+	/** The landing tiles from which clicking {@code aim} hits a target at most click moments. */
+	private static Set<Tile> covered(List<LandingArea.Landing> landings, List<Tile> tiles, Point2D aim)
+	{
+		Map<Tile, int[]> votes = new LinkedHashMap<>();
+		for (int i = 0; i < landings.size(); i++)
+		{
+			int[] v = votes.computeIfAbsent(tiles.get(i), t -> new int[2]);
+			v[1]++;
+			for (LandingArea.Candidate c : landings.get(i).getCandidates())
+			{
+				if (c.getShape().contains(aim))
+				{
+					v[0]++;
+					break;
+				}
+			}
+		}
+		Set<Tile> out = new LinkedHashSet<>();
+		votes.forEach((t, v) ->
+		{
+			if (2 * v[0] > v[1])
+			{
+				out.add(t);
+			}
+		});
+		return out;
 	}
 
 	/** The click moments to aim for after arrival: fast clicks land 50-300 ms in, or wait for the camera. */
@@ -480,7 +545,7 @@ public class PreHoverPlugin extends Plugin
 	 * moments share the tile's weight, so a spot that holds through all of them counts fully.
 	 */
 	private List<LandingArea.Landing> liveLandings(WorldView worldView, CameraState now, FocalPointModel model,
-		FocalPointModel.Approach approach, double msUntil)
+		FocalPointModel.Approach approach, double msUntil, List<Tile> tilesOut)
 	{
 		Destination d = route.getDestination();
 		List<List<PlacedModel>> models = new ArrayList<>();
@@ -515,6 +580,7 @@ public class PreHoverPlugin extends Plugin
 					}
 				}
 				landings.add(new LandingArea.Landing(e.getValue() / moments.length, candidates));
+				tilesOut.add(e.getKey());
 			}
 		}
 		return landings;
@@ -586,7 +652,7 @@ public class PreHoverPlugin extends Plugin
 	 * For each landing tile, the target objects from their snapshots, for a destination whose scene isn't loaded: a
 	 * teleport snaps the camera onto the landing tile, so each snapshot is seen from there.
 	 */
-	private List<LandingArea.Landing> snapshotLandings(CameraState now, FocalPointModel model)
+	private List<LandingArea.Landing> snapshotLandings(CameraState now, FocalPointModel model, List<Tile> tilesOut)
 	{
 		Destination d = route.getDestination();
 		List<ObjectSnapshot> objects = new ArrayList<>();
@@ -635,6 +701,7 @@ public class PreHoverPlugin extends Plugin
 				}
 			}
 			landings.add(new LandingArea.Landing(e.getValue(), candidates));
+			tilesOut.add(landing);
 		}
 		return landings;
 	}
@@ -706,6 +773,137 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		return union;
+	}
+
+	/** Sends a copy of the routes to the panel. Client thread. */
+	private void refreshPanel()
+	{
+		String json = gson.toJson(routes.getBook());
+		routesJson = json;
+		SwingUtilities.invokeLater(() -> panel.show(gson.fromJson(json, RouteBook.class)));
+	}
+
+	/** The panel's changes, carried out on the client thread. */
+	private class PanelActions implements PreHoverPanel.Actions
+	{
+		@Override
+		public void rename(int destinationId, String name)
+		{
+			clientThread.invoke(() ->
+			{
+				Destination d = routes.getBook().destination(destinationId);
+				if (d != null && !name.isBlank())
+				{
+					d.setName(name.trim());
+					routes.save();
+				}
+			});
+		}
+
+		@Override
+		public void setEnabled(int target, boolean enabled)
+		{
+			clientThread.invoke(() ->
+			{
+				List<Target> targets = routes.getBook().getTargets();
+				if (target < targets.size())
+				{
+					targets.get(target).setEnabled(enabled);
+					clearRoute();
+					routes.save();
+				}
+			});
+		}
+
+		@Override
+		public void removeTarget(int target)
+		{
+			clientThread.invoke(() ->
+			{
+				List<Target> targets = routes.getBook().getTargets();
+				if (target < targets.size())
+				{
+					routes.getBook().remove(targets.get(target));
+					clearRoute();
+					routes.save();
+				}
+			});
+		}
+
+		@Override
+		public void resetLandings(int destinationId)
+		{
+			clientThread.invoke(() ->
+			{
+				Destination d = routes.getBook().destination(destinationId);
+				if (d != null)
+				{
+					routes.getBook().resetLandings(d);
+					clearRoute();
+					routes.save();
+				}
+			});
+		}
+
+		@Override
+		public void forget(int destinationId)
+		{
+			clientThread.invoke(() ->
+			{
+				Destination d = routes.getBook().destination(destinationId);
+				if (d != null)
+				{
+					routes.getBook().forget(d);
+					clearRoute();
+					routes.save();
+				}
+			});
+		}
+
+		@Override
+		public String export()
+		{
+			return routesJson == null ? "{}" : routesJson;
+		}
+
+		@Override
+		public String importJson(String json)
+		{
+			RouteBook imported;
+			try
+			{
+				imported = gson.fromJson(json, RouteBook.class);
+			}
+			catch (JsonParseException e)
+			{
+				return "That isn't a Pre-Hover export.";
+			}
+			if (imported == null || imported.getDestinations() == null || imported.getTargets() == null)
+			{
+				return "That isn't a Pre-Hover export.";
+			}
+			clientThread.invoke(() ->
+			{
+				clearRoute();
+				routes.replace(imported);
+			});
+			return null;
+		}
+	}
+
+	/** A small target with a crosshair, drawn here so the plugin ships no image. */
+	private static BufferedImage icon()
+	{
+		BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g.setColor(new Color(0, 220, 220));
+		g.setStroke(new BasicStroke(1.5f));
+		g.drawRect(2, 3, 11, 9);
+		g.drawLine(8, 0, 8, 15);
+		g.drawLine(0, 8, 15, 8);
+		g.dispose();
+		return image;
 	}
 
 	@Provides

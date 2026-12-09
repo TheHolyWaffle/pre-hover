@@ -1,8 +1,10 @@
 package com.theholywaffle.prehover;
 
 import com.theholywaffle.prehover.projection.CameraState;
+import com.theholywaffle.prehover.route.Tile;
 import java.awt.Shape;
 import java.awt.geom.Point2D;
+import java.util.Set;
 import lombok.Value;
 import net.runelite.api.TileObject;
 import net.runelite.api.coords.WorldPoint;
@@ -24,6 +26,8 @@ public class Prediction
 	Point2D aim;
 	/** Weighted share of landings where clicking {@link #aim} hits. */
 	double coverage;
+	/** Landing tiles (template tiles in instances) from which clicking {@link #aim} hits. */
+	Set<Tile> covered;
 
 	public boolean isLive()
 	{

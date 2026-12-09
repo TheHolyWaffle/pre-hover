@@ -64,7 +64,9 @@ public class Routes implements TransitionTracker.Listener
 	private final ChatMessageManager chat;
 
 	@Getter
-	private final RouteBook book;
+	private RouteBook book;
+	/** Called after every saved change, on the client thread. */
+	private final Runnable onChange;
 	@Getter
 	private final TransitionTracker tracker = new TransitionTracker(this);
 	/** Menu targets of recent clicks, to name destinations and targets. */
@@ -90,8 +92,10 @@ public class Routes implements TransitionTracker.Listener
 	@Getter
 	private Arrival lastLanded;
 
-	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat)
+	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
+		Runnable onChange)
 	{
+		this.onChange = onChange;
 		this.client = client;
 		this.config = config;
 		this.configManager = configManager;
@@ -127,6 +131,16 @@ public class Routes implements TransitionTracker.Listener
 	void save()
 	{
 		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, gson.toJson(book));
+		onChange.run();
+	}
+
+	/** Replaces everything, e.g. with an import. */
+	void replace(RouteBook imported)
+	{
+		imported.clean();
+		book = imported;
+		landedAt = null;
+		save();
 	}
 
 	void clicked(MenuOptionClicked event)
