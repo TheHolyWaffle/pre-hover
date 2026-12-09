@@ -1,12 +1,9 @@
 package com.theholywaffle.prehover.route;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
+import com.theholywaffle.prehover.Fixtures;
 import java.util.ArrayList;
 import java.util.List;
 import net.runelite.api.MenuAction;
@@ -33,47 +30,43 @@ final class Replay implements TransitionTracker.Listener
 	static Replay of(String fixture) throws Exception
 	{
 		Replay r = new Replay();
-		try (Reader in = new InputStreamReader(Replay.class.getResourceAsStream("/fixtures/" + fixture),
-			StandardCharsets.UTF_8))
+		JsonObject root = Fixtures.json(fixture);
+		int tick = 0;
+		boolean spotAnim = false;
+		Tile world = null;
+		for (JsonElement el : root.getAsJsonArray("events"))
 		{
-			JsonObject root = new Gson().fromJson(in, JsonObject.class);
-			int tick = 0;
-			boolean spotAnim = false;
-			Tile world = null;
-			for (JsonElement el : root.getAsJsonArray("events"))
+			JsonObject e = el.getAsJsonObject();
+			switch (e.get("type").getAsString())
 			{
-				JsonObject e = el.getAsJsonObject();
-				switch (e.get("type").getAsString())
-				{
-					case "tick":
-						tick = e.get("tick").getAsInt();
-						world = tile(e.getAsJsonArray("world"));
-						r.tracker.tick(tick, world, tile(e.getAsJsonArray("key")));
-						break;
-					case "click":
-						r.click(e, e.has("tick") ? e.get("tick").getAsInt() : tick, world);
-						break;
-					case "anim":
-						// Animations come before the next GameTick, so they belong to the tick after the last one seen.
-						if (e.get("id").getAsInt() == -1)
-						{
-							r.tracker.animationEnded(tick + 1);
-						}
-						else
-						{
-							r.tracker.animationStarted(tick + 1, spotAnim);
-						}
-						break;
-					case "spotAnim":
-						spotAnim = e.getAsJsonArray("ids").size() > 0;
-						r.tracker.spotAnimChanged(spotAnim);
-						break;
-					case "loading":
-						r.tracker.loading();
-						break;
-					default:
-						throw new IllegalArgumentException(e.toString());
-				}
+				case "tick":
+					tick = e.get("tick").getAsInt();
+					world = tile(e.getAsJsonArray("world"));
+					r.tracker.tick(tick, world, tile(e.getAsJsonArray("key")));
+					break;
+				case "click":
+					r.click(e, e.has("tick") ? e.get("tick").getAsInt() : tick, world);
+					break;
+				case "anim":
+					// Animations come before the next GameTick, so they belong to the tick after the last one seen.
+					if (e.get("id").getAsInt() == -1)
+					{
+						r.tracker.animationEnded(tick + 1);
+					}
+					else
+					{
+						r.tracker.animationStarted(tick + 1, spotAnim);
+					}
+					break;
+				case "spotAnim":
+					spotAnim = e.getAsJsonArray("ids").size() > 0;
+					r.tracker.spotAnimChanged(spotAnim);
+					break;
+				case "loading":
+					r.tracker.loading();
+					break;
+				default:
+					throw new IllegalArgumentException(e.toString());
 			}
 		}
 		return r;

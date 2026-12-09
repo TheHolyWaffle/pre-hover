@@ -63,8 +63,7 @@ public class SnapshotTest
 		{
 			for (float pitch : new float[]{0.4f, 0.9f, 1.4f})
 			{
-				CameraState camera = Cameras.looking(MODEL.focusAt(7104 - 300, 7104 + 200, -160, 600), pitch, yaw,
-					600, MODEL.distance(pitch));
+				CameraState camera = Cameras.settledOn(MODEL, 7104 - 300, 7104 + 200, -160, pitch, yaw, 600);
 				double iou = iou(Snapshot.hull(camera, kept), Snapshot.hull(camera, all));
 				assertTrue("yaw " + yaw + " pitch " + pitch + ": " + iou, iou > 0.95);
 			}
@@ -82,11 +81,10 @@ public class SnapshotTest
 		List<float[]> object = Snapshot.extremePoints(blob((float) landingX + 384, (float) landingY + 256, -240),
 			Snapshot.DIRECTIONS);
 		// Today the player is somewhere else entirely.
-		CameraState now = Cameras.looking(MODEL.focusAt(7104, 6848, -100, 700), 1.0f, 2.2f, 700, MODEL.distance(1.0f));
+		CameraState now = Cameras.settledOn(MODEL, 7104, 6848, -100, 1.0f, 2.2f, 700);
 		Shape predicted = Snapshot.hull(now, Snapshot.seenFrom(object, now, MODEL, landingX, landingY, landingGround));
 
-		CameraState after = Cameras.looking(MODEL.focusAt(landingX, landingY, landingGround, 700), 1.0f, 2.2f, 700,
-			MODEL.distance(1.0f));
+		CameraState after = Cameras.settledOn(MODEL, landingX, landingY, landingGround, 1.0f, 2.2f, 700);
 		Shape actual = Snapshot.hull(after, object);
 		Rectangle p = predicted.getBounds();
 		Rectangle a = actual.getBounds();

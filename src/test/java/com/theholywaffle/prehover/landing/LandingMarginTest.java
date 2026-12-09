@@ -1,17 +1,14 @@
 package com.theholywaffle.prehover.landing;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.theholywaffle.prehover.Fixtures;
 import java.awt.Polygon;
 import java.awt.Shape;
 import java.awt.geom.Line2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Point2D;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import static org.junit.Assert.assertEquals;
@@ -113,26 +110,22 @@ public class LandingMarginTest
 
 	private static List<LandingArea.Landing> load(String fixture) throws Exception
 	{
-		try (Reader in = new InputStreamReader(LandingMarginTest.class.getResourceAsStream("/fixtures/" + fixture),
-			StandardCharsets.UTF_8))
+		List<LandingArea.Landing> landings = new ArrayList<>();
+		for (JsonElement l : Fixtures.json(fixture).getAsJsonArray("landings"))
 		{
-			List<LandingArea.Landing> landings = new ArrayList<>();
-			for (JsonElement l : new Gson().fromJson(in, JsonObject.class).getAsJsonArray("landings"))
+			List<LandingArea.Candidate> candidates = new ArrayList<>();
+			for (JsonElement c : l.getAsJsonObject().getAsJsonArray("candidates"))
 			{
-				List<LandingArea.Candidate> candidates = new ArrayList<>();
-				for (JsonElement c : l.getAsJsonObject().getAsJsonArray("candidates"))
+				Polygon shape = new Polygon();
+				for (JsonElement point : c.getAsJsonObject().getAsJsonArray("points"))
 				{
-					Polygon shape = new Polygon();
-					for (JsonElement point : c.getAsJsonObject().getAsJsonArray("points"))
-					{
-						JsonArray xy = point.getAsJsonArray();
-						shape.addPoint(xy.get(0).getAsInt(), xy.get(1).getAsInt());
-					}
-					candidates.add(new LandingArea.Candidate(shape, c.getAsJsonObject().get("utility").getAsDouble()));
+					JsonArray xy = point.getAsJsonArray();
+					shape.addPoint(xy.get(0).getAsInt(), xy.get(1).getAsInt());
 				}
-				landings.add(new LandingArea.Landing(l.getAsJsonObject().get("weight").getAsDouble(), candidates));
+				candidates.add(new LandingArea.Candidate(shape, c.getAsJsonObject().get("utility").getAsDouble()));
 			}
-			return landings;
+			landings.add(new LandingArea.Landing(l.getAsJsonObject().get("weight").getAsDouble(), candidates));
 		}
+		return landings;
 	}
 }

@@ -11,8 +11,7 @@ import org.junit.Test;
 public class ClickboxTest
 {
 	private static final FocalPointModel MODEL = new FocalPointModel(1.25, -40);
-	private static final CameraState CAMERA = Cameras.looking(MODEL.focusAt(7104, 6848, -100, 512), 1.0f, 0.4f, 512,
-		MODEL.distance(1.0f));
+	private static final CameraState CAMERA = Cameras.settledOn(MODEL, 7104, 6848, -100, 1.0f, 0.4f, 512);
 
 	/** A box 128 wide and 200 tall standing on the ground, as 12 triangles. */
 	private static ModelGeometry box(boolean boundingBoxOnly, boolean hidden)

@@ -13,7 +13,7 @@ public class FocalPointCalibrationTest
 
 	private static CameraState settledOn(double x, double y, double ground, float pitch, float yaw, int scale)
 	{
-		return Cameras.looking(TRUTH.focusAt(x, y, ground, scale), pitch, yaw, scale, TRUTH.distance(pitch));
+		return Cameras.settledOn(TRUTH, x, y, ground, pitch, yaw, scale);
 	}
 
 	@Test

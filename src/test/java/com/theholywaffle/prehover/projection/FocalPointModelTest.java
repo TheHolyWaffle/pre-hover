@@ -34,8 +34,7 @@ public class FocalPointModelTest
 	{
 		FocalPointModel model = new FocalPointModel(1.25, -40);
 		double[] player = {7104, 6848};
-		CameraState now = Cameras.looking(model.focusAt(player[0], player[1], -120, 512), 1.1f, 2.0f, 512,
-			model.distance(1.1f));
+		CameraState now = Cameras.settledOn(model, player[0], player[1], -120, 1.1f, 2.0f, 512);
 		double[] landing = {7104 + 3 * 128, 6848 - 5 * 128};
 		CameraState there = model.cameraAt(now, landing[0], landing[1], -300);
 
@@ -52,7 +51,7 @@ public class FocalPointModelTest
 	public void cameraAtTheCurrentTileIsTheCurrentCamera()
 	{
 		FocalPointModel model = new FocalPointModel(1.25, -40);
-		CameraState now = Cameras.looking(model.focusAt(7000, 7000, -100, 700), 0.9f, 4.0f, 700, model.distance(0.9f));
+		CameraState now = Cameras.settledOn(model, 7000, 7000, -100, 0.9f, 4.0f, 700);
 		CameraState same = model.cameraAt(now, 7000, 7000, -100);
 		assertEquals(now.getX(), same.getX(), 0.01);
 		assertEquals(now.getY(), same.getY(), 0.01);
@@ -66,8 +65,7 @@ public class FocalPointModelTest
 		FocalPointModel model = new FocalPointModel(1.25, -40);
 		double[] trailing = model.focusAt(6900, 6848, -100, 512);
 		CameraState now = Cameras.looking(trailing, 1.0f, 0.3f, 512, model.distance(1.0f));
-		CameraState settled = Cameras.looking(model.focusAt(7104, 6848, -100, 512), 1.0f, 0.3f, 512,
-			model.distance(1.0f));
+		CameraState settled = Cameras.settledOn(model, 7104, 6848, -100, 1.0f, 0.3f, 512);
 		CameraState predicted = model.cameraAt(now, 7104, 6848, -100);
 		assertEquals(settled.getX(), predicted.getX(), 0.01);
 		assertEquals(settled.getY(), predicted.getY(), 0.01);
@@ -93,7 +91,7 @@ public class FocalPointModelTest
 	public void arrivalInstantKeepsTheFocusButTakesTheNewGround()
 	{
 		FocalPointModel model = new FocalPointModel(1.25, -164);
-		CameraState now = Cameras.looking(model.focusAt(7104, 6848, -160, 500), 1.0f, 0.5f, 500, model.distance(1.0f));
+		CameraState now = Cameras.settledOn(model, 7104, 6848, -160, 1.0f, 0.5f, 500);
 		FocalPointModel.Ground upstairs = (x, y) -> -1056;
 
 		CameraState instant = model.cameraAfterArrival(now, 7104 - 128, 6848, upstairs, 0);
@@ -139,8 +137,7 @@ public class FocalPointModelTest
 		FocalPointModel.Approach standing = FocalPointModel.Approach.standingAt(7104, 6848);
 		// After 5 s of standing next to the ladder the camera has caught up: same as if it had been there all along.
 		CameraState waited = model.cameraAfterArrival(now, standing, 5000, 7104 - 128, 6848, flat, 150);
-		CameraState settledNow = Cameras.looking(model.focusAt(7104, 6848, -160, 500), 1.0f, 0.5f, 500,
-			model.distance(1.0f));
+		CameraState settledNow = Cameras.settledOn(model, 7104, 6848, -160, 1.0f, 0.5f, 500);
 		CameraState expected = model.cameraAfterArrival(settledNow, 7104 - 128, 6848, flat, 150);
 		assertEquals(expected.getX(), waited.getX(), 0.5);
 		assertEquals(expected.getY(), waited.getY(), 0.5);

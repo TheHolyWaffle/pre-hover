@@ -1,12 +1,9 @@
 package com.theholywaffle.prehover.projection;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import java.io.InputStreamReader;
-import java.io.Reader;
-import java.nio.charset.StandardCharsets;
+import com.theholywaffle.prehover.Fixtures;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,6 +24,13 @@ final class Cameras
 		return probe.translate(focus[0] - distance * f[0], focus[1] - distance * f[1], focus[2] - distance * f[2]);
 	}
 
+	/** A camera that has settled on the player at ({@code x}, {@code y}) over {@code ground}, as {@code model} says. */
+	static CameraState settledOn(FocalPointModel model, double x, double y, double ground, float pitch, float yaw,
+		int scale)
+	{
+		return looking(model.focusAt(x, y, ground, scale), pitch, yaw, scale, model.distance(pitch));
+	}
+
 	static class StillSample
 	{
 		final CameraState camera;
@@ -43,22 +47,18 @@ final class Cameras
 
 	static List<StillSample> stillFixture() throws Exception
 	{
-		try (Reader in = new InputStreamReader(Cameras.class.getResourceAsStream("/fixtures/camera-still.json"),
-			StandardCharsets.UTF_8))
+		JsonObject root = Fixtures.json("camera-still.json");
+		List<StillSample> samples = new ArrayList<>();
+		for (JsonElement e : root.getAsJsonArray("samples"))
 		{
-			JsonObject root = new Gson().fromJson(in, JsonObject.class);
-			List<StillSample> samples = new ArrayList<>();
-			for (JsonElement e : root.getAsJsonArray("samples"))
-			{
-				JsonObject c = e.getAsJsonObject().getAsJsonObject("camera");
-				JsonObject p = e.getAsJsonObject().getAsJsonObject("player");
-				JsonArray vp = c.getAsJsonArray("viewport");
-				samples.add(new StillSample(new CameraState(c.get("x").getAsFloat(), c.get("y").getAsFloat(),
-					c.get("z").getAsFloat(), c.get("pitch").getAsFloat(), c.get("yaw").getAsFloat(),
-					c.get("scale").getAsInt(), vp.get(0).getAsInt(), vp.get(1).getAsInt(), vp.get(2).getAsInt(),
-					vp.get(3).getAsInt()), p.get("x").getAsInt(), p.get("y").getAsInt()));
-			}
-			return samples;
+			JsonObject c = e.getAsJsonObject().getAsJsonObject("camera");
+			JsonObject p = e.getAsJsonObject().getAsJsonObject("player");
+			JsonArray vp = c.getAsJsonArray("viewport");
+			samples.add(new StillSample(new CameraState(c.get("x").getAsFloat(), c.get("y").getAsFloat(),
+				c.get("z").getAsFloat(), c.get("pitch").getAsFloat(), c.get("yaw").getAsFloat(),
+				c.get("scale").getAsInt(), vp.get(0).getAsInt(), vp.get(1).getAsInt(), vp.get(2).getAsInt(),
+				vp.get(3).getAsInt()), p.get("x").getAsInt(), p.get("y").getAsInt()));
 		}
+		return samples;
 	}
 }
