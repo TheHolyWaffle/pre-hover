@@ -470,15 +470,28 @@ public class PreHoverPlugin extends Plugin
 			{
 				approach = approach(player);
 				msUntil = msUntilArrival(approach);
+				if (approach.getWalkMs() <= 0)
+				{
+					// Casting where they stand: the camera settles on their tile before the transition moves them,
+					// so predict from there. Counting down the time left instead makes the box drift every frame.
+					LocalPoint tile = SceneReader.local(worldView, player.getWorldLocation());
+					if (tile != null)
+					{
+						approach = FocalPointModel.Approach.standingAt(tile.getX(), tile.getY());
+						msUntil = route.getTailTicks() * TICK_MS;
+						departureKnown = true;
+					}
+				}
 			}
 		}
 
-		// Snapshots and departure-based predictions don't depend on where the camera is, only how it's turned.
+		// Snapshots and predictions from a fixed tile don't depend on where the camera is, only how it's turned.
 		List<Object> key = List.of(now.getPitch(), now.getYaw(), now.getScale(), now.getViewportX(),
 			now.getViewportY(), now.getViewportWidth(), now.getViewportHeight(), model, live, config.aimTiming(),
 			route.getDestination().getId(), route.getDestination().arrivals(), routeTargets.size(), routeObjects.size(),
-			live && !departureKnown ? List.of(Math.round(approach.getFromX()), Math.round(approach.getFromY()),
-				Math.round(approach.getToX()), Math.round(approach.getToY()), Math.round(msUntil / 20)) : List.of());
+			live ? List.of(Math.round(approach.getFromX()), Math.round(approach.getFromY()),
+				Math.round(approach.getToX()), Math.round(approach.getToY()),
+				departureKnown ? 0 : Math.round(msUntil / 20)) : List.of());
 		if (key.equals(aimKey) && lastShown != null && !lastShown.isLive())
 		{
 			return lastShown;
