@@ -60,13 +60,15 @@ public class RouteBook
 		{
 			throw new IllegalArgumentException(e);
 		}
-		book.check();
-		book.clean();
+		book.normalise();
 		return book;
 	}
 
-	/** Rejects what would break the plugin later; fills in collections an older store left out. */
-	private void check()
+	/**
+	 * Rejects what would break the plugin later, fills in what's optional, and drops what can't be used: chains that
+	 * can't happen, targets without objects or destination.
+	 */
+	private void normalise()
 	{
 		if (destinations == null || targets == null)
 		{
@@ -87,30 +89,19 @@ public class RouteBook
 					throw new IllegalArgumentException("bad landing count");
 				}
 			}
-			if (d.getTriggers() == null)
-			{
-				d.setTriggers(new LinkedHashMap<>());
-			}
-			if (d.getTriggers().containsValue(null))
-			{
-				throw new IllegalArgumentException("bad trigger");
-			}
-			if (d.getFirstClicks() == null)
-			{
-				d.setFirstClicks(new LinkedHashMap<>());
-			}
-			if (d.getGround() == null)
-			{
-				d.setGround(new LinkedHashMap<>());
-			}
-			if (d.getGround().containsValue(null))
-			{
-				throw new IllegalArgumentException("bad ground height");
-			}
+			d.setTriggers(orEmpty(d.getTriggers(), "trigger"));
+			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
+			d.setFirstClicks(orEmpty(d.getFirstClicks(), "first click"));
+			d.setGround(orEmpty(d.getGround(), "ground height"));
 			if (d.getBlocked() == null)
 			{
 				d.setBlocked(new LinkedHashSet<>());
 			}
+			if (d.getName() == null || d.getName().isBlank())
+			{
+				d.setName("Destination " + d.getId());
+			}
+			nextId = Math.max(nextId, d.getId() + 1);
 		}
 		for (Target t : targets)
 		{
@@ -118,18 +109,38 @@ public class RouteBook
 			{
 				throw new IllegalArgumentException("bad target");
 			}
-			if (t.getObjects() == null)
-			{
-				continue;
-			}
-			for (ObjectSnapshot o : t.getObjects())
+			for (ObjectSnapshot o : t.getObjects() == null ? List.<ObjectSnapshot>of() : t.getObjects())
 			{
 				if (o == null || o.getLocation() == null)
 				{
 					throw new IllegalArgumentException("bad target object");
 				}
 			}
+			nextId = Math.max(nextId, t.getId() + 1);
 		}
+		targets.removeIf(t -> t.getObjects() == null || t.getObjects().isEmpty() || !ids.contains(t.getDestinationId()));
+		Set<Integer> targetIds = new HashSet<>();
+		for (Target t : targets)
+		{
+			if (t.getId() <= 0 || !targetIds.add(t.getId()))
+			{
+				t.setId(nextId++);
+				targetIds.add(t.getId());
+			}
+		}
+	}
+
+	private static <V> Map<String, V> orEmpty(Map<String, V> map, String what)
+	{
+		if (map == null)
+		{
+			return new LinkedHashMap<>();
+		}
+		if (map.containsValue(null))
+		{
+			throw new IllegalArgumentException("bad " + what);
+		}
+		return map;
 	}
 
 	private static void checkTile(String key)
@@ -338,37 +349,6 @@ public class RouteBook
 	{
 		destinations.remove(d);
 		targets.removeIf(t -> t.getDestinationId() == d.getId());
-	}
-
-	/** Drops what an older or damaged store can't use. */
-	public void clean()
-	{
-		for (Destination d : destinations)
-		{
-			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
-		}
-		targets.removeIf(t -> t.getObjects() == null || t.getObjects().isEmpty() || destination(t.getDestinationId()) == null);
-		for (Destination d : destinations)
-		{
-			nextId = Math.max(nextId, d.getId() + 1);
-			if (d.getName() == null || d.getName().isBlank())
-			{
-				d.setName("Destination " + d.getId());
-			}
-		}
-		for (Target t : targets)
-		{
-			nextId = Math.max(nextId, t.getId() + 1);
-		}
-		Set<Integer> targetIds = new HashSet<>();
-		for (Target t : targets)
-		{
-			if (t.getId() <= 0 || !targetIds.add(t.getId()))
-			{
-				t.setId(nextId++);
-				targetIds.add(t.getId());
-			}
-		}
 	}
 
 	private static boolean impossibleChain(String key)
