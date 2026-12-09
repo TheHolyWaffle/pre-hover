@@ -88,3 +88,19 @@ RuneLite or the game changes.
   trailing the player when the prediction froze it. Predicting that needs the time until arrival
   (the trigger step).
 
+
+**Fades** (Mount Karuulm, Farming Guild)
+
+- Entering and leaving the Karuulm Slayer Dungeon uses interface **`InterfaceID.FADE_OVERLAY` (174)**.
+  Leaving: it opens on the click tick and darkens the viewport to full black in ~1.1 s. The load comes
+  2 ticks after the click. The overlay stays black until 2 ticks after arrival, then closes and opens
+  again for a ~1.2 s fade-in. So the scene is hidden for about 2.4 s after arrival.
+- During the fade, `UNDER_WIDGETS` and `ABOVE_SCENE` are covered (gone once it's dark). `ABOVE_WIDGETS`
+  and `ALWAYS_ON_TOP` stay visible the whole time. Pre-Hover's layer is fine. It must keep drawing
+  while the fade is open after arrival, because the marker is all the player sees then.
+- The Farming Guild rope ladder, the Mount Karuulm rock climbs and the Karuulm elevator have no fade.
+- The rock climbs are forced movement: one click moves the player in hops of 8, 2, 3 and 4 tiles over
+  several ticks, so a jump isn't the landing yet. The arrival is the first tick standing still.
+- The Karuulm elevator ("Activate Elevator") loads a scene but moves the player only 2 tiles. Then the
+  game walks the player on and into the dungeon with no further click.
+- Fairy ring in the POH: "Use code" and "Confirm" are two widget clicks. The trigger is the pair.

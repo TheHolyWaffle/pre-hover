@@ -16,8 +16,9 @@ actions to the server (see [agents/hub-restrictions.md](agents/hub-restrictions.
 
 - The marker **must** draw during loading screens and fades. The overlay is on
   `OverlayLayer.ALWAYS_ON_TOP`. That's confirmed visible over the house loading interface (see
-  [design/observations.md](design/observations.md)). Still to check: the fades on stairs and
-  shortcuts.
+  [design/observations.md](design/observations.md)) and over `FADE_OVERLAY` fades. While a fade
+  is open after arrival the scene is black, so Pre-Hover keeps drawing the live clickbox until it
+  closes.
 - Teleports that reset the camera are out of scope for now. Later: detect them per trigger and
   apply a known camera offset.
 - The target is the Plugin Hub.
@@ -35,9 +36,8 @@ actions to the server (see [agents/hub-restrictions.md](agents/hub-restrictions.
 ## Build order
 
 1. Pure projection + focal-point model + calibration, with unit tests. Then a live object in
-   case A: prove it on a ladder or stairs with one hardcoded object.
-2. Fades on stairs, ladders and shortcuts: check which layers are still visible (the loading
-   interface is done, see observations).
+   case A: prove it on a ladder or stairs with one hardcoded object. Done.
+2. Fades on stairs, ladders and shortcuts: check which layers are still visible. Done.
 3. Detect triggers, transitions and arrivals, and keep the landing histogram.
 4. Geometry snapshots (case B) and the manual shift-right-click flow.
 5. The landing-area algorithm.

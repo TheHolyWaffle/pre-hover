@@ -26,6 +26,9 @@ import net.runelite.api.events.BeforeRender;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.WidgetClosed;
+import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.plugins.Plugin;
@@ -79,6 +82,8 @@ public class PreHoverPlugin extends Plugin
 	private TileObject routeTarget;
 	private int routeClickTick;
 	private int routeArrivalTick;
+	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
+	private boolean fading;
 
 	@Override
 	protected void startUp()
@@ -89,6 +94,7 @@ public class PreHoverPlugin extends Plugin
 		lastTile = null;
 		stillTicks = 0;
 		calibratedThisStill = false;
+		fading = false;
 		clearRoute();
 		overlayManager.add(overlay);
 	}
@@ -109,6 +115,29 @@ public class PreHoverPlugin extends Plugin
 			routeTarget = null;
 			lastTile = null;
 		}
+	}
+
+	@Subscribe
+	public void onWidgetLoaded(WidgetLoaded event)
+	{
+		if (isFade(event.getGroupId()))
+		{
+			fading = true;
+		}
+	}
+
+	@Subscribe
+	public void onWidgetClosed(WidgetClosed event)
+	{
+		if (isFade(event.getGroupId()))
+		{
+			fading = false;
+		}
+	}
+
+	private static boolean isFade(int group)
+	{
+		return group == InterfaceID.FADE_OVERLAY || group == InterfaceID.POH_LOADING;
 	}
 
 	@Subscribe
@@ -201,9 +230,10 @@ public class PreHoverPlugin extends Plugin
 		{
 			routeArrivalTick = tick;
 		}
-		boolean expired = routeArrivalTick >= 0
+		// The scene stays black for a few ticks after some arrivals; the marker is all the player sees then.
+		boolean expired = !fading && (routeArrivalTick >= 0
 			? tick - routeArrivalTick > SHOW_AFTER_ARRIVAL_TICKS
-			: tick - routeClickTick > ROUTE_TIMEOUT_TICKS;
+			: tick - routeClickTick > ROUTE_TIMEOUT_TICKS);
 		if (expired)
 		{
 			clearRoute();
