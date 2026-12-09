@@ -1,23 +1,24 @@
 package com.theholywaffle.prehover;
 
+import java.awt.BasicStroke;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import javax.inject.Inject;
-import net.runelite.api.Client;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 
 class PreHoverOverlay extends Overlay
 {
-	private final Client client;
+	private static final BasicStroke OUTLINE = new BasicStroke(2f);
+
 	private final PreHoverPlugin plugin;
 	private final PreHoverConfig config;
 
 	@Inject
-	PreHoverOverlay(Client client, PreHoverPlugin plugin, PreHoverConfig config)
+	PreHoverOverlay(PreHoverPlugin plugin, PreHoverConfig config)
 	{
-		this.client = client;
 		this.plugin = plugin;
 		this.config = config;
 		setPosition(OverlayPosition.DYNAMIC);
@@ -29,6 +30,17 @@ class PreHoverOverlay extends Overlay
 	@Override
 	public Dimension render(Graphics2D graphics)
 	{
+		Prediction prediction = plugin.predict();
+		if (prediction == null)
+		{
+			return null;
+		}
+		Color color = config.highlightColor();
+		graphics.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), color.getAlpha() / 3));
+		graphics.fill(prediction.getClickbox());
+		graphics.setColor(color);
+		graphics.setStroke(OUTLINE);
+		graphics.draw(prediction.getClickbox());
 		return null;
 	}
 }

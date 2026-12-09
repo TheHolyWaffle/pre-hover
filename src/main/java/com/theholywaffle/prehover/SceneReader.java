@@ -1,0 +1,110 @@
+package com.theholywaffle.prehover;
+
+import com.theholywaffle.prehover.projection.CameraState;
+import com.theholywaffle.prehover.projection.FocalPointModel;
+import com.theholywaffle.prehover.projection.ModelGeometry;
+import com.theholywaffle.prehover.projection.PlacedModel;
+import java.util.ArrayList;
+import java.util.List;
+import net.runelite.api.AABB;
+import net.runelite.api.Client;
+import net.runelite.api.DecorativeObject;
+import net.runelite.api.GameObject;
+import net.runelite.api.GroundObject;
+import net.runelite.api.Model;
+import net.runelite.api.Perspective;
+import net.runelite.api.Renderable;
+import net.runelite.api.TileObject;
+import net.runelite.api.WallObject;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.coords.WorldPoint;
+
+/** Turns live client state into the plain data the projection works on. Client thread only. */
+public final class SceneReader
+{
+	private SceneReader()
+	{
+	}
+
+	public static CameraState camera(Client client)
+	{
+		return new CameraState(client.getCameraFpX(), client.getCameraFpY(), client.getCameraFpZ(),
+			client.getCameraFpPitch(), client.getCameraFpYaw(), client.getScale(), client.getViewportXOffset(),
+			client.getViewportYOffset(), client.getViewportWidth(), client.getViewportHeight());
+	}
+
+	/** Local point of a tile on any plane, or null when it's outside the loaded scene. */
+	public static LocalPoint local(WorldView worldView, WorldPoint tile)
+	{
+		// The WorldPoint overload returns null for tiles on another plane than the player's.
+		return LocalPoint.fromWorld(worldView, tile.getX(), tile.getY());
+	}
+
+	/** Height of the ground the camera follows on {@code plane} at {@code point}; negative is up. */
+	public static int ground(Client client, LocalPoint point, int plane)
+	{
+		return Perspective.getTileHeight(client, point, plane);
+	}
+
+	public static FocalPointModel.Ground ground(Client client, WorldView worldView, int plane)
+	{
+		return (x, y) -> ground(client, new LocalPoint((int) x, (int) y, worldView), plane);
+	}
+
+	/** The models {@code TileObject.getClickbox()} is made of, as {@code Perspective.getClickbox} is called with. */
+	public static List<PlacedModel> models(TileObject object)
+	{
+		List<PlacedModel> out = new ArrayList<>(2);
+		int x = object.getX();
+		int y = object.getY();
+		int z = object.getZ();
+		if (object instanceof GameObject)
+		{
+			GameObject o = (GameObject) object;
+			add(out, o.getRenderable(), o.getModelOrientation(), x, y, z);
+		}
+		else if (object instanceof WallObject)
+		{
+			WallObject o = (WallObject) object;
+			add(out, o.getRenderable1(), 0, x, y, z);
+			add(out, o.getRenderable2(), 0, x, y, z);
+		}
+		else if (object instanceof DecorativeObject)
+		{
+			DecorativeObject o = (DecorativeObject) object;
+			add(out, o.getRenderable(), 0, x + o.getXOffset(), y + o.getYOffset(), z);
+			add(out, o.getRenderable2(), 0, x, y, z);
+		}
+		else if (object instanceof GroundObject)
+		{
+			add(out, ((GroundObject) object).getRenderable(), 0, x, y, z);
+		}
+		return out;
+	}
+
+	private static void add(List<PlacedModel> out, Renderable renderable, int orientation, int x, int y, int z)
+	{
+		Model model = model(renderable);
+		if (model == null)
+		{
+			return;
+		}
+		AABB aabb = model.getAABB(orientation);
+		ModelGeometry geometry = new ModelGeometry(model.getVerticesCount(), model.getVerticesX(),
+			model.getVerticesY(), model.getVerticesZ(), model.getFaceCount(), model.getFaceIndices1(),
+			model.getFaceIndices2(), model.getFaceIndices3(), model.getFaceColors3(), model.useBoundingBox());
+		out.add(new PlacedModel(geometry, orientation,
+			new int[]{aabb.getCenterX(), aabb.getCenterY(), aabb.getCenterZ()},
+			new int[]{aabb.getExtremeX(), aabb.getExtremeY(), aabb.getExtremeZ()}, x, y, z));
+	}
+
+	private static Model model(Renderable renderable)
+	{
+		if (renderable == null)
+		{
+			return null;
+		}
+		return renderable instanceof Model ? (Model) renderable : renderable.getModel();
+	}
+}
