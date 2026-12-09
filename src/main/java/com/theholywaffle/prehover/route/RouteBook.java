@@ -1,0 +1,200 @@
+package com.theholywaffle.prehover.route;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import lombok.Getter;
+import lombok.Value;
+
+/** Learned destinations, their landing histograms and triggers, and the targets to show there. Stored as JSON. */
+public class RouteBook
+{
+	/** A landing this close to a destination's tiles (same plane) belongs to it. */
+	static final int MERGE_TILES = 10;
+	/** A trigger that led to several places predicts only when one has this share of its arrivals. */
+	static final double DOMINANT_SHARE = 0.8;
+	static final int MAX_DESTINATIONS = 200;
+	/** The same first object click after arriving this many times makes it a learned target. */
+	public static final int LEARN_AFTER = 3;
+	private static final String CHAIN_SEPARATOR = " > ";
+
+	@Getter
+	private List<Destination> destinations = new ArrayList<>();
+	@Getter
+	private List<Target> targets = new ArrayList<>();
+	private int nextId = 1;
+
+	@Value
+	public static class Route
+	{
+		Destination destination;
+		/** Expected ticks from the last click or step to the arrival. */
+		double tailTicks;
+	}
+
+	public static String chainKey(List<ClickKey> chain)
+	{
+		StringBuilder sb = new StringBuilder();
+		for (ClickKey k : chain)
+		{
+			if (sb.length() > 0)
+			{
+				sb.append(CHAIN_SEPARATOR);
+			}
+			sb.append(k);
+		}
+		return sb.toString();
+	}
+
+	/** Records a landing and returns its destination. */
+	public Destination record(List<ClickKey> chain, Tile landing, int tailTicks)
+	{
+		Destination d = destinationNear(landing);
+		if (d == null)
+		{
+			d = new Destination();
+			d.setId(nextId++);
+			destinations.add(d);
+		}
+		d.getLandings().merge(landing.key(), 1, Integer::sum);
+		evict(d);
+		Destination.TriggerStats stats = d.getTriggers().computeIfAbsent(chainKey(chain),
+			k -> new Destination.TriggerStats());
+		stats.setTailTicks((stats.getTailTicks() * stats.getCount() + tailTicks) / (stats.getCount() + 1));
+		stats.setCount(stats.getCount() + 1);
+		return d;
+	}
+
+	public Destination destinationNear(Tile tile)
+	{
+		for (Destination d : destinations)
+		{
+			if (d.near(tile, MERGE_TILES))
+			{
+				return d;
+			}
+		}
+		return null;
+	}
+
+	public Destination destination(int id)
+	{
+		for (Destination d : destinations)
+		{
+			if (d.getId() == id)
+			{
+				return d;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Where the clicks so far lead: chains recorded with this one as their start count. Null until the chain has led
+	 * somewhere at least {@code minArrivals} times and one destination dominates.
+	 */
+	public Route predict(List<ClickKey> chain, int minArrivals)
+	{
+		if (chain.isEmpty())
+		{
+			return null;
+		}
+		String prefix = chainKey(chain);
+		Destination best = null;
+		int bestCount = 0;
+		double bestTail = 0;
+		int total = 0;
+		for (Destination d : destinations)
+		{
+			int count = 0;
+			double tail = 0;
+			for (java.util.Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
+			{
+				String key = e.getKey();
+				if (key.equals(prefix) || key.startsWith(prefix + CHAIN_SEPARATOR))
+				{
+					count += e.getValue().getCount();
+					tail += e.getValue().getTailTicks() * e.getValue().getCount();
+				}
+			}
+			total += count;
+			if (count > bestCount)
+			{
+				best = d;
+				bestCount = count;
+				bestTail = tail / count;
+			}
+		}
+		if (best == null || total < minArrivals || bestCount < DOMINANT_SHARE * total)
+		{
+			return null;
+		}
+		return new Route(best, bestTail);
+	}
+
+	public List<Target> targetsAt(Destination d)
+	{
+		List<Target> out = new ArrayList<>();
+		for (Target t : targets)
+		{
+			if (t.getDestinationId() == d.getId() && t.isEnabled())
+			{
+				out.add(t);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Counts the first object click after arriving at {@code d}. Returns the new target once the same one has been
+	 * clicked first {@link #LEARN_AFTER} times, else null.
+	 */
+	public Target firstClick(Destination d, ClickKey click, String name)
+	{
+		String key = click + "|" + name;
+		int n = d.getFirstClicks().merge(key, 1, Integer::sum);
+		if (n < LEARN_AFTER || hasTarget(d, click))
+		{
+			return null;
+		}
+		d.getFirstClicks().remove(key);
+		Target t = new Target(d.getId(), name, click.getId(), click.getLocation(), click.getOption(),
+			Target.Source.LEARNED, true);
+		targets.add(t);
+		return t;
+	}
+
+	private boolean hasTarget(Destination d, ClickKey click)
+	{
+		for (Target t : targets)
+		{
+			if (t.getDestinationId() == d.getId() && t.getObjectId() == click.getId()
+				&& t.getLocation().equals(click.getLocation()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Drops the destinations with the fewest arrivals over the cap, with their targets. */
+	private void evict(Destination keep)
+	{
+		if (destinations.size() <= MAX_DESTINATIONS)
+		{
+			return;
+		}
+		List<Destination> sorted = new ArrayList<>(destinations);
+		sorted.remove(keep);
+		sorted.sort(Comparator.comparingInt(Destination::arrivals));
+		Destination drop = sorted.get(0);
+		destinations.remove(drop);
+		targets.removeIf(t -> t.getDestinationId() == drop.getId());
+	}
+
+	public List<Destination> destinationsView()
+	{
+		return Collections.unmodifiableList(destinations);
+	}
+}
