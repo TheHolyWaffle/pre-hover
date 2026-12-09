@@ -9,10 +9,10 @@ import java.awt.Shape;
 import java.awt.geom.Line2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.List;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -45,15 +45,21 @@ public class LandingMarginTest
 	}
 
 	@Test
-	public void insetShrinksBigShapesAndKeepsTinyOnes() throws Exception
+	public void bigBoxesScoreOnlyInsideTheMarginTinyOnesAsTheyAre() throws Exception
 	{
-		Shape big = load("landing-sliver.json").get(0).getCandidates().get(0).getShape();
-		Shape shrunk = LandingArea.inset(load("landing-sliver.json")).get(0).getCandidates().get(0).getShape();
-		assertEquals(big.getBounds2D().getWidth() - 2 * LandingArea.MARGIN, shrunk.getBounds2D().getWidth(), 0.01);
+		List<LandingArea.Landing> big = load("landing-sliver.json").subList(0, 1);
+		Rectangle2D b = big.get(0).getCandidates().get(0).getShape().getBounds2D();
+		LandingArea.Result r = LandingArea.solve(big);
+		for (double inside = 0.5; inside < LandingArea.MARGIN; inside += 0.5)
+		{
+			assertEquals(0, r.scoreAt(new Point2D.Double(b.getMinX() + inside, b.getCenterY())), 0);
+			assertEquals(0, r.scoreAt(new Point2D.Double(b.getCenterX(), b.getMaxY() - inside)), 0);
+		}
+		assertEquals(3, r.scoreAt(new Point2D.Double(b.getMinX() + 2 * LandingArea.MARGIN, b.getCenterY())), 0);
 
-		List<LandingArea.Landing> tiny = load("landing-tiny.json");
-		assertSame(tiny.get(0).getCandidates().get(0).getShape(),
-			LandingArea.inset(tiny).get(0).getCandidates().get(0).getShape());
+		List<LandingArea.Landing> tiny = load("landing-tiny.json").subList(0, 1);
+		Rectangle2D t = tiny.get(0).getCandidates().get(0).getShape().getBounds2D();
+		assertEquals(2, LandingArea.solve(tiny).scoreAt(new Point2D.Double(t.getCenterX(), t.getCenterY())), 0);
 	}
 
 	/** The aim hits something, and is at least {@link LandingArea#MARGIN} from the edge of every shape it hits. */

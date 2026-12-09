@@ -521,9 +521,7 @@ public class PreHoverPlugin extends Plugin
 	private Point2D steadyAim(LandingArea.Result result)
 	{
 		Point2D aim = result.getAim();
-		List<LandingArea.Landing> aimable = result.getAimable();
-		if (lastAim != null && LandingArea.score(aimable, lastAim.getX(), lastAim.getY())
-			>= LandingArea.SAFE_SHARE * LandingArea.score(aimable, aim.getX(), aim.getY()))
+		if (lastAim != null && result.scoreAt(lastAim) >= LandingArea.SAFE_SHARE * result.scoreAt(aim))
 		{
 			aim = lastAim;
 		}

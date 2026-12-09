@@ -1,26 +1,25 @@
 package com.theholywaffle.prehover.landing;
 
-import java.awt.BasicStroke;
 import java.awt.Rectangle;
 import java.awt.Shape;
-import java.awt.geom.Area;
 import java.awt.geom.Point2D;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
 import lombok.Value;
 
 /**
- * Finds one screen point that hits a target from as many landing tiles as possible (see landing-area.md): the exact
- * intersection of every tile's clickboxes if there is one, else the best weighted coverage on a coarse grid, and in
- * either case the point furthest from the region's edge. Both are solved on candidates shrunk by {@link #MARGIN}, so
- * the aim keeps clear of every clickbox's edge where the clickbox is big enough.
+ * Finds one screen point that hits a target from as many landing tiles as possible (see landing-area.md): the cells
+ * every tile's clickboxes cover if there are any, else the cells with the best weighted coverage, and in either case
+ * the cell furthest from the region's edge. Each candidate is first drawn onto one grid and shrunk by {@link #MARGIN},
+ * so the aim keeps clear of every clickbox's edge where the clickbox is big enough.
  */
 public final class LandingArea
 {
-	/** Grid cells for the coverage search, in px. */
-	static final int COVERAGE_CELL = 3;
-	/** Grid cells for finding the pole of inaccessibility of an exact region, in px. */
-	static final int POLE_CELL = 2;
+	/** Grid cells, in px. */
+	static final int CELL = 2;
 	/** Cells within this share of the best score form the safe region. */
 	public static final double SAFE_SHARE = 0.95;
 	/** How far inside each candidate's edge to aim, in px: room for camera-model error and hand jitter. */
@@ -49,92 +48,119 @@ public final class LandingArea
 		List<Candidate> candidates;
 	}
 
-	@Value
-	public static class Result
+	@Getter
+	@AllArgsConstructor(access = AccessLevel.PRIVATE)
+	public static final class Result
 	{
-		Point2D aim;
+		private final Point2D aim;
 		/** Weighted share of landings where clicking {@code aim} hits a target, scaled by utility. */
-		double coverage;
+		private final double coverage;
 		/** Every point about as good as {@code aim}. */
-		Shape safeRegion;
-		/** The landings with their candidates shrunk by {@link #MARGIN}, which the aim was chosen on. */
-		List<Landing> aimable;
+		private final Shape safeRegion;
+		@Getter(AccessLevel.NONE)
+		private final Grid grid;
+		@Getter(AccessLevel.NONE)
+		private final double[] scores;
+
+		/** The weighted utility of clicking (x, y) with the margin kept, as the aim was chosen; 0 off the grid. */
+		public double scoreAt(Point2D p)
+		{
+			int i = grid.index(p.getX(), p.getY());
+			return i < 0 ? 0 : scores[i];
+		}
 	}
 
 	/** Null when no landing has anything on screen. */
 	public static Result solve(List<Landing> landings)
 	{
-		List<Landing> aimable = inset(landings);
 		double total = 0;
-		Area exact = null;
 		Rectangle bounds = null;
-		for (Landing l : aimable)
+		for (Landing l : landings)
 		{
 			if (l.getWeight() <= 0)
 			{
 				continue;
 			}
 			total += l.getWeight();
-			Area any = new Area();
 			for (Candidate c : l.getCandidates())
 			{
-				any.add(new Area(c.getShape()));
-			}
-			bounds = bounds == null ? any.getBounds() : bounds.union(any.getBounds());
-			if (exact == null)
-			{
-				exact = any;
-			}
-			else
-			{
-				exact.intersect(any);
+				Rectangle b = c.getShape().getBounds();
+				bounds = bounds == null ? b : bounds.union(b);
 			}
 		}
-		if (exact == null || bounds == null || bounds.isEmpty())
+		if (bounds == null || bounds.isEmpty())
 		{
 			return null;
 		}
-		if (!exact.isEmpty())
-		{
-			Grid grid = Grid.over(exact.getBounds(), POLE_CELL);
-			boolean[] inside = new boolean[grid.size()];
-			for (int i = 0; i < inside.length; i++)
-			{
-				inside[i] = exact.contains(grid.x(i), grid.y(i));
-			}
-			Point2D aim = grid.pole(inside);
-			if (aim == null)
-			{
-				// Thinner than a cell: any point of it will do.
-				Rectangle b = exact.getBounds();
-				aim = new Point2D.Double(b.getCenterX(), b.getCenterY());
-			}
-			return new Result(aim, score(landings, aim.getX(), aim.getY()) / total, exact, aimable);
-		}
-
-		Grid grid = Grid.over(bounds, Math.max(COVERAGE_CELL,
+		Grid grid = Grid.over(bounds, Math.max(CELL,
 			(int) Math.ceil(Math.sqrt((double) bounds.width * bounds.height / MAX_CELLS))));
 		double[] scores = new double[grid.size()];
-		double best = 0;
-		for (int i = 0; i < scores.length; i++)
+		boolean[] everywhere = new boolean[grid.size()];
+		Arrays.fill(everywhere, true);
+		for (Landing l : landings)
 		{
-			scores[i] = score(aimable, grid.x(i), grid.y(i));
-			best = Math.max(best, scores[i]);
+			if (l.getWeight() <= 0)
+			{
+				continue;
+			}
+			double[] best = new double[grid.size()];
+			boolean[] any = new boolean[grid.size()];
+			for (Candidate c : l.getCandidates())
+			{
+				Grid window = grid.within(c.getShape().getBounds());
+				boolean[] aimable = window.inset(window.mask(c.getShape()), MARGIN);
+				for (int i = 0; i < aimable.length; i++)
+				{
+					if (aimable[i])
+					{
+						int j = grid.index(window.x(i), window.y(i));
+						any[j] = true;
+						best[j] = Math.max(best[j], c.getUtility());
+					}
+				}
+			}
+			for (int i = 0; i < scores.length; i++)
+			{
+				scores[i] += l.getWeight() * best[i];
+				everywhere[i] &= any[i];
+			}
 		}
-		if (best <= 0)
+
+		boolean[] region = everywhere;
+		if (!marksAny(everywhere))
 		{
-			return null;
+			double top = 0;
+			for (double s : scores)
+			{
+				top = Math.max(top, s);
+			}
+			if (top <= 0)
+			{
+				return null;
+			}
+			region = new boolean[scores.length];
+			for (int i = 0; i < scores.length; i++)
+			{
+				region[i] = scores[i] >= SAFE_SHARE * top;
+			}
 		}
-		boolean[] safe = new boolean[scores.length];
-		for (int i = 0; i < scores.length; i++)
-		{
-			safe[i] = scores[i] >= SAFE_SHARE * best;
-		}
-		Point2D aim = grid.pole(safe);
-		return new Result(aim, score(landings, aim.getX(), aim.getY()) / total, grid.area(safe), aimable);
+		Point2D aim = grid.pole(region);
+		return new Result(aim, score(landings, aim.getX(), aim.getY()) / total, grid.area(region), grid, scores);
 	}
 
-	/** Weighted utility of clicking (x, y): per landing, the best candidate it hits. */
+	private static boolean marksAny(boolean[] marked)
+	{
+		for (boolean m : marked)
+		{
+			if (m)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Weighted utility of clicking (x, y) on the candidates as they are: per landing, the best one it hits. */
 	public static double score(List<Landing> landings, double x, double y)
 	{
 		double s = 0;
@@ -151,24 +177,5 @@ public final class LandingArea
 			s += l.getWeight() * best;
 		}
 		return s;
-	}
-
-	/** The landings with every candidate shrunk by {@link #MARGIN}; one too thin to shrink is kept as it is. */
-	public static List<Landing> inset(List<Landing> landings)
-	{
-		BasicStroke edge = new BasicStroke(2 * MARGIN, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-		List<Landing> out = new ArrayList<>(landings.size());
-		for (Landing l : landings)
-		{
-			List<Candidate> candidates = new ArrayList<>(l.getCandidates().size());
-			for (Candidate c : l.getCandidates())
-			{
-				Area shrunk = new Area(c.getShape());
-				shrunk.subtract(new Area(edge.createStrokedShape(c.getShape())));
-				candidates.add(shrunk.isEmpty() ? c : new Candidate(shrunk, c.getUtility()));
-			}
-			out.add(new Landing(l.getWeight(), candidates));
-		}
-		return out;
 	}
 }

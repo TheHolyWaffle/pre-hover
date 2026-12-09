@@ -28,19 +28,19 @@ works from every tile goes up a lot.
 
 ## Algorithm
 
-0. **Margin.** Shrink every `P_ij` by `LandingArea.MARGIN` (4 px) first, and solve the steps below on the shrunk
-   shapes, so the aim keeps clear of each clickbox's edge. A clickbox too thin to shrink is kept as it is. Coverage
-   is still reported against the real shapes.
-1. **Exact first.** Build `A = ∩_i ( ∪_j P_ij )` with `java.awt.geom.Area`. If `A` is not empty,
-   every landing tile is covered. Pick the point of `A` furthest from its edge (the "pole of
-   inaccessibility"). That gives the most room for calibration error and hand jitter.
-2. **Otherwise, best coverage.** Rasterise into a coarse grid (3–4 px cells) over the union's
-   bounds:
-   - add the weighted, utility-scaled coverage per cell (test cell centres against each `P_ij`)
+0. **Raster and margin.** Draw every `P_ij` onto one grid of 2 px cells over the union's bounds (coarser when the
+   bounds are huge), only within its own bounds, and keep the cells at least `LandingArea.MARGIN` (4 px) inside its
+   edge (chamfer distance), so the aim keeps clear of each clickbox's edge. A clickbox too thin to shrink is kept as
+   it is. Coverage is still reported against the real shapes.
+1. **Exact first.** The cells every landing tile covers with some `P_ij`. If there are any, every landing tile is
+   covered. Pick the cell furthest from the region's edge (the "pole of inaccessibility", two-pass chamfer distance
+   transform). That gives the most room for calibration error and hand jitter.
+2. **Otherwise, best coverage.** On the same grid:
+   - add the weighted, utility-scaled coverage per cell
    - optionally subtract a penalty for cells over the player models standing on landing tiles.
      Other players arriving at busy spots can take the left-click.
    - take the cells within ~5% of the best score, and among those pick the one furthest from the
-     region's edge (two-pass chamfer distance transform)
+     region's edge
 3. Return the point `p*`, its coverage `score(p*) / Σ w_i`, and the "safe region" (cells
    ≥ 95% of the best score) as a shape to draw.
 
