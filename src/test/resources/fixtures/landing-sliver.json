@@ -1,0 +1,7 @@
+{
+ "note": "Two landings whose clickboxes overlap by a 3 px sliver. Aiming there would hit both, but only just.",
+ "landings": [
+  {"weight": 3, "candidates": [{"utility": 1, "points": [[100,100],[140,100],[140,140],[100,140]]}]},
+  {"weight": 1, "candidates": [{"utility": 1, "points": [[137,100],[177,100],[177,140],[137,140]]}]}
+ ]
+}

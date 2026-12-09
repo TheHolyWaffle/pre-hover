@@ -1,16 +1,19 @@
 package com.theholywaffle.prehover.landing;
 
+import java.awt.BasicStroke;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.geom.Area;
 import java.awt.geom.Point2D;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.Value;
 
 /**
  * Finds one screen point that hits a target from as many landing tiles as possible (see landing-area.md): the exact
  * intersection of every tile's clickboxes if there is one, else the best weighted coverage on a coarse grid, and in
- * either case the point furthest from the region's edge.
+ * either case the point furthest from the region's edge. Both are solved on candidates shrunk by {@link #MARGIN}, so
+ * the aim keeps clear of every clickbox's edge where the clickbox is big enough.
  */
 public final class LandingArea
 {
@@ -20,6 +23,8 @@ public final class LandingArea
 	static final int POLE_CELL = 2;
 	/** Cells within this share of the best score form the safe region. */
 	public static final double SAFE_SHARE = 0.95;
+	/** How far inside each candidate's edge to aim, in px: room for camera-model error and hand jitter. */
+	public static final int MARGIN = 4;
 	/** Coarsen the grid beyond this many cells, so a huge region can't cost much. */
 	private static final int MAX_CELLS = 20000;
 
@@ -52,15 +57,18 @@ public final class LandingArea
 		double coverage;
 		/** Every point about as good as {@code aim}. */
 		Shape safeRegion;
+		/** The landings with their candidates shrunk by {@link #MARGIN}, which the aim was chosen on. */
+		List<Landing> aimable;
 	}
 
 	/** Null when no landing has anything on screen. */
 	public static Result solve(List<Landing> landings)
 	{
+		List<Landing> aimable = inset(landings);
 		double total = 0;
 		Area exact = null;
 		Rectangle bounds = null;
-		for (Landing l : landings)
+		for (Landing l : aimable)
 		{
 			if (l.getWeight() <= 0)
 			{
@@ -101,7 +109,7 @@ public final class LandingArea
 				Rectangle b = exact.getBounds();
 				aim = new Point2D.Double(b.getCenterX(), b.getCenterY());
 			}
-			return new Result(aim, score(landings, aim.getX(), aim.getY()) / total, exact);
+			return new Result(aim, score(landings, aim.getX(), aim.getY()) / total, exact, aimable);
 		}
 
 		Grid grid = Grid.over(bounds, Math.max(COVERAGE_CELL,
@@ -110,7 +118,7 @@ public final class LandingArea
 		double best = 0;
 		for (int i = 0; i < scores.length; i++)
 		{
-			scores[i] = score(landings, grid.x(i), grid.y(i));
+			scores[i] = score(aimable, grid.x(i), grid.y(i));
 			best = Math.max(best, scores[i]);
 		}
 		if (best <= 0)
@@ -123,7 +131,7 @@ public final class LandingArea
 			safe[i] = scores[i] >= SAFE_SHARE * best;
 		}
 		Point2D aim = grid.pole(safe);
-		return new Result(aim, score(landings, aim.getX(), aim.getY()) / total, grid.area(safe));
+		return new Result(aim, score(landings, aim.getX(), aim.getY()) / total, grid.area(safe), aimable);
 	}
 
 	/** Weighted utility of clicking (x, y): per landing, the best candidate it hits. */
@@ -143,5 +151,24 @@ public final class LandingArea
 			s += l.getWeight() * best;
 		}
 		return s;
+	}
+
+	/** The landings with every candidate shrunk by {@link #MARGIN}; one too thin to shrink is kept as it is. */
+	public static List<Landing> inset(List<Landing> landings)
+	{
+		BasicStroke edge = new BasicStroke(2 * MARGIN, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+		List<Landing> out = new ArrayList<>(landings.size());
+		for (Landing l : landings)
+		{
+			List<Candidate> candidates = new ArrayList<>(l.getCandidates().size());
+			for (Candidate c : l.getCandidates())
+			{
+				Area shrunk = new Area(c.getShape());
+				shrunk.subtract(new Area(edge.createStrokedShape(c.getShape())));
+				candidates.add(shrunk.isEmpty() ? c : new Candidate(shrunk, c.getUtility()));
+			}
+			out.add(new Landing(l.getWeight(), candidates));
+		}
+		return out;
 	}
 }

@@ -1,0 +1,7 @@
+{
+ "note": "A far-away object: 6 px clickboxes, too small to keep a margin inside.",
+ "landings": [
+  {"weight": 2, "candidates": [{"utility": 1, "points": [[100,100],[106,100],[106,106],[100,106]]}]},
+  {"weight": 1, "candidates": [{"utility": 1, "points": [[102,101],[108,101],[108,107],[102,107]]}]}
+ ]
+}

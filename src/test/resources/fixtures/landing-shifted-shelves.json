@@ -1,0 +1,8 @@
+{
+ "note": "One slanted clickbox seen from three landing tiles, shifted 20 px per tile. The first two share a wide overlap; the third only overlaps the second.",
+ "landings": [
+  {"weight": 5, "candidates": [{"utility": 1, "points": [[100,100],[140,105],[145,135],[105,130]]}]},
+  {"weight": 4, "candidates": [{"utility": 1, "points": [[120,100],[160,105],[165,135],[125,130]]}]},
+  {"weight": 1, "candidates": [{"utility": 1, "points": [[140,100],[180,105],[185,135],[145,130]]}]}
+ ]
+}

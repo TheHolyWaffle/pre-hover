@@ -506,8 +506,9 @@ public class PreHoverPlugin extends Plugin
 		}
 		Point2D aim = result.getAim();
 		// Hold the aim still unless the new one is clearly better.
-		if (lastAim != null && LandingArea.score(landings, lastAim.getX(), lastAim.getY())
-			>= LandingArea.SAFE_SHARE * LandingArea.score(landings, aim.getX(), aim.getY()))
+		List<LandingArea.Landing> aimable = result.getAimable();
+		if (lastAim != null && LandingArea.score(aimable, lastAim.getX(), lastAim.getY())
+			>= LandingArea.SAFE_SHARE * LandingArea.score(aimable, aim.getX(), aim.getY()))
 		{
 			aim = lastAim;
 		}
