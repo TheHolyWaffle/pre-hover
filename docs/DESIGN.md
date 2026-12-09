@@ -40,5 +40,5 @@ actions to the server (see [agents/hub-restrictions.md](agents/hub-restrictions.
 2. Fades on stairs, ladders and shortcuts: check which layers are still visible. Done.
 3. Detect triggers, transitions and arrivals, and keep the landing histogram. Done.
 4. Geometry snapshots (case B) and the manual shift-right-click flow. Done.
-5. The landing-area algorithm.
+5. The landing-area algorithm. Done.
 6. Learn-by-doing, the side panel, import/export.

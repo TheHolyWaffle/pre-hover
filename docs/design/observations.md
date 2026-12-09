@@ -128,3 +128,17 @@ RuneLite or the game changes.
 - A template tile can map to several instance copies; pick the copy nearest the player, and take
   a snapshot's origin from where the player stands.
 - `GameState.LOADING` briefly has no local player; drawing a snapshot doesn't need one.
+
+**Landing area, Farming cape(t)** (target: the Farming Guild shelves, 8 tiles north of the landings)
+
+- Measured frame by frame 50–300 ms after arrival, the window fast clicks land in: when the predicted
+  coverage was 0.9+, the aim point was on the shelves in every frame and every click hit (5 of 5, 4–463 ms
+  after arrival). Casts predicted at 0.45 coverage missed when the player landed outside the covered
+  column.
+- 0.45 is honest: only the x = 1247 column (19 of 43 landings) can share a click spot with the shelves
+  once the camera snaps 8 tiles. Coverage depends on where the player casts from: short in-guild
+  teleports (1–2 tiles) let the camera slide, longer ones snap.
+- Teleports start wherever the player stands, so the learned departure tile only applies to objects
+  and NPCs, which the player walks up to.
+- Scoring on game ticks misleads here: tick 0 still has the old camera, tick 1 the slid one. Score in
+  the 50–300 ms window instead.
