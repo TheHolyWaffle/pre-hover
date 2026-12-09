@@ -1,0 +1,13 @@
+# Testing
+
+**Never use screen-capture or computer-use tools on RuneScape, and never send game input** in any
+form. Automating game input breaks Jagex's third-party client guidelines and gets the user's
+account banned.
+
+- Keep the maths (projection, camera model, landing-area search) in plain classes with no
+  `Client` dependency, and cover it with unit tests and recorded fixtures
+  (`src/test/resources/fixtures/`). Run them with `./gradlew test` (see
+  [build-and-run.md](build-and-run.md) for the JDK).
+- For behaviour in the game, launch the client with `./gradlew run`, give the user a concrete
+  scenario to play (e.g. "cast Varrock Teleport 3 times"), and tell them what to look for.
+- Don't call a task done until the tests pass and the in-game behaviour is confirmed.
