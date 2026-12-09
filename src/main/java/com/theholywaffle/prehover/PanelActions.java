@@ -71,15 +71,15 @@ final class PanelActions implements PreHoverPanel.Actions
 	}
 
 	@Override
-	public void setEnabled(Target target, boolean enabled)
+	public void setEnabled(int targetId, boolean enabled)
 	{
-		changeTarget(target, t -> t.setEnabled(enabled));
+		changeTarget(targetId, t -> t.setEnabled(enabled));
 	}
 
 	@Override
-	public void removeTarget(Target target)
+	public void removeTarget(int targetId)
 	{
-		changeTarget(target, t -> routes.getBook().remove(t));
+		changeTarget(targetId, t -> routes.getBook().remove(t));
 	}
 
 	@Override
@@ -94,9 +94,9 @@ final class PanelActions implements PreHoverPanel.Actions
 		changeDestination(destinationId, d -> routes.getBook().forget(d));
 	}
 
-	private void changeTarget(Target copy, Consumer<Target> change)
+	private void changeTarget(int id, Consumer<Target> change)
 	{
-		change(() -> routes.getBook().find(copy), change);
+		change(() -> routes.getBook().target(id), change);
 	}
 
 	private void changeDestination(int id, Consumer<Destination> change)

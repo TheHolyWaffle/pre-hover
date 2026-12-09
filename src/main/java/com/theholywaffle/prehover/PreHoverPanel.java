@@ -42,9 +42,9 @@ class PreHoverPanel extends PluginPanel
 		void rename(int destinationId, String name);
 
 		/** {@code target} is the panel's copy; the routes' own one is found by its objects. */
-		void setEnabled(Target target, boolean enabled);
+		void setEnabled(int targetId, boolean enabled);
 
-		void removeTarget(Target target);
+		void removeTarget(int targetId);
 
 		void resetLandings(int destinationId);
 
@@ -232,13 +232,13 @@ class PreHoverPanel extends PluginPanel
 		enabled.setName("enabled");
 		enabled.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		enabled.setToolTipText(t.getSource() == Target.Source.LEARNED ? "Learned from your clicks" : "Added by hand");
-		enabled.addActionListener(e -> actions.setEnabled(t, enabled.isSelected()));
+		enabled.addActionListener(e -> actions.setEnabled(t.getId(), enabled.isSelected()));
 		JLabel badge = small(t.getSource() == Target.Source.LEARNED ? "learned" : "manual");
 		JButton remove = new JButton("x");
 		remove.setName("remove");
 		remove.setToolTipText("Stop pre-hovering this");
 		remove.setPreferredSize(new Dimension(24, 20));
-		remove.addActionListener(e -> actions.removeTarget(t));
+		remove.addActionListener(e -> actions.removeTarget(t.getId()));
 		JPanel right = new JPanel(new BorderLayout(4, 0));
 		right.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		right.add(badge, BorderLayout.WEST);

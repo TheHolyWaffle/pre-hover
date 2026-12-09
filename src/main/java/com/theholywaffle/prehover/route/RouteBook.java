@@ -282,7 +282,7 @@ public class RouteBook
 		d.getFirstClicks().remove(key);
 		List<ObjectSnapshot> objects = new ArrayList<>();
 		objects.add(new ObjectSnapshot(click.getId(), click.getLocation()));
-		Target t = new Target(d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects);
+		Target t = new Target(nextId++, d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects);
 		targets.add(t);
 		return t;
 	}
@@ -290,7 +290,7 @@ public class RouteBook
 	/** Adds a target the player picked by hand: one object or a group. */
 	public Target addManual(Destination d, String name, List<ObjectSnapshot> objects)
 	{
-		Target t = new Target(d.getId(), name, null, Target.Source.MANUAL, true, new ArrayList<>(objects));
+		Target t = new Target(nextId++, d.getId(), name, null, Target.Source.MANUAL, true, new ArrayList<>(objects));
 		targets.add(t);
 		return t;
 	}
@@ -313,12 +313,11 @@ public class RouteBook
 		targets.remove(target);
 	}
 
-	/** The target here that stands for {@code copy}, a copy of one taken earlier, or null when it's gone. */
-	public Target find(Target copy)
+	public Target target(int id)
 	{
 		for (Target t : targets)
 		{
-			if (t.getDestinationId() == copy.getDestinationId() && t.sameObjects(copy))
+			if (t.getId() == id)
 			{
 				return t;
 			}
@@ -355,6 +354,19 @@ public class RouteBook
 			if (d.getName() == null || d.getName().isBlank())
 			{
 				d.setName("Destination " + d.getId());
+			}
+		}
+		for (Target t : targets)
+		{
+			nextId = Math.max(nextId, t.getId() + 1);
+		}
+		Set<Integer> targetIds = new HashSet<>();
+		for (Target t : targets)
+		{
+			if (t.getId() <= 0 || !targetIds.add(t.getId()))
+			{
+				t.setId(nextId++);
+				targetIds.add(t.getId());
 			}
 		}
 	}

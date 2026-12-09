@@ -3,6 +3,7 @@ package com.theholywaffle.prehover.route;
 import com.google.gson.Gson;
 import java.util.List;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -139,7 +140,8 @@ public class RouteBookTest
 		assertSame(copy.destination(d.getId()), copy.predict(List.of(RUB, FEROX), 1).getDestination());
 		assertEquals(book.getTargets(), copy.getTargets());
 		assertEquals(2, copy.record(List.of(RUB, FEROX), null, new Tile(3151, 3635, 0), 4).arrivals());
-		assertEquals(2, copy.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3).getId());
+		// The next ID survives too; destinations and targets share it.
+		assertEquals(3, copy.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3).getId());
 	}
 
 	@Test
@@ -240,15 +242,26 @@ public class RouteBookTest
 	}
 
 	@Test
-	public void findsATargetFromACopy()
+	public void targetIdsAreUniqueAndNeverReused()
 	{
-		Gson gson = new Gson();
 		RouteBook book = learned();
-		RouteBook copy = gson.fromJson(gson.toJson(book), RouteBook.class);
-		Target pool = copy.getTargets().get(1);
-		assertSame(book.getTargets().get(1), book.find(pool));
-		book.remove(book.find(pool));
-		assertNull(book.find(pool));
-		assertEquals(1, book.getTargets().size());
+		int pool = book.getTargets().get(1).getId();
+		assertNotEquals(book.getTargets().get(0).getId(), pool);
+		assertSame(book.getTargets().get(1), book.target(pool));
+		book.remove(book.target(pool));
+		assertNull(book.target(pool));
+		Target again = book.addManual(book.getDestinations().get(0), "Pool", List.of());
+		assertNotEquals(pool, again.getId());
+	}
+
+	@Test
+	public void importGivesTargetsWithoutAnIdOne()
+	{
+		RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":4,\"landings\":{}}],\"targets\":["
+			+ "{\"destinationId\":4,\"objects\":[{\"objectId\":1,\"location\":{\"x\":1,\"y\":2,\"plane\":0}}]},"
+			+ "{\"destinationId\":4,\"objects\":[{\"objectId\":2,\"location\":{\"x\":1,\"y\":2,\"plane\":0}}]}]}");
+		int a = book.getTargets().get(0).getId();
+		int b = book.getTargets().get(1).getId();
+		assertTrue(a > 4 && b > 4 && a != b);
 	}
 }
