@@ -28,6 +28,9 @@ works from every tile goes up a lot.
 
 ## Algorithm
 
+0. **Margin.** Shrink every `P_ij` by `LandingArea.MARGIN` (4 px) first, and solve the steps below on the shrunk
+   shapes, so the aim keeps clear of each clickbox's edge. A clickbox too thin to shrink is kept as it is. Coverage
+   is still reported against the real shapes.
 1. **Exact first.** Build `A = ∩_i ( ∪_j P_ij )` with `java.awt.geom.Area`. If `A` is not empty,
    every landing tile is covered. Pick the point of `A` furthest from its edge (the "pole of
    inaccessibility"). That gives the most room for calibration error and hand jitter.

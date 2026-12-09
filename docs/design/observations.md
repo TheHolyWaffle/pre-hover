@@ -147,3 +147,45 @@ RuneLite or the game changes.
   cover, never (8 of 8 off). The model tells good tiles from bad, but the aim sits too close to the
   edge of the covered region. **Open:** keep a few px of margin inside each candidate shape when
   solving, so camera-model error and hand jitter don't push the click off.
+
+**Aim margin** (built 2026-12-09, **not verified live yet**)
+
+- `LandingArea` now shrinks each candidate clickbox by `MARGIN` = 4 px (its outline, stroked 8 px wide, is
+  subtracted) before the exact intersection and the coverage search. A candidate that shrinks to nothing (a small or
+  distant object) is used as it is. Coverage is still scored on the real shapes, and the hold-still hysteresis
+  compares aims on the shrunk ones.
+- Effect: where two landings' clickboxes overlap only in a sliver, the aim no longer sits in it. It covers fewer
+  tiles on paper but stays at least 4 px inside every clickbox it aims at. Unit tests with small fixtures cover a
+  3 px sliver, slanted boxes shifted per tile, and 6 px boxes.
+- To check live: the per-tile result above (crosshair on the shelves for the whole 50–300 ms window from covered
+  tiles) should go from 6 of 9 to (nearly) all, and the coverage shown may drop a little.
+
+## Live scenarios still to run
+
+Step 6 (side panel, import/export) and the aim margin are built and unit-tested but not yet confirmed in the game.
+
+1. **Farming cape(t) teleports from several tiles**: cast from at least 4 different tiles inside the Farming Guild
+   and from outside it (e.g. the POH), about 5 casts each, clicking the shelves as fast as possible after arriving.
+   Look for: the crosshair sits well inside the shelves' box, not on its edge; fast clicks hit from every tile the
+   green region claims to cover.
+2. **Teleport to House with the Digsite pendant target**: 5 casts, clicking the pendant right after the loading
+   screen. Look for: the box stays put through the cast and the loading screen, and clicks hit.
+3. **Ladders**: the Farming Guild rope ladder, up and down, 5 times each, clicking it again right after arriving,
+   once from the tile next to it and once after a 2-tile walk.
+4. **Panel, rename**: open the Pre-Hover side panel, rename a destination (press Enter), then rename another and
+   click elsewhere instead of Enter. Both names should survive a plugin toggle and a client restart. An empty name
+   should snap back to the old one.
+5. **Panel, untick and re-tick a target**: untick the shelves target and cast the cape: nothing is drawn. Re-tick it
+   and cast again: it's back. The tick state should survive a client restart.
+6. **Panel, remove a target** with `x`, and check it no longer draws. Clicking `x` twice quickly must remove only
+   that one target.
+7. **Export, then Import**: Export, paste the clipboard into a text editor to check it's JSON, copy it back and
+   Import: the panel shows the same destinations and targets. Then copy some plain text and Import: an error shows
+   and nothing is lost.
+8. **Reset landings** on a destination: its arrivals count drops to 0 and its targets stay; the next arrivals start
+   a new histogram.
+9. **Forget** a destination (confirm the dialog): it and its targets are gone from the panel and stay gone after a
+   restart. The next arrival there learns it again under a new name.
+10. **Plugin off and on** from the plugin list: the panel's sidebar button disappears and comes back, with
+    everything still there.
+
