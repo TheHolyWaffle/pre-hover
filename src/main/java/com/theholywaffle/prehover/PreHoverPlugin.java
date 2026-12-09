@@ -132,7 +132,6 @@ public class PreHoverPlugin extends Plugin
 	/** What the last aim was worked out from, and the aim, to keep it still. */
 	private List<Object> aimKey;
 	private Point2D lastAim;
-	private Arrival handledArrival;
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
 	/** Tiles the player moved on the last tick: 2 when running. */
@@ -153,7 +152,6 @@ public class PreHoverPlugin extends Plugin
 		routeTargets = List.of();
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
-		handledArrival = null;
 		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute);
 		PreHoverPanel panel = new PreHoverPanel(actions);
 		navButton = NavigationButton.builder()
@@ -163,7 +161,7 @@ public class PreHoverPlugin extends Plugin
 			.panel(panel)
 			.build();
 		clientToolbar.addNavigation(navButton);
-		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh);
+		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
 		actions.attach(routes, panel);
 		clientThread.invokeLater(() -> actions.refresh());
 		clearRoute();
@@ -313,18 +311,17 @@ public class PreHoverPlugin extends Plugin
 		}
 	}
 
+	private void arrived(Arrival arrival)
+	{
+		if (route != null)
+		{
+			routeArrivalTick = arrival.getTick();
+		}
+	}
+
 	private void updateRoute()
 	{
 		int tick = client.getTickCount();
-		Arrival arrival = routes.getLastArrival();
-		if (arrival != null && arrival != handledArrival)
-		{
-			handledArrival = arrival;
-			if (route != null)
-			{
-				routeArrivalTick = arrival.getTick();
-			}
-		}
 		if (routeArrivalTick >= 0)
 		{
 			boolean clickedOn = !routes.getTracker().getPending().isEmpty()
@@ -409,13 +406,9 @@ public class PreHoverPlugin extends Plugin
 	{
 		if (routeArrivalTick >= 0)
 		{
-			Arrival landed = routes.getLastLanded();
-			Arrival arrival = routes.getLastArrival();
-			boolean loaded = arrival != null && arrival.getReason() == Arrival.Reason.LOADING;
-			if (loaded && (landed == null || landed.getTick() != routeArrivalTick))
+			if (routes.getTracker().isSettlingAfterLoad())
 			{
-				// After a load the player may still be moved (the POH settles a tick later), so the box from
-				// before arrival stays until they stand still.
+				// The box from before arrival stays until the player stands still.
 				return null;
 			}
 			Shape live = liveClickbox();

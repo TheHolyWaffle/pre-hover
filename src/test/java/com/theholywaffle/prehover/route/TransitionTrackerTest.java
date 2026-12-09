@@ -38,6 +38,8 @@ public class TransitionTrackerTest
 		assertEquals(new Tile(1948, 7044, 2), r.arrived.get(0).getLanding());
 		assertEquals(new Tile(1947, 7053, 3), a.getLanding());
 		assertTrue(trigger(a).startsWith("OBJECT:33733:Your house@"));
+		assertEquals(List.of(true), r.settlingOnArrival);
+		assertEquals(List.of(false), r.settlingOnLanding);
 	}
 
 	@Test

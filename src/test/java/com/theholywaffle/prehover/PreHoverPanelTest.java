@@ -107,7 +107,7 @@ public class PreHoverPanelTest
 			.when(configManager).setConfiguration(eq(PreHoverConfig.GROUP), anyString(), anyString());
 		PanelActions actions = new PanelActions(gson, Runnable::run, Runnable::run, () -> routesChanged++);
 		panel = new PreHoverPanel(actions, ui);
-		Routes routes = new Routes(null, null, configManager, gson, null, actions::refresh);
+		Routes routes = new Routes(null, null, configManager, gson, null, actions::refresh, a -> { });
 		actions.attach(routes, panel);
 		actions.refresh();
 	}

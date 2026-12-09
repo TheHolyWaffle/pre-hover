@@ -75,6 +75,12 @@ public class TransitionTracker
 		return flight != null ? flightClickTick : lastClickTick;
 	}
 
+	/** Whether the last arrival was a scene load the player may still be moved after, as the POH does a tick later. */
+	public boolean isSettlingAfterLoad()
+	{
+		return unsettled != null && unsettled.getReason() == Arrival.Reason.LOADING;
+	}
+
 	public int getLastMoveTick()
 	{
 		return lastMoveTick;

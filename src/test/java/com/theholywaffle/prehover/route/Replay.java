@@ -14,17 +14,22 @@ final class Replay implements TransitionTracker.Listener
 	final List<Arrival> arrived = new ArrayList<>();
 	final List<Arrival> landed = new ArrayList<>();
 	final TransitionTracker tracker = new TransitionTracker(this);
+	/** {@link TransitionTracker#isSettlingAfterLoad()} as each arrival and landing was reported. */
+	final List<Boolean> settlingOnArrival = new ArrayList<>();
+	final List<Boolean> settlingOnLanding = new ArrayList<>();
 
 	@Override
 	public void arrived(Arrival arrival)
 	{
 		arrived.add(arrival);
+		settlingOnArrival.add(tracker.isSettlingAfterLoad());
 	}
 
 	@Override
 	public void landed(Arrival arrival)
 	{
 		landed.add(arrival);
+		settlingOnLanding.add(tracker.isSettlingAfterLoad());
 	}
 
 	static Replay of(String fixture) throws Exception

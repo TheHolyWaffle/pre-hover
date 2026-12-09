@@ -83,16 +83,16 @@ public class Routes implements TransitionTracker.Listener
 	private long landedMs;
 	private boolean firstClickTaken;
 
-	@Getter
-	private Arrival lastArrival;
+	/** Called on the tick a transition moves the player. */
+	private final Consumer<Arrival> onArrival;
 	/** The last arrival once the player stood still: the POH moves them a tick after the load. */
-	@Getter
 	private Arrival lastLanded;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
-		Consumer<String> onChange)
+		Consumer<String> onChange, Consumer<Arrival> onArrival)
 	{
 		this.onChange = onChange;
+		this.onArrival = onArrival;
 		this.client = client;
 		this.config = config;
 		this.configManager = configManager;
@@ -186,8 +186,8 @@ public class Routes implements TransitionTracker.Listener
 	@Override
 	public void arrived(Arrival arrival)
 	{
-		lastArrival = arrival;
 		log.debug("Arrived: {}", arrival);
+		onArrival.accept(arrival);
 	}
 
 	@Override

@@ -80,7 +80,7 @@ public class RoutesMenuTest
 			return e;
 		});
 
-		routes = new Routes(client, null, mock(ConfigManager.class), new Gson(), null, json -> { });
+		routes = new Routes(client, null, mock(ConfigManager.class), new Gson(), null, json -> { }, a -> { });
 		routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null)), null,
 			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE), 3);
 	}
