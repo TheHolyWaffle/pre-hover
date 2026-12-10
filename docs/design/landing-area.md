@@ -37,8 +37,6 @@ works from every tile goes up a lot.
    transform). That gives the most room for calibration error and hand jitter.
 2. **Otherwise, best coverage.** On the same grid:
    - add the weighted, utility-scaled coverage per cell
-   - optionally subtract a penalty for cells over the player models standing on landing tiles.
-     Other players arriving at busy spots can take the left-click.
    - take the cells within ~5% of the best score, and among those pick the one furthest from the
      region's edge
 3. Return the point `p*`, its coverage `score(p*) / Σ w_i`, and the "safe region" (cells
