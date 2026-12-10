@@ -462,11 +462,12 @@ public class Routes implements TransitionTracker.Listener
 	List<WorldPoint> worldTiles(Tile tile)
 	{
 		WorldPoint p = new WorldPoint(tile.getX(), tile.getY(), tile.getPlane());
-		if (!client.isInInstancedRegion())
+		WorldView worldView = client.getTopLevelWorldView();
+		if (!worldView.isInstance())
 		{
 			return List.of(p);
 		}
-		List<WorldPoint> copies = new ArrayList<>(WorldPoint.toLocalInstance(client, p));
+		List<WorldPoint> copies = new ArrayList<>(WorldPoint.toLocalInstance(worldView, p));
 		Player player = client.getLocalPlayer();
 		if (player != null)
 		{
@@ -488,7 +489,7 @@ public class Routes implements TransitionTracker.Listener
 		WorldView worldView = client.getTopLevelWorldView();
 		int plane = worldView.getPlane();
 		WorldPoint world = WorldPoint.fromScene(worldView, sceneX, sceneY, plane);
-		if (client.isInInstancedRegion())
+		if (worldView.isInstance())
 		{
 			world = WorldPoint.fromLocalInstance(client, LocalPoint.fromScene(sceneX, sceneY, worldView), plane);
 		}
@@ -497,7 +498,7 @@ public class Routes implements TransitionTracker.Listener
 
 	private Tile keyTile(WorldPoint world, LocalPoint local)
 	{
-		return client.isInInstancedRegion() && local != null
+		return client.getTopLevelWorldView().isInstance() && local != null
 			? tile(WorldPoint.fromLocalInstance(client, local))
 			: tile(world);
 	}
