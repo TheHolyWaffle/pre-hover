@@ -36,6 +36,8 @@ import net.runelite.client.ui.PluginPanel;
  */
 class PreHoverPanel extends PluginPanel
 {
+	private static final long serialVersionUID = 1L;
+
 	/** Changes to the routes, carried out on the client thread. */
 	interface Actions
 	{

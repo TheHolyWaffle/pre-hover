@@ -5,6 +5,8 @@ import net.runelite.client.externalplugins.ExternalPluginManager;
 
 public class PreHoverPluginTest
 {
+	// loadBuiltin takes generic varargs.
+	@SuppressWarnings("unchecked")
 	public static void main(String[] args) throws Exception
 	{
 		ExternalPluginManager.loadBuiltin(PreHoverPlugin.class);
