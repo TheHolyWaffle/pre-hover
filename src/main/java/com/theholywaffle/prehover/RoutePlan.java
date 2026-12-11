@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.theholywaffle.prehover.landing.LandingWeights;
+import com.theholywaffle.prehover.projection.PlacedModel;
 import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.Target;
@@ -8,6 +9,7 @@ import com.theholywaffle.prehover.route.Tile;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import lombok.Value;
 
 /**
@@ -24,6 +26,8 @@ class RoutePlan
 		Tile ref;
 		/** {@code [x, y, z]}, as {@link ObjectSnapshot#getPoints()}. */
 		List<float[]> points;
+		/** The whole models in the same frame, when seen this session; null otherwise. */
+		List<PlacedModel> models;
 	}
 
 	@Value
@@ -42,20 +46,18 @@ class RoutePlan
 	List<Shape3d> snapshots;
 	List<Landing> landings;
 
-	static RoutePlan of(Destination d, List<Target> targets)
+	/** {@code models}: an object's models as {@link Shape3d#getModels()} has them, or null. */
+	static RoutePlan of(Destination d, Target target, Function<ObjectSnapshot, List<PlacedModel>> models)
 	{
 		Map<Tile, Double> weights = LandingWeights.of(d);
 		List<ObjectSnapshot> objects = new ArrayList<>();
 		List<Shape3d> snapshots = new ArrayList<>();
-		for (Target t : targets)
+		for (ObjectSnapshot o : target.getObjects())
 		{
-			for (ObjectSnapshot o : t.getObjects())
+			if (o.hasShape())
 			{
-				if (o.hasShape())
-				{
-					objects.add(o);
-					snapshots.add(new Shape3d(o.getRef(), points(o.getPoints())));
-				}
+				objects.add(o);
+				snapshots.add(new Shape3d(o.getRef(), points(o.getPoints()), models.apply(o)));
 			}
 		}
 		Tile mostLanded = d.mostLanded();
@@ -81,6 +83,19 @@ class RoutePlan
 				d.getGround().getOrDefault(landing.key(), defaultGround), utility));
 		}
 		return new RoutePlan(weights, snapshots, landings);
+	}
+
+	/** Whether a snapshot can only be drawn as the hull of its points. */
+	boolean lacksModels()
+	{
+		for (Shape3d s : snapshots)
+		{
+			if (s.getModels() == null)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static List<float[]> points(int[][] points)

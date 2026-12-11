@@ -175,6 +175,10 @@ public class RouteBook
 		Destination d = destinationNear(landing);
 		if (d == null)
 		{
+			d = resetFor(chainKey(chain));
+		}
+		if (d == null)
+		{
 			d = new Destination();
 			d.setId(nextId++);
 			destinations.add(d);
@@ -187,6 +191,19 @@ public class RouteBook
 		stats.setCount(stats.getCount() + 1);
 		stats.setDeparture(departure == null ? null : departure.key());
 		return d;
+	}
+
+	/** A destination whose landings were reset that this chain led to: it takes the next landing, keeping its targets. */
+	private Destination resetFor(String chain)
+	{
+		for (Destination d : destinations)
+		{
+			if (d.getLandings().isEmpty() && d.getTriggers().containsKey(chain))
+			{
+				return d;
+			}
+		}
+		return null;
 	}
 
 	public Destination destinationNear(Tile tile)
@@ -231,6 +248,11 @@ public class RouteBook
 		int total = 0;
 		for (Destination d : destinations)
 		{
+			if (d.getLandings().isEmpty())
+			{
+				// Reset: nothing to draw until it's landed on again.
+				continue;
+			}
 			int count = 0;
 			double tail = 0;
 			String departure = null;

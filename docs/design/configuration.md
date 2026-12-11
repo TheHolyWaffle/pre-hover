@@ -46,4 +46,6 @@ For overview and cleanup, not the main flow:
 - `Aim for`: *Fast click* or *After camera settles*. Only matters for short moves (ladders,
   stairs) where the camera slides for about a second after arrival. Built.
 - Minimum arrivals before predicting a destination (default 1).
+- `Show crosshair` on the best spot to click (off by default) and `Label color` for the target
+  names shown when more than one target is drawn (white by default). Built.
 - A hotkey to hide temporarily.

@@ -4,6 +4,8 @@ import com.theholywaffle.prehover.route.Tile;
 import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.Shape;
+import java.awt.geom.Area;
+import java.awt.geom.Ellipse2D;
 import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +47,40 @@ public class LandingAreaTest
 		assertTrue(r.getAim().toString(), overlap.contains(r.getAim()));
 		assertEquals(130, r.getAim().getX(), 2);
 		assertEquals(1, r.getCoverage(), 1e-9);
+	}
+
+	@Test
+	public void safeRegionIsTheExactOverlapWithoutMargin()
+	{
+		Polygon a = new Polygon(new int[]{100, 141, 141, 100}, new int[]{100, 100, 133, 133}, 4);
+		LandingArea.Result r = LandingArea.solve(List.of(
+			landing(1, a),
+			landing(1, new Ellipse2D.Double(117.3, 104.1, 50, 40))));
+		Shape safe = r.safeRegion(r.getAim());
+		Area expected = new Area(a);
+		expected.intersect(new Area(new Ellipse2D.Double(117.3, 104.1, 50, 40)));
+		Area diff = new Area(safe);
+		diff.exclusiveOr(expected);
+		assertTrue(diff.isEmpty());
+	}
+
+	@Test
+	public void safeRegionKeepsToTheLandingsTheAimHits()
+	{
+		Rectangle heavy = new Rectangle(100, 100, 30, 30);
+		LandingArea.Result r = LandingArea.solve(List.of(
+			landing(3, heavy),
+			landing(1, new Rectangle(200, 100, 30, 30))));
+		assertEquals(heavy, r.safeRegion(r.getAim()).getBounds());
+	}
+
+	@Test
+	public void safeRegionLeavesOutWorseTargets()
+	{
+		Rectangle near = new Rectangle(100, 100, 30, 30);
+		LandingArea.Result r = LandingArea.solve(List.of(new LandingArea.Landing(1, List.of(
+			new LandingArea.Candidate(near, 1), new LandingArea.Candidate(new Rectangle(120, 100, 30, 30), 0.5)))));
+		assertEquals(near, r.safeRegion(r.getAim()).getBounds());
 	}
 
 	@Test

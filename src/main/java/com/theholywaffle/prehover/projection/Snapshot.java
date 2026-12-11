@@ -129,22 +129,16 @@ public final class Snapshot
 	}
 
 	/**
-	 * Moves snapshot points so today's camera shows them as they'll look after a teleport to a tile whose centre is
-	 * ({@code landingX}, {@code landingY}) in the snapshot's frame, with ground height {@code landingGround}. A
-	 * teleport snaps the camera onto the landing tile, so that's today's focal point plus the offset from the
-	 * landing's focal point.
+	 * Today's camera moved so that, projecting a snapshot (points or kept models, in the snapshot's frame), it shows
+	 * the object as it'll look after a teleport to a tile whose centre is ({@code landingX}, {@code landingY}) in that
+	 * frame, with ground height {@code landingGround}. A teleport snaps the camera onto the landing tile, so that's
+	 * today's camera shifted by the landing's focal point minus today's.
 	 */
-	public static List<float[]> seenFrom(List<float[]> points, CameraState now, FocalPointModel model, double landingX,
-		double landingY, double landingGround)
+	public static CameraState viewedFrom(CameraState now, FocalPointModel model, double landingX, double landingY,
+		double landingGround)
 	{
 		double[] focus = model.focus(now);
 		double[] there = model.focusAt(landingX, landingY, landingGround, now.getScale());
-		List<float[]> out = new ArrayList<>(points.size());
-		for (float[] p : points)
-		{
-			out.add(new float[]{(float) (focus[0] + p[0] - there[0]), (float) (focus[1] + p[1] - there[1]),
-				(float) (focus[2] + p[2] - there[2])});
-		}
-		return out;
+		return now.translate(there[0] - focus[0], there[1] - focus[1], there[2] - focus[2]);
 	}
 }

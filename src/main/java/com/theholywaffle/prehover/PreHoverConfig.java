@@ -25,11 +25,33 @@ public interface PreHoverConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "showCrosshair",
+		name = "Show crosshair",
+		description = "Mark the single best spot to click inside each highlight",
+		position = 1
+	)
+	default boolean showCrosshair()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "labelColor",
+		name = "Label color",
+		description = "Color of the object names shown when more than one object is highlighted",
+		position = 2
+	)
+	default Color labelColor()
+	{
+		return Color.WHITE;
+	}
+
+	@ConfigItem(
 		keyName = "aimTiming",
 		name = "Aim for",
 		description = "After a short move like a ladder, the camera slides for about a second. Fast click: where"
 			+ " the object is if you click right away. After camera settles: where it ends up.",
-		position = 1
+		position = 3
 	)
 	default AimTiming aimTiming()
 	{
@@ -41,7 +63,7 @@ public interface PreHoverConfig extends Config
 		name = "Learn targets automatically",
 		description = "After the same object is the first thing you click after arriving somewhere "
 			+ "3 times, show it during that transition from then on",
-		position = 2
+		position = 4
 	)
 	default boolean learnTargets()
 	{
@@ -53,7 +75,7 @@ public interface PreHoverConfig extends Config
 		keyName = "minArrivals",
 		name = "Arrivals before predicting",
 		description = "How many times a click must have led to the same place before Pre-Hover predicts it",
-		position = 3
+		position = 5
 	)
 	default int minArrivals()
 	{

@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Weights per landing tile: the histogram, plus a small prior for walkable tiles inside the bounding box of the seen
+ * Weights per landing tile: the histogram, plus a small prior for reachable tiles inside the bounding box of the seen
  * ones, which a random landing could plausibly hit too.
  */
 public final class LandingWeights

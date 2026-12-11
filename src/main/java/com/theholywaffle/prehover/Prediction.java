@@ -5,10 +5,12 @@ import java.awt.Shape;
 import java.awt.geom.Point2D;
 import lombok.Value;
 
-/** Where to click the route's target once the player arrives, for one frame. After arrival it's the live clickbox. */
+/** Where to click one of the route's targets once the player arrives, for one frame. After arrival it's the live clickbox. */
 @Value
 public class Prediction
 {
+	/** The target's name. */
+	String name;
 	/** The camera when the click is expected to land; null once arrived. */
 	CameraState camera;
 	/** Before arrival: every point about as good as {@link #aim}. After: the live clickbox. */

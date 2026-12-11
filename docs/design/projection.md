@@ -81,8 +81,15 @@ the shift above. Use the landing plane for `ground(L)`.
 - the geometry: the model's vertex cloud (`getVerticesX/Y/Z`, rotated by orientation), or its
   convex hull reduced to ~32 points, or `getAABB(orientation)` as a fallback
 
-Don't keep `Model` or `TileObject` references across a scene load. To draw, project each
-snapshot point with the shift and take the convex hull.
+Don't keep `Model` or `TileObject` references across a scene load. Stored: the 48 extreme vertices
+(`Snapshot.extremePoints`); projected with the shift, their convex hull is the object's *hull*, not
+its clickbox. The game's clickbox is the union of each visible face's screen box (padded 5 px),
+clipped to the projected AABB, so it needs every face. Whole models are too big to store (the Altar
+of the Occult has 1,412 vertices and 2,214 faces), so a copy of each target's models is kept in
+memory whenever the object is seen, and projected with `Clickbox.of` from a camera moved by the
+same shift (`Snapshot.viewedFrom`). Until an object has been seen in this client session, its hull
+stands in. The models are kept as soon as the new scene has the objects, but the clickbox replaces
+the hull only once no loading screen or fade is up, so the change happens as the scene appears.
 
 Once the player has landed and the real object has spawned, switch to its live clickbox.
 

@@ -72,7 +72,7 @@ public class SnapshotTest
 
 	/** Seen from a scene far away, the snapshot looks as the object will once the teleport has landed. */
 	@Test
-	public void seenFromMatchesTheViewAfterLanding()
+	public void viewedFromMatchesTheViewAfterLanding()
 	{
 		// The object 3 tiles east and 2 north of the landing tile, on ground 40 higher than the landing.
 		double landingX = 3200 * 128 + 64;
@@ -82,7 +82,7 @@ public class SnapshotTest
 			Snapshot.DIRECTIONS);
 		// Today the player is somewhere else entirely.
 		CameraState now = Cameras.settledOn(MODEL, 7104, 6848, -100, 1.0f, 2.2f, 700);
-		Shape predicted = Snapshot.hull(now, Snapshot.seenFrom(object, now, MODEL, landingX, landingY, landingGround));
+		Shape predicted = Snapshot.hull(Snapshot.viewedFrom(now, MODEL, landingX, landingY, landingGround), object);
 
 		CameraState after = Cameras.settledOn(MODEL, landingX, landingY, landingGround, 1.0f, 2.2f, 700);
 		Shape actual = Snapshot.hull(after, object);
@@ -92,6 +92,28 @@ public class SnapshotTest
 		assertEquals(a.y, p.y, 1);
 		assertEquals(a.width, p.width, 1);
 		assertEquals(a.height, p.height, 1);
+	}
+
+	/** A kept model, projected with the moved camera, gives the clickbox the live one will have after landing. */
+	@Test
+	public void viewedFromMatchesTheClickboxAfterLanding()
+	{
+		double landingX = 3200 * 128 + 64;
+		double landingY = 3600 * 128 + 64;
+		double landingGround = -200;
+		// A tetrahedron two tiles east of the landing, kept relative to the landing tile's centre.
+		ModelGeometry g = new ModelGeometry(4, new float[]{-60, 60, 0, 0}, new float[]{0, 0, 0, -250},
+			new float[]{-40, -40, 70, 0}, 4, new int[]{0, 0, 0, 1}, new int[]{1, 1, 2, 2}, new int[]{2, 3, 3, 3},
+			new int[4], false);
+		int[] aabbCenter = {0, -125, 15};
+		int[] aabbExtreme = {60, 125, 55};
+		PlacedModel kept = new PlacedModel(g, 256, aabbCenter, aabbExtreme, 256, 0, -220);
+		CameraState now = Cameras.settledOn(MODEL, 7104, 6848, -100, 1.0f, 2.2f, 700);
+		Shape predicted = Clickbox.of(Snapshot.viewedFrom(now, MODEL, 0, 0, landingGround), kept);
+
+		PlacedModel live = new PlacedModel(g, 256, aabbCenter, aabbExtreme, (int) landingX + 256, (int) landingY, -220);
+		Shape actual = Clickbox.of(Cameras.settledOn(MODEL, landingX, landingY, landingGround, 1.0f, 2.2f, 700), live);
+		assertTrue(iou(predicted, actual) > 0.98);
 	}
 
 	@Test

@@ -1,6 +1,8 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
+import com.theholywaffle.prehover.landing.Walkable;
+import com.theholywaffle.prehover.projection.PlacedModel;
 import com.theholywaffle.prehover.projection.Snapshot;
 import com.theholywaffle.prehover.route.Arrival;
 import com.theholywaffle.prehover.route.ClickKey;
@@ -13,6 +15,7 @@ import com.theholywaffle.prehover.route.Tile;
 import com.theholywaffle.prehover.route.TransitionTracker;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,7 +25,6 @@ import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.CollisionData;
-import net.runelite.api.CollisionDataFlag;
 import net.runelite.api.KeyCode;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
@@ -46,7 +48,7 @@ import net.runelite.client.util.Text;
 public class Routes implements TransitionTracker.Listener
 {
 	static final String CONFIG_KEY = "routes";
-	/** Survey ground and walkability this many tiles around each landing. */
+	/** Survey ground and walkability this many tiles beyond the landings' box. */
 	private static final int SURVEY_TILES = 2;
 	/** "Pre-hover all" takes in objects with the same ID this close. */
 	private static final int ALIKE_TILES = 15;
@@ -68,6 +70,8 @@ public class Routes implements TransitionTracker.Listener
 	private final Consumer<String> onChange;
 	@Getter
 	private final TransitionTracker tracker = new TransitionTracker(this);
+	/** Per {@link #modelKey}. */
+	private final Map<String, List<PlacedModel>> models = new HashMap<>();
 	/** Menu targets of recent clicks, to name destinations and targets. */
 	private final Map<ClickKey, String> labels = new LinkedHashMap<ClickKey, String>()
 	{
@@ -284,41 +288,123 @@ public class Routes implements TransitionTracker.Listener
 			s.setObjectId(o.getId());
 			s.setRef(ref);
 			s.setPoints(relative);
+			keep(s, o, origin);
 		}
 	}
 
-	/** Ground heights and blocked tiles around a landing, for predicting other landings in the same area. */
+	/**
+	 * Keeps the models of the target's objects that are in the scene, relative to their snapshot's {@code ref}, without
+	 * touching the stored snapshot: right after a load, before the player stands on the landing tile. Whether any
+	 * were kept.
+	 */
+	boolean keepModels(Target target)
+	{
+		boolean kept = false;
+		for (ObjectSnapshot s : target.getObjects())
+		{
+			LocalPoint origin = s.getRef() == null ? null : local(s.getRef());
+			TileObject o = origin == null ? null : find(s);
+			if (o != null)
+			{
+				keep(s, o, origin);
+				kept = true;
+			}
+		}
+		return kept;
+	}
+
+	private void keep(ObjectSnapshot s, TileObject o, LocalPoint origin)
+	{
+		List<PlacedModel> kept = new ArrayList<>();
+		for (PlacedModel m : SceneReader.models(o))
+		{
+			kept.add(new PlacedModel(m.getGeometry().copy(), m.getOrientation(), m.getAabbCenter(),
+				m.getAabbExtreme(), m.getX() - origin.getX(), m.getY() - origin.getY(), m.getZ()));
+		}
+		models.put(modelKey(s), kept);
+	}
+
+	/**
+	 * The models of {@code s} as last seen this session, placed relative to its {@code ref} like its points; null when
+	 * not seen yet. Too big to store, so after a restart the points' hull stands in until the next visit.
+	 */
+	List<PlacedModel> models(ObjectSnapshot s)
+	{
+		return models.get(modelKey(s));
+	}
+
+	private static String modelKey(ObjectSnapshot s)
+	{
+		return s.getObjectId() + "@" + s.getLocation().key() + "@" + (s.getRef() == null ? "" : s.getRef().key());
+	}
+
+	/**
+	 * Ground heights over the box around every landing so far, and which of its tiles no landing can walk to (walls,
+	 * obstacles, pockets), for predicting other landings in the same area. Stored, so it's only worked out on arrival.
+	 */
 	private void survey(Destination d, Tile landing)
 	{
 		WorldView worldView = client.getTopLevelWorldView();
-		for (int dx = -SURVEY_TILES; dx <= SURVEY_TILES; dx++)
+		WorldPoint here = worldTile(landing);
+		CollisionData[] maps = worldView.getCollisionMaps();
+		// In an instance the template plane isn't the plane the tile is on today.
+		int plane = here == null ? -1 : here.getPlane();
+		boolean[][] reachable = plane < 0 || maps == null || maps[plane] == null ? null
+			: Walkable.reachable(maps[plane].getFlags(), sceneTiles(d, worldView, plane));
+		int minX = landing.getX();
+		int minY = landing.getY();
+		int maxX = minX;
+		int maxY = minY;
+		for (String key : d.getLandings().keySet())
 		{
-			for (int dy = -SURVEY_TILES; dy <= SURVEY_TILES; dy++)
+			Tile t = Tile.parse(key);
+			minX = Math.min(minX, t.getX());
+			minY = Math.min(minY, t.getY());
+			maxX = Math.max(maxX, t.getX());
+			maxY = Math.max(maxY, t.getY());
+		}
+		for (int x = minX - SURVEY_TILES; x <= maxX + SURVEY_TILES; x++)
+		{
+			for (int y = minY - SURVEY_TILES; y <= maxY + SURVEY_TILES; y++)
 			{
-				Tile t = new Tile(landing.getX() + dx, landing.getY() + dy, landing.getPlane());
+				Tile t = new Tile(x, y, landing.getPlane());
 				WorldPoint world = worldTile(t);
 				LocalPoint local = world == null ? null : SceneReader.local(worldView, world);
 				if (local == null)
 				{
 					continue;
 				}
-				// In an instance the template plane isn't the plane the tile is on today.
-				int plane = world.getPlane();
-				d.getGround().put(t.key(), SceneReader.ground(client, local, plane));
-				CollisionData[] maps = worldView.getCollisionMaps();
-				boolean blocked = maps != null && maps[plane] != null
-					&& (maps[plane].getFlags()[local.getSceneX()][local.getSceneY()]
-					& CollisionDataFlag.BLOCK_MOVEMENT_FULL) != 0;
-				if (blocked)
+				d.getGround().put(t.key(), SceneReader.ground(client, local, world.getPlane()));
+				if (reachable == null || world.getPlane() != plane)
 				{
-					d.getBlocked().add(t.key());
+					continue;
 				}
-				else
+				if (reachable[local.getSceneX()][local.getSceneY()])
 				{
 					d.getBlocked().remove(t.key());
 				}
+				else
+				{
+					d.getBlocked().add(t.key());
+				}
 			}
 		}
+	}
+
+	/** Scene {x, y} of the destination's landings that are in the scene on {@code plane}. */
+	private List<int[]> sceneTiles(Destination d, WorldView worldView, int plane)
+	{
+		List<int[]> out = new ArrayList<>();
+		for (String key : d.getLandings().keySet())
+		{
+			WorldPoint world = worldTile(Tile.parse(key));
+			LocalPoint local = world == null || world.getPlane() != plane ? null : SceneReader.local(worldView, world);
+			if (local != null)
+			{
+				out.add(new int[]{local.getSceneX(), local.getSceneY()});
+			}
+		}
+		return out;
 	}
 
 	private boolean standingOn(Tile tile)

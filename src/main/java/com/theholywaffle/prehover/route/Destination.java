@@ -30,7 +30,7 @@ public class Destination
 	Map<String, Integer> firstClicks = new LinkedHashMap<>();
 	/** Tile key → ground height at its centre, around the landings. Absolute; negative is up. */
 	Map<String, Integer> ground = new LinkedHashMap<>();
-	/** Tiles around the landings that nobody can stand on. */
+	/** Tiles around the landings that nobody can stand on or walk to from a landing. */
 	Set<String> blocked = new LinkedHashSet<>();
 
 	public int arrivals()

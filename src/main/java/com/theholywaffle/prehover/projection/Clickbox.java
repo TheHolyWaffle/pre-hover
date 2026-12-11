@@ -13,6 +13,8 @@ import net.runelite.api.model.Jarvis;
 public final class Clickbox
 {
 	private static final int FACE_RADIUS = 5;
+	/** Above this many pixels, joining the face boxes as strips would cost more than it saves. */
+	private static final long MAX_STRIP_CELLS = 4_000_000;
 
 	private Clickbox()
 	{
@@ -105,7 +107,7 @@ public final class Clickbox
 		int[][] faces = {m.getFaces1(), m.getFaces2(), m.getFaces3()};
 		int[] colors = m.getFaceColors3();
 
-		List<RectangleUnion.Rectangle> rects = new ArrayList<>(m.getFaceCount());
+		List<int[]> rects = new ArrayList<>(m.getFaceCount());
 		nextFace:
 		for (int f = 0; f < m.getFaceCount(); f++)
 		{
@@ -139,8 +141,98 @@ public final class Clickbox
 			{
 				continue;
 			}
-			rects.add(new RectangleUnion.Rectangle(minX, minY, maxX, maxY));
+			rects.add(new int[]{minX, minY, maxX, maxY});
 		}
-		return RectangleUnion.union(rects);
+		return RectangleUnion.union(strips(rects));
+	}
+
+	/**
+	 * The area {@code rects} ({minX, minY, maxX, maxY}) cover, as disjoint strips: far fewer than a model's faces, so
+	 * the union that follows is cheap. Falls back to the rectangles themselves when they span a huge area.
+	 */
+	static List<RectangleUnion.Rectangle> strips(List<int[]> rects)
+	{
+		int x0 = Integer.MAX_VALUE;
+		int y0 = Integer.MAX_VALUE;
+		int x1 = Integer.MIN_VALUE;
+		int y1 = Integer.MIN_VALUE;
+		for (int[] r : rects)
+		{
+			x0 = Math.min(x0, r[0]);
+			y0 = Math.min(y0, r[1]);
+			x1 = Math.max(x1, r[2]);
+			y1 = Math.max(y1, r[3]);
+		}
+		List<RectangleUnion.Rectangle> out = new ArrayList<>();
+		long width = (long) x1 - x0 + 1;
+		long height = (long) y1 - y0;
+		if (rects.isEmpty() || width * height > MAX_STRIP_CELLS)
+		{
+			for (int[] r : rects)
+			{
+				out.add(new RectangleUnion.Rectangle(r[0], r[1], r[2], r[3]));
+			}
+			return out;
+		}
+		int w = (int) width;
+		int h = (int) height;
+		// Per row, +1 where a rectangle starts and -1 where it ends; a running sum above 0 is covered.
+		int[] edges = new int[w * h];
+		for (int[] r : rects)
+		{
+			for (int y = r[1]; y < r[3]; y++)
+			{
+				int row = (y - y0) * w;
+				edges[row + r[0] - x0]++;
+				edges[row + r[2] - x0]--;
+			}
+		}
+		// Runs of each row; a run that repeats on the next row grows its strip downwards.
+		List<int[]> open = new ArrayList<>();
+		for (int y = 0; y <= h; y++)
+		{
+			List<int[]> runs = new ArrayList<>();
+			if (y < h)
+			{
+				int depth = 0;
+				int start = 0;
+				for (int x = 0; x < w; x++)
+				{
+					int was = depth;
+					depth += edges[y * w + x];
+					if (was == 0 && depth > 0)
+					{
+						start = x;
+					}
+					else if (was > 0 && depth == 0)
+					{
+						runs.add(new int[]{start, x});
+					}
+				}
+			}
+			List<int[]> next = new ArrayList<>();
+			for (int[] run : runs)
+			{
+				int[] strip = null;
+				for (int[] o : open)
+				{
+					if (o[0] == run[0] && o[2] == run[1])
+					{
+						strip = o;
+						break;
+					}
+				}
+				next.add(strip != null ? strip : new int[]{run[0], y, run[1]});
+			}
+			for (int[] o : open)
+			{
+				if (!next.contains(o))
+				{
+					out.add(new RectangleUnion.Rectangle(x0 + o[0], y0 + o[1], x0 + o[2], y0 + y));
+				}
+			}
+			open = next;
+		}
+		return out;
 	}
 }

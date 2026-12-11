@@ -23,4 +23,11 @@ public class ModelGeometry
 	int[] faceColors3;
 	/** Clickbox is just the bounding box ({@code Model.useBoundingBox()}). */
 	boolean boundingBoxOnly;
+
+	/** With arrays of its own, safe to keep after the live model changes. */
+	public ModelGeometry copy()
+	{
+		return new ModelGeometry(vertexCount, verticesX.clone(), verticesY.clone(), verticesZ.clone(), faceCount,
+			faces1.clone(), faces2.clone(), faces3.clone(), faceColors3.clone(), boundingBoxOnly);
+	}
 }

@@ -42,6 +42,36 @@ public class RouteBookTest
 	}
 
 	@Test
+	public void aResetDestinationTakesTheNextLandingAndKeepsItsTargets()
+	{
+		RouteBook book = new RouteBook();
+		Destination cape = book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
+		Target shelves = book.addManual(cape, "Shelves", List.of(new ObjectSnapshot(34506, new Tile(1246, 3733, 0))));
+		book.resetLandings(cape);
+		// Nothing is near a destination without landings; the chain still leads back to it.
+		assertSame(cape, book.record(List.of(CAPE), null, new Tile(1249, 3724, 0), 3));
+		assertEquals(1, book.getDestinations().size());
+		assertEquals(List.of(shelves), book.targetsAt(cape));
+	}
+
+	@Test
+	public void destinationsWithoutLandingsAreNotPredicted()
+	{
+		RouteBook book = new RouteBook();
+		Destination old = book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
+		book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
+		book.resetLandings(old);
+		// As stores reset before the fix have it: a second destination took the landings since.
+		Destination fresh = new Destination();
+		fresh.setId(99);
+		fresh.getLandings().put("1249,3724,0", 1);
+		fresh.getTriggers().put(RouteBook.chainKey(List.of(CAPE)), new Destination.TriggerStats());
+		fresh.getTriggers().values().iterator().next().setCount(1);
+		book.getDestinations().add(fresh);
+		assertSame(fresh, book.predict(List.of(CAPE), 1).getDestination());
+	}
+
+	@Test
 	public void dialogChainsPredictOnceThePickIsMade()
 	{
 		RouteBook book = new RouteBook();

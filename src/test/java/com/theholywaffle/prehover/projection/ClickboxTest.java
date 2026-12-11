@@ -2,6 +2,11 @@ package com.theholywaffle.prehover.projection;
 
 import java.awt.Rectangle;
 import java.awt.Shape;
+import java.awt.geom.Area;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import net.runelite.api.geometry.RectangleUnion;
 import java.util.Arrays;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -112,5 +117,70 @@ public class ClickboxTest
 		assertEquals(equivalent.getMinY(), predicted.getMinY(), 1);
 		assertEquals(equivalent.getMaxX(), predicted.getMaxX(), 1);
 		assertEquals(equivalent.getMaxY(), predicted.getMaxY(), 1);
+	}
+
+	/** The face boxes of a model as {@link Clickbox} builds them, without the faces it leaves out. */
+	private static List<int[]> faceBoxes(CameraState camera, PlacedModel placed)
+	{
+		ModelGeometry m = placed.getGeometry();
+		int[] x2d = new int[m.getVertexCount()];
+		int[] y2d = new int[m.getVertexCount()];
+		Projector.project(camera, m.getVertexCount(), placed.getX(), placed.getY(), placed.getZ(),
+			placed.getOrientation(), m.getVerticesX(), m.getVerticesZ(), m.getVerticesY(), x2d, y2d);
+		List<int[]> boxes = new ArrayList<>();
+		for (int f = 0; f < m.getFaceCount(); f++)
+		{
+			int a = m.getFaces1()[f];
+			int b = m.getFaces2()[f];
+			int c = m.getFaces3()[f];
+			boxes.add(new int[]{Math.min(x2d[a], Math.min(x2d[b], x2d[c])) - 5,
+				Math.min(y2d[a], Math.min(y2d[b], y2d[c])) - 5, Math.max(x2d[a], Math.max(x2d[b], x2d[c])) + 5,
+				Math.max(y2d[a], Math.max(y2d[b], y2d[c])) + 5});
+		}
+		return boxes;
+	}
+
+	private static Area directUnion(List<int[]> boxes)
+	{
+		List<RectangleUnion.Rectangle> rects = new ArrayList<>();
+		for (int[] r : boxes)
+		{
+			rects.add(new RectangleUnion.Rectangle(r[0], r[1], r[2], r[3]));
+		}
+		return new Area(RectangleUnion.union(rects));
+	}
+
+	private static void assertSameArea(List<int[]> boxes)
+	{
+		Area difference = directUnion(boxes);
+		difference.exclusiveOr(new Area(RectangleUnion.union(Clickbox.strips(boxes))));
+		assertTrue(difference.isEmpty());
+	}
+
+	@Test
+	public void stripsCoverExactlyWhatTheFaceBoxesCover()
+	{
+		Random random = new Random(11);
+		for (int trial = 0; trial < 50; trial++)
+		{
+			List<int[]> boxes = new ArrayList<>();
+			for (int i = 0; i < 1 + random.nextInt(40); i++)
+			{
+				int x = random.nextInt(200) - 100;
+				int y = random.nextInt(200) - 100;
+				boxes.add(new int[]{x, y, x + 1 + random.nextInt(60), y + 1 + random.nextInt(60)});
+			}
+			assertSameArea(boxes);
+		}
+		assertSameArea(faceBoxes(CAMERA, Meshes.placedAltar(7360, 7104, -100)));
+	}
+
+	/** Guards the speed of {@link Clickbox#of}: the union it calls must get a few strips, not thousands of boxes. */
+	@Test
+	public void aDenseModelBecomesFewStrips()
+	{
+		List<int[]> boxes = faceBoxes(CAMERA, Meshes.placedAltar(7360, 7104, -100));
+		int strips = Clickbox.strips(boxes).size();
+		assertTrue(strips + " strips for " + boxes.size() + " faces", strips * 10 < boxes.size());
 	}
 }

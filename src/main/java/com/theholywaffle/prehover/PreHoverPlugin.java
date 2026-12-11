@@ -13,7 +13,6 @@ import com.theholywaffle.prehover.projection.Snapshot;
 import com.theholywaffle.prehover.route.Arrival;
 import com.theholywaffle.prehover.route.ClickKey;
 import com.theholywaffle.prehover.route.Destination;
-import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Target;
 import com.theholywaffle.prehover.route.Tile;
@@ -127,17 +126,10 @@ public class PreHoverPlugin extends Plugin
 	private Routes routes;
 	private NavigationButton navButton;
 	private RouteBook.Route route;
-	private List<Target> routeTargets;
-	/** The target's objects that are in the loaded scene. */
-	private List<TileObject> routeObjects;
-	private RoutePlan routePlan;
-	private List<LiveTile> liveTiles;
+	/** The route's targets, each aimed at on its own. */
+	private List<Aimed> aimed;
 	private WorldPoint routeLanding;
 	private int routeArrivalTick;
-	private Prediction lastShown;
-	/** What the last aim was worked out from, and the aim, to keep it still. */
-	private List<Object> aimKey;
-	private Point2D lastAim;
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
 	/** Tiles the player moved on the last tick: 2 when running. */
@@ -154,8 +146,7 @@ public class PreHoverPlugin extends Plugin
 		stillTicks = 0;
 		calibratedThisStill = false;
 		fading = false;
-		routeObjects = List.of();
-		routeTargets = List.of();
+		aimed = List.of();
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
 		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute);
@@ -188,8 +179,11 @@ public class PreHoverPlugin extends Plugin
 		if (event.getGameState() == GameState.LOADING)
 		{
 			// TileObjects and local points don't survive a scene load.
-			routeObjects = List.of();
-			liveTiles = List.of();
+			for (Aimed a : aimed)
+			{
+				a.objects = List.of();
+				a.liveTiles = List.of();
+			}
 			lastTile = null;
 			routes.getTracker().loading();
 		}
@@ -340,9 +334,9 @@ public class PreHoverPlugin extends Plugin
 			}
 			else
 			{
-				if (!routeTargets.isEmpty() && routeObjects.isEmpty())
+				if (aimed.stream().anyMatch(a -> a.objects.isEmpty()))
 				{
-					// After a scene load the target is only now in the scene.
+					// After a scene load the targets are only now in the scene.
 					findRouteObjects();
 					routeLanding = landing(route.getDestination());
 				}
@@ -356,10 +350,14 @@ public class PreHoverPlugin extends Plugin
 			clearRoute();
 			return;
 		}
-		if (route == null || next.getDestination() != route.getDestination() || routeTargets.isEmpty())
+		if (route == null || next.getDestination() != route.getDestination() || aimed.isEmpty())
 		{
-			routeTargets = routes.getBook().targetsAt(next.getDestination());
-			routePlan = RoutePlan.of(next.getDestination(), routeTargets);
+			List<Aimed> targets = new ArrayList<>();
+			for (Target t : routes.getBook().targetsAt(next.getDestination()))
+			{
+				targets.add(new Aimed(t, plan(next.getDestination(), t)));
+			}
+			aimed = targets;
 			findRouteObjects();
 			resetAim();
 			routeLanding = landing(next.getDestination());
@@ -377,10 +375,7 @@ public class PreHoverPlugin extends Plugin
 	private void clearRoute()
 	{
 		route = null;
-		routeTargets = List.of();
-		routeObjects = List.of();
-		routePlan = null;
-		liveTiles = List.of();
+		aimed = List.of();
 		routeLanding = null;
 		routeArrivalTick = -1;
 		resetAim();
@@ -388,73 +383,122 @@ public class PreHoverPlugin extends Plugin
 
 	private void resetAim()
 	{
-		lastShown = null;
-		aimKey = null;
-		lastAim = null;
+		for (Aimed a : aimed)
+		{
+			a.aimKey = null;
+			a.lastAim = null;
+			a.lastShown = null;
+		}
 	}
 
 	/**
-	 * The current route's target as it will look when the player clicks it after arriving, for this frame. When it
-	 * can't be worked out for a moment (the game is loading, the live object isn't drawn yet) the last one stays.
+	 * Each of the current route's targets as it will look when the player clicks it after arriving, for this frame.
+	 * When one can't be worked out for a moment (the game is loading, the live object isn't drawn yet) its last one
+	 * stays.
 	 */
-	public Prediction predict()
+	public List<Prediction> predict()
 	{
-		if (route == null || routeTargets.isEmpty())
+		if (route == null || aimed.isEmpty())
 		{
-			return null;
+			return List.of();
 		}
-		Prediction p = computePrediction();
-		if (p != null)
+		if (!fading)
 		{
-			lastShown = p;
+			swapInKeptModels();
 		}
-		return lastShown;
+		if (routeArrivalTick < 0)
+		{
+			predictBeforeArrival(false);
+		}
+		else if (routes.getTracker().isSettlingAfterLoad() || aimed.stream().anyMatch(a -> a.modelsPending))
+		{
+			// The player stands on a stand-in tile until a load's arrival settles, and the loading screen may still be
+			// up. Snapshots only depend on how the camera is turned, so keep following it.
+			predictBeforeArrival(true);
+		}
+		else
+		{
+			// After arrival: the live clickbox.
+			for (Aimed a : aimed)
+			{
+				Shape live = liveClickbox(a);
+				if (live != null)
+				{
+					a.lastShown = new Prediction(a.target.getName(), null, live, null, 1);
+				}
+			}
+		}
+		List<Prediction> out = new ArrayList<>();
+		for (Aimed a : aimed)
+		{
+			if (a.lastShown != null)
+			{
+				out.add(a.lastShown);
+			}
+		}
+		return out;
 	}
 
-	private Prediction computePrediction()
+	/**
+	 * Draws the clickbox instead of the hull for targets whose models were only seen during this transition. Called
+	 * once no loading screen is up, so the change hides in the scene appearing.
+	 */
+	private void swapInKeptModels()
 	{
-		if (routeArrivalTick >= 0)
+		for (Aimed a : aimed)
 		{
-			return livePrediction();
+			if (a.modelsPending)
+			{
+				a.plan = plan(route.getDestination(), a.target);
+				a.modelsPending = false;
+				a.aimKey = null;
+			}
 		}
+	}
+
+	private RoutePlan plan(Destination d, Target t)
+	{
+		return RoutePlan.of(d, t, routes::models);
+	}
+
+	/** {@code snapshotsOnly}: ignore the live objects, as their scene's player position isn't final yet. */
+	private void predictBeforeArrival(boolean snapshotsOnly)
+	{
 		WorldView worldView = client.getTopLevelWorldView();
 		CameraState now = SceneReader.camera(client);
 		FocalPointModel model = calibration.getModel();
-		boolean live = !routeObjects.isEmpty() && routeLanding != null
+		boolean landingInScene = !snapshotsOnly && routeLanding != null
 			&& SceneReader.local(worldView, routeLanding) != null;
+		boolean anyLive = landingInScene && aimed.stream().anyMatch(a -> !a.objects.isEmpty());
 		Lead lead = null;
-		if (live)
+		if (anyLive)
 		{
 			lead = lead(worldView);
 			if (lead == null)
 			{
-				return null;
+				return;
 			}
 		}
-		List<Object> key = aimKey(now, model, lead);
-		if (key.equals(aimKey) && lastShown != null && !lastShown.isLive())
+		List<Object> key = aimKey(now, model, lead, snapshotsOnly);
+		for (Aimed a : aimed)
 		{
-			return lastShown;
+			List<Object> targetKey = List.of(key, a.objects.size());
+			if (targetKey.equals(a.aimKey))
+			{
+				continue;
+			}
+			boolean live = landingInScene && !a.objects.isEmpty();
+			LandingArea.Result result = LandingArea.solve(live ? liveLandings(a, now, model, lead)
+				: snapshotLandings(a, now, model));
+			// Unsolved (nothing on screen yet): tried again next frame, keeping the last one.
+			if (result != null)
+			{
+				Point2D aim = steadyAim(a, result);
+				a.lastShown = new Prediction(a.target.getName(), now, result.safeRegion(aim), aim,
+					result.getCoverage());
+				a.aimKey = targetKey;
+			}
 		}
-		List<LandingArea.Landing> landings = live ? liveLandings(now, model, lead) : snapshotLandings(now, model);
-		LandingArea.Result result = LandingArea.solve(landings);
-		if (result == null)
-		{
-			return null;
-		}
-		aimKey = key;
-		return new Prediction(now, result.getSafeRegion(), steadyAim(result), result.getCoverage());
-	}
-
-	/** After arrival: the live clickbox. The box from before arrival stays while a load's arrival settles. */
-	private Prediction livePrediction()
-	{
-		if (routes.getTracker().isSettlingAfterLoad())
-		{
-			return null;
-		}
-		Shape live = liveClickbox();
-		return live == null ? null : new Prediction(null, live, null, 1);
 	}
 
 	/** How the player gets to where the transition moves them, and how long until it does. */
@@ -501,15 +545,15 @@ public class PreHoverPlugin extends Plugin
 	 * What the aim is worked out from, coarse enough that walking doesn't redo it every frame. Snapshots and
 	 * predictions from a fixed tile don't depend on where the camera is, only how it's turned.
 	 */
-	private List<Object> aimKey(CameraState now, FocalPointModel model, Lead lead)
+	private List<Object> aimKey(CameraState now, FocalPointModel model, Lead lead, boolean snapshotsOnly)
 	{
 		Destination d = route.getDestination();
 		List<Object> walk = lead == null ? List.of() : List.of(coarse(lead.getApproach().getFromX()),
 			coarse(lead.getApproach().getFromY()), coarse(lead.getApproach().getToX()),
 			coarse(lead.getApproach().getToY()), lead.isFixed() ? 0 : Math.round(lead.getMsUntil() / AIM_KEY_MS));
 		return List.of(now.getPitch(), now.getYaw(), now.getScale(), now.getViewportX(), now.getViewportY(),
-			now.getViewportWidth(), now.getViewportHeight(), model, config.aimTiming(), d.getId(), d.arrivals(),
-			routeTargets.size(), routeObjects.size(), walk);
+			now.getViewportWidth(), now.getViewportHeight(), model, config.aimTiming(), d.getId(), d.arrivals(), walk,
+			snapshotsOnly);
 	}
 
 	private static long coarse(double local)
@@ -517,15 +561,15 @@ public class PreHoverPlugin extends Plugin
 		return Math.round(local / AIM_KEY_UNITS);
 	}
 
-	/** The result's aim, unless the last one is about as good there: holds the aim still. */
-	private Point2D steadyAim(LandingArea.Result result)
+	/** The result's aim, unless the target's last one is about as good there: holds the aim still. */
+	private static Point2D steadyAim(Aimed a, LandingArea.Result result)
 	{
 		Point2D aim = result.getAim();
-		if (lastAim != null && result.scoreAt(lastAim) >= LandingArea.SAFE_SHARE * result.scoreAt(aim))
+		if (a.lastAim != null && result.scoreAt(a.lastAim) >= LandingArea.SAFE_SHARE * result.scoreAt(aim))
 		{
-			aim = lastAim;
+			aim = a.lastAim;
 		}
-		lastAim = aim;
+		a.lastAim = aim;
 		return aim;
 	}
 
@@ -537,6 +581,29 @@ public class PreHoverPlugin extends Plugin
 			: new double[]{CLICK_EARLIEST_MS, CLICK_TYPICAL_MS, CLICK_LATEST_MS};
 	}
 
+	/** One target of the route: what predicting it needs, and what was shown last. */
+	private static final class Aimed
+	{
+		final Target target;
+		RoutePlan plan;
+		/** The target's objects that are in the loaded scene. */
+		List<TileObject> objects = List.of();
+		List<LiveTile> liveTiles = List.of();
+		/** What {@link #lastShown} was worked out from. */
+		List<Object> aimKey;
+		/** Models were kept for {@link #plan}'s hulls, to swap in once no loading screen is up. */
+		boolean modelsPending;
+		/** Kept to hold the aim still. */
+		Point2D lastAim;
+		Prediction lastShown;
+
+		Aimed(Target target, RoutePlan plan)
+		{
+			this.target = target;
+			this.plan = plan;
+		}
+	}
+
 	/** A landing tile of the route that is in the scene. */
 	@Value
 	private static class LiveTile
@@ -544,79 +611,110 @@ public class PreHoverPlugin extends Plugin
 		double weight;
 		LocalPoint local;
 		int plane;
-		/** Per {@link #routeObjects} entry. */
+		/** Per {@link Aimed#objects} entry. */
 		double[] utility;
 	}
 
-	/** The route's landing tiles that are in the scene, for the live objects found in it. */
-	private List<LiveTile> liveTiles()
+	/** The route's landing tiles that are in the scene, for the target's live objects found in it. */
+	private List<LiveTile> liveTiles(Aimed a)
 	{
 		WorldView worldView = client.getTopLevelWorldView();
 		List<LiveTile> out = new ArrayList<>();
-		for (Map.Entry<Tile, Double> e : routePlan.getWeights().entrySet())
+		for (Map.Entry<Tile, Double> e : a.plan.getWeights().entrySet())
 		{
 			WorldPoint world = routes.worldTile(e.getKey());
 			LocalPoint local = world == null ? null : SceneReader.local(worldView, world);
 			if (local != null)
 			{
-				out.add(new LiveTile(e.getValue(), local, world.getPlane(), utilities(local)));
+				out.add(new LiveTile(e.getValue(), local, world.getPlane(), utilities(a.objects, local)));
 			}
 		}
 		return out;
 	}
 
-	/** Finds the route's objects in the scene, after the route changed or the scene loaded. */
+	/** Finds the objects of targets that have none in the scene yet: after the route changed or the scene loaded. */
 	private void findRouteObjects()
 	{
-		routeObjects = find(routeTargets);
-		liveTiles = routeObjects.isEmpty() ? List.of() : liveTiles();
+		for (Aimed a : aimed)
+		{
+			if (!a.objects.isEmpty())
+			{
+				continue;
+			}
+			a.objects = routes.find(a.target);
+			a.liveTiles = a.objects.isEmpty() ? List.of() : liveTiles(a);
+			if (!a.objects.isEmpty() && a.plan.lacksModels() && routes.keepModels(a.target))
+			{
+				a.modelsPending = true;
+			}
+		}
 	}
 
 	/**
 	 * For each landing tile in the scene and each click moment, where every live target object will be. The click
 	 * moments share the tile's weight, so a spot that holds through all of them counts fully.
 	 */
-	private List<LandingArea.Landing> liveLandings(CameraState now, FocalPointModel model, Lead lead)
+	private List<LandingArea.Landing> liveLandings(Aimed a, CameraState now, FocalPointModel model, Lead lead)
 	{
 		WorldView worldView = client.getTopLevelWorldView();
 		List<List<PlacedModel>> models = new ArrayList<>();
-		for (TileObject o : routeObjects)
+		for (TileObject o : a.objects)
 		{
 			models.add(SceneReader.models(o));
 		}
 		double[] moments = clickMoments();
 		double[] start = model.focusOnArrival(now, lead.getApproach(), lead.getMsUntil());
 		List<LandingArea.Landing> landings = new ArrayList<>();
-		for (LiveTile t : liveTiles)
+		for (LiveTile t : a.liveTiles)
 		{
 			FocalPointModel.Ground ground = SceneReader.ground(client, worldView, t.getPlane());
-			for (double ms : moments)
+			CameraState lastCamera = null;
+			int same = 0;
+			for (int m = 0; m <= moments.length; m++)
 			{
-				CameraState camera = model.cameraAfterArrival(now, start, t.getLocal().getX(), t.getLocal().getY(),
-					ground, ms);
-				List<LandingArea.Candidate> candidates = new ArrayList<>();
-				for (int j = 0; j < routeObjects.size(); j++)
+				CameraState camera = m == moments.length ? null : model.cameraAfterArrival(now, start,
+					t.getLocal().getX(), t.getLocal().getY(), ground, moments[m]);
+				// A camera that jumped is the same at every moment: one landing carries their weight together.
+				if (camera != null && camera.equals(lastCamera))
 				{
-					Shape box = clickbox(camera, models.get(j));
-					if (box != null)
-					{
-						candidates.add(new LandingArea.Candidate(box, t.getUtility()[j]));
-					}
+					same++;
+					continue;
 				}
-				landings.add(new LandingArea.Landing(t.getWeight() / moments.length, candidates));
+				if (lastCamera != null)
+				{
+					landings.add(new LandingArea.Landing(t.getWeight() * same / moments.length,
+						candidates(a, models, lastCamera, t.getUtility())));
+				}
+				lastCamera = camera;
+				same = 1;
 			}
 		}
 		return landings;
 	}
 
-	/** How good each live object is from a landing: the nearest is 1, farther ones need extra walking. */
-	private double[] utilities(LocalPoint landing)
+	private static List<LandingArea.Candidate> candidates(Aimed a, List<List<PlacedModel>> models, CameraState camera,
+		double[] utility)
 	{
-		double[] tiles = new double[routeObjects.size()];
+		List<LandingArea.Candidate> out = new ArrayList<>();
+		for (int j = 0; j < a.objects.size(); j++)
+		{
+			Shape box = clickbox(camera, models.get(j));
+			if (box != null)
+			{
+				out.add(new LandingArea.Candidate(box, utility[j]));
+			}
+		}
+		return out;
+	}
+
+	/** How good each live object is from a landing: the nearest is 1, farther ones need extra walking. */
+	private static double[] utilities(List<TileObject> objects, LocalPoint landing)
+	{
+		double[] tiles = new double[objects.size()];
 		double nearest = Double.MAX_VALUE;
 		for (int j = 0; j < tiles.length; j++)
 		{
-			LocalPoint o = routeObjects.get(j).getLocalLocation();
+			LocalPoint o = objects.get(j).getLocalLocation();
 			tiles[j] = Math.max(Math.abs(o.getX() - landing.getX()), Math.abs(o.getY() - landing.getY()))
 				/ (double) Perspective.LOCAL_TILE_SIZE;
 			nearest = Math.min(nearest, tiles[j]);
@@ -629,20 +727,10 @@ public class PreHoverPlugin extends Plugin
 		return utility;
 	}
 
-	private List<TileObject> find(List<Target> targets)
-	{
-		List<TileObject> out = new ArrayList<>();
-		for (Target t : targets)
-		{
-			out.addAll(routes.find(t));
-		}
-		return out;
-	}
-
-	private Shape liveClickbox()
+	private static Shape liveClickbox(Aimed a)
 	{
 		List<Shape> boxes = new ArrayList<>();
-		for (TileObject o : routeObjects)
+		for (TileObject o : a.objects)
 		{
 			boxes.add(o.getClickbox());
 		}
@@ -651,25 +739,27 @@ public class PreHoverPlugin extends Plugin
 
 	/**
 	 * For each landing tile, the target objects from their snapshots, for a destination whose scene isn't loaded: a
-	 * teleport snaps the camera onto the landing tile, so each snapshot is seen from there.
+	 * teleport snaps the camera onto the landing tile, so each snapshot is seen from there. The real clickbox when the
+	 * models were seen this session, else the hull of the stored points.
 	 */
-	private List<LandingArea.Landing> snapshotLandings(CameraState now, FocalPointModel model)
+	private static List<LandingArea.Landing> snapshotLandings(Aimed a, CameraState now, FocalPointModel model)
 	{
-		List<RoutePlan.Shape3d> snapshots = routePlan.getSnapshots();
+		List<RoutePlan.Shape3d> snapshots = a.plan.getSnapshots();
 		List<LandingArea.Landing> landings = new ArrayList<>();
-		for (RoutePlan.Landing l : routePlan.getLandings())
+		for (RoutePlan.Landing l : a.plan.getLandings())
 		{
 			Tile landing = l.getTile();
 			List<LandingArea.Candidate> candidates = new ArrayList<>();
 			for (int j = 0; j < snapshots.size(); j++)
 			{
 				RoutePlan.Shape3d s = snapshots.get(j);
-				Shape hull = Snapshot.hull(now, Snapshot.seenFrom(s.getPoints(), now, model,
-					(landing.getX() - s.getRef().getX()) * Perspective.LOCAL_TILE_SIZE,
-					(landing.getY() - s.getRef().getY()) * Perspective.LOCAL_TILE_SIZE, l.getGround()));
-				if (hull != null)
+				double x = (landing.getX() - s.getRef().getX()) * Perspective.LOCAL_TILE_SIZE;
+				double y = (landing.getY() - s.getRef().getY()) * Perspective.LOCAL_TILE_SIZE;
+				CameraState there = Snapshot.viewedFrom(now, model, x, y, l.getGround());
+				Shape box = s.getModels() != null ? clickbox(there, s.getModels()) : Snapshot.hull(there, s.getPoints());
+				if (box != null)
 				{
-					candidates.add(new LandingArea.Candidate(hull, l.getUtility()[j]));
+					candidates.add(new LandingArea.Candidate(box, l.getUtility()[j]));
 				}
 			}
 			landings.add(new LandingArea.Landing(l.getWeight(), candidates));

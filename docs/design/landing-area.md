@@ -6,10 +6,15 @@ the target from as many of those tiles as possible, ideally all of them.
 ## Setup
 
 - Landing tiles `L_i` with weights `w_i`. Weights come from the destination's histogram, plus a
-  small prior for tiles that haven't been seen yet: walkable tiles inside the bounding box of the
-  observed tiles (checked against collision flags captured while at the destination). That
-  covers spots we haven't landed on yet but plausibly could.
-- A target **group**: equivalent objects `o_j`. Any bank booth in the row will do.
+  small prior for tiles that haven't been seen yet: tiles inside the bounding box of the observed
+  tiles that a landing can walk to. That covers spots we haven't landed on yet but plausibly
+  could, so two or three landings already give the whole area. A bounding box rather than a convex
+  hull, since random landing areas are squares. On each arrival the box (plus 2 tiles) is surveyed: ground
+  heights, and a flood fill over the collision flags from the landings marks blocked, walled-off
+  and unreachable tiles. Both are stored with the destination, so it's never worked out again
+  while predicting.
+- A target **group**: equivalent objects `o_j`. Any bank booth in the row will do. Different targets at one
+  destination (an altar and a portal) are not equivalent: each is solved, and drawn, on its own.
 - For every pair `(L_i, o_j)`: the projected clickbox polygon `P_ij`, which is `o_j` shifted by
   `focus(now) − focus(L_i)` (see [projection.md](projection.md)).
 - Utility `u_ij ∈ (0, 1]`: 1 for the object nearest to `L_i`, and lower for objects that need
@@ -39,15 +44,19 @@ works from every tile goes up a lot.
    - add the weighted, utility-scaled coverage per cell
    - take the cells within ~5% of the best score, and among those pick the one furthest from the
      region's edge
-3. Return the point `p*`, its coverage `score(p*) / Σ w_i`, and the "safe region" (cells
-   ≥ 95% of the best score) as a shape to draw.
+3. Return the point `p*` and its coverage `score(p*) / Σ w_i`. The "safe region" to draw is built
+   from the clickboxes themselves (no raster, no margin), so its edges are smooth: for every
+   landing the shown aim hits, the union of its candidates at least as good as the one hit there,
+   intersected. Clicking anywhere in it does at least as well as the aim.
 
 Cost: tens of polygons and a few thousand cells. Recompute only when the camera key changes
 (yaw, pitch, zoom, viewport size, calibration) or the data changes. Never every frame.
 
 ## Display
 
-- Fill the safe region and mark `p*` with a small crosshair.
+- Fill the safe region. A small crosshair on `p*` is optional (`Show crosshair`, off by default).
+- With more than one target drawn, put each target's name above its region (`Label color`, white
+  with a black shadow by default).
 - Colour by coverage: green = every landing tile, amber ≥ 70%, red lower.
 - Optionally draw faint outlines of each tile's clickbox, or a heatmap of the score.
 - **Stability:** while a transition is running, only move `p*` when the camera moves. Keep the
