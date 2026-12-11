@@ -6,17 +6,19 @@ import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Tile;
+import com.theholywaffle.prehover.route.Style;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.event.FocusEvent;
-import java.awt.event.FocusListener;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import javax.swing.AbstractButton;
 import javax.swing.JCheckBox;
-import javax.swing.JTextField;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
 import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -52,11 +54,20 @@ public class PreHoverPanelTest
 		boolean confirm = true;
 		String clipboard;
 		final List<String> told = new ArrayList<>();
+		Color picked;
+		boolean pickedWithAlpha;
 
 		@Override
 		public boolean confirm(Component parent, String question)
 		{
 			return confirm;
+		}
+
+		@Override
+		public void pickColor(Component parent, Color initial, String title, boolean alpha, Consumer<Color> chosen)
+		{
+			pickedWithAlpha = alpha;
+			chosen.accept(picked);
 		}
 
 		@Override
@@ -82,13 +93,13 @@ public class PreHoverPanelTest
 	public void setUp()
 	{
 		RouteBook book = new RouteBook();
-		Destination g = book.record(List.of(CAPE), null, new Tile(1248, 3726, 0), 3);
-		book.record(List.of(CAPE), null, new Tile(1247, 3725, 0), 3);
+		Destination g = book.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3);
+		book.record(List.of(CAPE), null, null, new Tile(1247, 3725, 0), 3);
 		g.setName("Farming Guild");
 		book.addManual(g, "Shelves", List.of(new ObjectSnapshot(34506, new Tile(1246, 3733, 0))));
 		book.addManual(g, "Bank booth", List.of(new ObjectSnapshot(10355, new Tile(1253, 3741, 0)),
 			new ObjectSnapshot(10355, new Tile(1254, 3741, 0))));
-		Destination h = book.record(List.of(HOUSE), null, new Tile(1922, 7051, 2), 4);
+		Destination h = book.record(List.of(HOUSE), null, null, new Tile(1922, 7051, 2), 4);
 		h.setName("House");
 		book.addManual(h, "Digsite pendant", List.of(new ObjectSnapshot(33417, new Tile(1924, 7052, 2))));
 		guild = g.getId();
@@ -124,39 +135,6 @@ public class PreHoverPanelTest
 		assertEquals("House", nameField(house).getText());
 		assertEquals(List.of("Shelves", "Bank booth (2)"), targetNames(guild));
 		assertEquals(List.of("Digsite pendant"), targetNames(house));
-	}
-
-	@Test
-	public void renameWithEnterIsStoredAndShown()
-	{
-		JTextField name = nameField(guild);
-		name.setText("  Guild  ");
-		name.postActionEvent();
-		assertEquals("Guild", stored().destination(guild).getName());
-		assertEquals("Guild", nameField(guild).getText());
-	}
-
-	@Test
-	public void renameOnLeavingTheFieldIsStored()
-	{
-		JTextField name = nameField(house);
-		name.setText("POH");
-		for (FocusListener l : name.getFocusListeners())
-		{
-			l.focusLost(new FocusEvent(name, FocusEvent.FOCUS_LOST));
-		}
-		assertEquals("POH", stored().destination(house).getName());
-	}
-
-	@Test
-	public void blankNameSnapsBack()
-	{
-		String before = config.get(Routes.CONFIG_KEY);
-		JTextField name = nameField(guild);
-		name.setText("   ");
-		name.postActionEvent();
-		assertEquals(before, config.get(Routes.CONFIG_KEY));
-		assertEquals("Farming Guild", nameField(guild).getText());
 	}
 
 	@Test
@@ -255,14 +233,82 @@ public class PreHoverPanelTest
 	@Test
 	public void changesSurviveARestart()
 	{
-		JTextField name = nameField(guild);
-		name.setText("Guild");
-		name.postActionEvent();
 		checkbox(house, "Digsite pendant").doClick();
+		openStyle(house, 0);
+		ui.picked = Color.RED;
+		button(destination(house), "labelColor", 0).doClick();
 
 		start();
-		assertEquals("Guild", nameField(guild).getText());
 		assertFalse(checkbox(house, "Digsite pendant").isSelected());
+		assertEquals(Integer.valueOf(Color.RED.getRGB()), stored().getTargets().get(2).getStyle().getLabelColor());
+	}
+
+	@Test
+	public void styleStartsAtTheDefaults()
+	{
+		assertTrue(named(destination(guild), "styleSettings").isEmpty());
+		openStyle(guild, 1);
+		assertEquals(1, named(destination(guild), "styleSettings").size());
+		assertEquals("Default", button(destination(guild), "highlightColor", 0).getText());
+		assertEquals("Default", combo(guild, "showLabel").getSelectedItem());
+		assertEquals("Default", combo(guild, "labelPosition").getSelectedItem());
+		assertTrue(named(destination(guild), "highlightColorReset").isEmpty());
+	}
+
+	@Test
+	public void styleChangesAreStoredPerTargetAndKeepTheRoute()
+	{
+		openStyle(guild, 1);
+		ui.picked = new Color(255, 0, 0, 100);
+		button(destination(guild), "highlightColor", 0).doClick();
+		assertTrue(ui.pickedWithAlpha);
+		combo(guild, "showLabel").setSelectedItem("Hide");
+		combo(guild, "labelPosition").setSelectedItem(LabelPosition.LEFT);
+
+		Style bank = stored().getTargets().get(1).getStyle();
+		assertEquals(Integer.valueOf(new Color(255, 0, 0, 100).getRGB()), bank.getHighlightColor());
+		assertEquals(Boolean.FALSE, bank.getShowLabel());
+		assertNull(bank.getLabelColor());
+		assertEquals(LabelPosition.LEFT, bank.getLabelPosition());
+		assertEquals(new Style(), stored().getTargets().get(0).getStyle());
+		assertEquals(0, routesChanged);
+
+		// Still open after the refreshes, showing what was stored.
+		assertEquals("Hide", combo(guild, "showLabel").getSelectedItem());
+		assertEquals(LabelPosition.LEFT, combo(guild, "labelPosition").getSelectedItem());
+	}
+
+	@Test
+	public void resetGoesBackToTheDefault()
+	{
+		openStyle(guild, 0);
+		ui.picked = Color.GREEN;
+		button(destination(guild), "highlightColor", 0).doClick();
+		combo(guild, "showLabel").setSelectedItem("Show");
+		button(destination(guild), "highlightColorReset", 0).doClick();
+		combo(guild, "showLabel").setSelectedItem("Default");
+		assertEquals(new Style(), stored().getTargets().get(0).getStyle());
+		assertEquals("Default", button(destination(guild), "highlightColor", 0).getText());
+	}
+
+	@Test
+	public void storesWithoutAStyleStillLoad()
+	{
+		config.put(Routes.CONFIG_KEY, config.get(Routes.CONFIG_KEY).replaceAll(",\\\"style\\\":\\{}", ""));
+		assertFalse(config.get(Routes.CONFIG_KEY).contains("style"));
+		start();
+		openStyle(guild, 0);
+		assertEquals("Default", combo(guild, "showLabel").getSelectedItem());
+	}
+
+	private void openStyle(int destination, int target)
+	{
+		button(destination(destination), "style", target).doClick();
+	}
+
+	private JComboBox<?> combo(int destination, String name)
+	{
+		return (JComboBox<?>) named(destination(destination), name).get(0);
 	}
 
 	private List<String> storedTargetNames()
@@ -278,9 +324,9 @@ public class PreHoverPanelTest
 		return found.isEmpty() ? null : (Container) found.get(0);
 	}
 
-	private JTextField nameField(int id)
+	private JLabel nameField(int id)
 	{
-		return (JTextField) named(destination(id), "name").get(0);
+		return (JLabel) named(destination(id), "name").get(0);
 	}
 
 	private List<String> targetNames(int id)

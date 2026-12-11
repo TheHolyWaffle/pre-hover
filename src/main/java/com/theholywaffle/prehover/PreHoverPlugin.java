@@ -56,6 +56,7 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 
 @Slf4j
@@ -71,8 +72,6 @@ public class PreHoverPlugin extends Plugin
 	private static final int STILL_TICKS = 2;
 	/** Give up on a route that hasn't arrived within this many ticks of the click. */
 	private static final int ROUTE_TIMEOUT_TICKS = 30;
-	/** Keep drawing this long after arrival, so the click can land. */
-	private static final int SHOW_AFTER_ARRIVAL_TICKS = 3;
 	/**
 	 * When fast clicks land after arrival, in ms. The camera is still sliding then, so aim where the target stays
 	 * from the earliest to the latest, or at the typical one when it moves further than that.
@@ -116,6 +115,9 @@ public class PreHoverPlugin extends Plugin
 	@Inject
 	private ClientThread clientThread;
 
+	@Inject
+	private ColorPickerManager colorPickerManager;
+
 	private FocalPointCalibration calibration;
 	private CameraState lastFrameCamera;
 	private int stillFrames;
@@ -130,6 +132,8 @@ public class PreHoverPlugin extends Plugin
 	private List<Aimed> aimed;
 	private WorldPoint routeLanding;
 	private int routeArrivalTick;
+	/** When the scene first showed after arrival; 0 until then. */
+	private long visibleSinceMs;
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
 	/** Tiles the player moved on the last tick: 2 when running. */
@@ -150,7 +154,7 @@ public class PreHoverPlugin extends Plugin
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
 		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute);
-		PreHoverPanel panel = new PreHoverPanel(actions);
+		PreHoverPanel panel = new PreHoverPanel(actions, PreHoverPanel.swing(colorPickerManager));
 		navButton = NavigationButton.builder()
 			.tooltip("Pre-Hover")
 			.icon(icon())
@@ -327,8 +331,7 @@ public class PreHoverPlugin extends Plugin
 		{
 			boolean clickedOn = !routes.getTracker().getPending().isEmpty()
 				&& routes.getTracker().getPendingClickTick() > routeArrivalTick;
-			// The scene stays black for a few ticks after some arrivals; the marker is all the player sees then.
-			if (clickedOn || !fading && tick - routeArrivalTick > SHOW_AFTER_ARRIVAL_TICKS)
+			if (clickedOn || shownAfterArrival() || tick - routeArrivalTick > ROUTE_TIMEOUT_TICKS)
 			{
 				clearRoute();
 			}
@@ -338,7 +341,7 @@ public class PreHoverPlugin extends Plugin
 				{
 					// After a scene load the targets are only now in the scene.
 					findRouteObjects();
-					routeLanding = landing(route.getDestination());
+					routeLanding = landing(route);
 				}
 				return;
 			}
@@ -350,25 +353,26 @@ public class PreHoverPlugin extends Plugin
 			clearRoute();
 			return;
 		}
-		if (route == null || next.getDestination() != route.getDestination() || aimed.isEmpty())
+		if (route == null || next.getDestination() != route.getDestination()
+			|| !next.getLandings().equals(route.getLandings()) || aimed.isEmpty())
 		{
 			List<Aimed> targets = new ArrayList<>();
 			for (Target t : routes.getBook().targetsAt(next.getDestination()))
 			{
-				targets.add(new Aimed(t, plan(next.getDestination(), t)));
+				targets.add(new Aimed(t, plan(next, t)));
 			}
 			aimed = targets;
 			findRouteObjects();
 			resetAim();
-			routeLanding = landing(next.getDestination());
+			routeLanding = landing(next);
 		}
 		route = next;
 	}
 
-	/** The tile most arrivals at {@code d} landed on, in today's world coordinates. */
-	private WorldPoint landing(Destination d)
+	/** The tile most of the route's arrivals landed on, in today's world coordinates. */
+	private WorldPoint landing(RouteBook.Route r)
 	{
-		Tile t = d.mostLanded();
+		Tile t = Destination.mostLanded(r.getLandings());
 		return t == null ? null : routes.worldTile(t);
 	}
 
@@ -378,6 +382,7 @@ public class PreHoverPlugin extends Plugin
 		aimed = List.of();
 		routeLanding = null;
 		routeArrivalTick = -1;
+		visibleSinceMs = 0;
 		resetAim();
 	}
 
@@ -406,6 +411,10 @@ public class PreHoverPlugin extends Plugin
 		{
 			swapInKeptModels();
 		}
+		if (routeArrivalTick >= 0 && shownAfterArrival())
+		{
+			return List.of();
+		}
 		if (routeArrivalTick < 0)
 		{
 			predictBeforeArrival(false);
@@ -424,7 +433,7 @@ public class PreHoverPlugin extends Plugin
 				Shape live = liveClickbox(a);
 				if (live != null)
 				{
-					a.lastShown = new Prediction(a.target.getName(), null, live, null, 1);
+					a.lastShown = new Prediction(a.target, null, live, null, 1);
 				}
 			}
 		}
@@ -440,6 +449,24 @@ public class PreHoverPlugin extends Plugin
 	}
 
 	/**
+	 * Whether the marker has stayed long enough since arriving. The scene stays black for a few ticks after some
+	 * arrivals; the marker is all the player sees then, so the time only starts once the scene shows.
+	 */
+	private boolean shownAfterArrival()
+	{
+		long nowMs = System.currentTimeMillis();
+		if (fading)
+		{
+			visibleSinceMs = 0;
+		}
+		else if (visibleSinceMs == 0)
+		{
+			visibleSinceMs = nowMs;
+		}
+		return visibleSinceMs > 0 && nowMs - visibleSinceMs >= config.showAfterArrival();
+	}
+
+	/**
 	 * Draws the clickbox instead of the hull for targets whose models were only seen during this transition. Called
 	 * once no loading screen is up, so the change hides in the scene appearing.
 	 */
@@ -449,16 +476,16 @@ public class PreHoverPlugin extends Plugin
 		{
 			if (a.modelsPending)
 			{
-				a.plan = plan(route.getDestination(), a.target);
+				a.plan = plan(route, a.target);
 				a.modelsPending = false;
 				a.aimKey = null;
 			}
 		}
 	}
 
-	private RoutePlan plan(Destination d, Target t)
+	private RoutePlan plan(RouteBook.Route r, Target t)
 	{
-		return RoutePlan.of(d, t, routes::models);
+		return RoutePlan.of(r.getDestination(), r.getLandings(), t, routes::models);
 	}
 
 	/** {@code snapshotsOnly}: ignore the live objects, as their scene's player position isn't final yet. */
@@ -494,8 +521,7 @@ public class PreHoverPlugin extends Plugin
 			if (result != null)
 			{
 				Point2D aim = steadyAim(a, result);
-				a.lastShown = new Prediction(a.target.getName(), now, result.safeRegion(aim), aim,
-					result.getCoverage());
+				a.lastShown = new Prediction(a.target, now, result.safeRegion(aim), aim, result.getCoverage());
 				a.aimKey = targetKey;
 			}
 		}
@@ -552,7 +578,7 @@ public class PreHoverPlugin extends Plugin
 			coarse(lead.getApproach().getFromY()), coarse(lead.getApproach().getToX()),
 			coarse(lead.getApproach().getToY()), lead.isFixed() ? 0 : Math.round(lead.getMsUntil() / AIM_KEY_MS));
 		return List.of(now.getPitch(), now.getYaw(), now.getScale(), now.getViewportX(), now.getViewportY(),
-			now.getViewportWidth(), now.getViewportHeight(), model, config.aimTiming(), d.getId(), d.arrivals(), walk,
+			now.getViewportWidth(), now.getViewportHeight(), model, config.aimTiming(), d.getId(), route.getLandings(), walk,
 			snapshotsOnly);
 	}
 
@@ -739,30 +765,40 @@ public class PreHoverPlugin extends Plugin
 
 	/**
 	 * For each landing tile, the target objects from their snapshots, for a destination whose scene isn't loaded: a
-	 * teleport snaps the camera onto the landing tile, so each snapshot is seen from there. The real clickbox when the
-	 * models were seen this session, else the hull of the stored points.
+	 * teleport snaps the camera onto the landing tile, so each snapshot is seen from there. Where a load leaves the
+	 * player on a stand-in tile first, the camera eases from there, so fast clicks are aimed like after a short move.
+	 * The real clickbox when the models were seen this session, else the hull of the stored points.
 	 */
-	private static List<LandingArea.Landing> snapshotLandings(Aimed a, CameraState now, FocalPointModel model)
+	private List<LandingArea.Landing> snapshotLandings(Aimed a, CameraState now, FocalPointModel model)
 	{
 		List<RoutePlan.Shape3d> snapshots = a.plan.getSnapshots();
+		int[] standIn = a.plan.getStandIn();
+		double[] moments = standIn == null ? new double[]{Double.POSITIVE_INFINITY} : clickMoments();
 		List<LandingArea.Landing> landings = new ArrayList<>();
 		for (RoutePlan.Landing l : a.plan.getLandings())
 		{
 			Tile landing = l.getTile();
-			List<LandingArea.Candidate> candidates = new ArrayList<>();
-			for (int j = 0; j < snapshots.size(); j++)
+			for (double ms : moments)
 			{
-				RoutePlan.Shape3d s = snapshots.get(j);
-				double x = (landing.getX() - s.getRef().getX()) * Perspective.LOCAL_TILE_SIZE;
-				double y = (landing.getY() - s.getRef().getY()) * Perspective.LOCAL_TILE_SIZE;
-				CameraState there = Snapshot.viewedFrom(now, model, x, y, l.getGround());
-				Shape box = s.getModels() != null ? clickbox(there, s.getModels()) : Snapshot.hull(there, s.getPoints());
-				if (box != null)
+				List<LandingArea.Candidate> candidates = new ArrayList<>();
+				for (int j = 0; j < snapshots.size(); j++)
 				{
-					candidates.add(new LandingArea.Candidate(box, l.getUtility()[j]));
+					RoutePlan.Shape3d s = snapshots.get(j);
+					double x = (landing.getX() - s.getRef().getX()) * Perspective.LOCAL_TILE_SIZE;
+					double y = (landing.getY() - s.getRef().getY()) * Perspective.LOCAL_TILE_SIZE;
+					double[] focus = standIn == null ? new double[]{x, y} : FocalPointModel.easedFocus(
+						x + standIn[0] * Perspective.LOCAL_TILE_SIZE, y + standIn[1] * Perspective.LOCAL_TILE_SIZE,
+						x, y, ms);
+					CameraState there = Snapshot.viewedFrom(now, model, focus[0], focus[1], l.getGround());
+					Shape box = s.getModels() != null ? clickbox(there, s.getModels())
+						: Snapshot.hull(there, s.getPoints());
+					if (box != null)
+					{
+						candidates.add(new LandingArea.Candidate(box, l.getUtility()[j]));
+					}
 				}
+				landings.add(new LandingArea.Landing(l.getWeight() / moments.length, candidates));
 			}
-			landings.add(new LandingArea.Landing(l.getWeight(), candidates));
 		}
 		return landings;
 	}

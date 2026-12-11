@@ -22,6 +22,8 @@ public class RouteBook
 	/** A trigger that led to several places predicts only when one has this share of its arrivals. */
 	static final double DOMINANT_SHARE = 0.8;
 	static final int MAX_DESTINATIONS = 200;
+	/** Arrivals before a trigger it keeps separate landings for. */
+	static final int MAX_WAYS_IN = 8;
 	/** The same first object click after arriving this many times makes it a learned target. */
 	public static final int LEARN_AFTER = 3;
 	public static final String CHAIN_SEPARATOR = " > ";
@@ -40,6 +42,8 @@ public class RouteBook
 		double tailTicks;
 		/** Where the player stands when the transition moves them; null when unknown. */
 		Tile departure;
+		/** Tile key → landings of the clicks so far, as {@link Destination.TriggerStats#landingsAfter}. */
+		Map<String, Integer> landings;
 	}
 
 	/** Reads a stored or exported book and cleans it. Throws {@link IllegalArgumentException} when it isn't one. */
@@ -90,12 +94,22 @@ public class RouteBook
 				}
 			}
 			d.setTriggers(orEmpty(d.getTriggers(), "trigger"));
+			for (Destination.TriggerStats stats : d.getTriggers().values())
+			{
+				stats.setLandings(orEmpty(stats.getLandings(), "trigger landing"));
+				stats.setLandingsAfter(orEmpty(stats.getLandingsAfter(), "trigger landing"));
+				stats.getLandingsAfter().replaceAll((before, landings) -> orEmpty(landings, "trigger landing"));
+			}
 			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
 			d.setFirstClicks(orEmpty(d.getFirstClicks(), "first click"));
 			d.setGround(orEmpty(d.getGround(), "ground height"));
 			if (d.getBlocked() == null)
 			{
 				d.setBlocked(new LinkedHashSet<>());
+			}
+			if (d.getAnchor() != null)
+			{
+				checkTile(d.getAnchor());
 			}
 			if (d.getName() == null || d.getName().isBlank())
 			{
@@ -116,9 +130,21 @@ public class RouteBook
 					throw new IllegalArgumentException("bad target object");
 				}
 			}
+			if (t.getStyle() == null)
+			{
+				t.setStyle(new Style());
+			}
 			nextId = Math.max(nextId, t.getId() + 1);
 		}
 		targets.removeIf(t -> t.getObjects() == null || t.getObjects().isEmpty() || !ids.contains(t.getDestinationId()));
+		for (Destination d : destinations)
+		{
+			if (d.getLandings().isEmpty() && d.getAnchor() == null)
+			{
+				// A target's snapshot was taken from one of its landings.
+				d.setAnchor(snapshotRef(d));
+			}
+		}
 		Set<Integer> targetIds = new HashSet<>();
 		for (Target t : targets)
 		{
@@ -128,6 +154,25 @@ public class RouteBook
 				targetIds.add(t.getId());
 			}
 		}
+	}
+
+	private String snapshotRef(Destination d)
+	{
+		for (Target t : targets)
+		{
+			if (t.getDestinationId() != d.getId())
+			{
+				continue;
+			}
+			for (ObjectSnapshot o : t.getObjects())
+			{
+				if (o.getRef() != null)
+				{
+					return o.getRef().key();
+				}
+			}
+		}
+		return null;
 	}
 
 	private static <V> Map<String, V> orEmpty(Map<String, V> map, String what)
@@ -169,14 +214,13 @@ public class RouteBook
 		return sb.toString();
 	}
 
-	/** Records a landing from {@code departure} and returns its destination. */
-	public Destination record(List<ClickKey> chain, Tile departure, Tile landing, int tailTicks)
+	/**
+	 * Records a landing from {@code departure} and returns its destination. {@code before} is the chain key of the
+	 * arrival before this one, or null.
+	 */
+	public Destination record(List<ClickKey> chain, String before, Tile departure, Tile landing, int tailTicks)
 	{
 		Destination d = destinationNear(landing);
-		if (d == null)
-		{
-			d = resetFor(chainKey(chain));
-		}
 		if (d == null)
 		{
 			d = new Destination();
@@ -184,26 +228,28 @@ public class RouteBook
 			destinations.add(d);
 		}
 		d.getLandings().merge(landing.key(), 1, Integer::sum);
+		d.setAnchor(null);
 		evict(d);
 		Destination.TriggerStats stats = d.getTriggers().computeIfAbsent(chainKey(chain),
 			k -> new Destination.TriggerStats());
 		stats.setTailTicks((stats.getTailTicks() * stats.getCount() + tailTicks) / (stats.getCount() + 1));
 		stats.setCount(stats.getCount() + 1);
 		stats.setDeparture(departure == null ? null : departure.key());
-		return d;
-	}
-
-	/** A destination whose landings were reset that this chain led to: it takes the next landing, keeping its targets. */
-	private Destination resetFor(String chain)
-	{
-		for (Destination d : destinations)
+		stats.getLandings().merge(landing.key(), 1, Integer::sum);
+		if (before != null)
 		{
-			if (d.getLandings().isEmpty() && d.getTriggers().containsKey(chain))
+			stats.getLandingsAfter().computeIfAbsent(before, k -> new LinkedHashMap<>())
+				.merge(landing.key(), 1, Integer::sum);
+			if (stats.getLandingsAfter().size() > MAX_WAYS_IN)
 			{
-				return d;
+				String fewest = stats.getLandingsAfter().entrySet().stream()
+					.filter(e -> !e.getKey().equals(before))
+					.min(Comparator.comparingInt(e -> Destination.count(e.getValue())))
+					.get().getKey();
+				stats.getLandingsAfter().remove(fewest);
 			}
 		}
-		return null;
+		return d;
 	}
 
 	public Destination destinationNear(Tile tile)
@@ -234,7 +280,7 @@ public class RouteBook
 	 * Where the clicks so far lead: chains recorded with this one as their start count. Null until the chain has led
 	 * somewhere at least {@code minArrivals} times and one destination dominates.
 	 */
-	public Route predict(List<ClickKey> chain, int minArrivals)
+	public Route predict(List<ClickKey> chain, String before, int minArrivals)
 	{
 		if (chain.isEmpty())
 		{
@@ -284,7 +330,22 @@ public class RouteBook
 		{
 			return null;
 		}
-		return new Route(best, bestTail, bestDeparture == null ? null : Tile.parse(bestDeparture));
+		return new Route(best, bestTail, bestDeparture == null ? null : Tile.parse(bestDeparture),
+			landings(best, prefix, before));
+	}
+
+	/** Where the chains starting with {@code prefix} land at {@code d}; its own landings for triggers without any. */
+	private static Map<String, Integer> landings(Destination d, String prefix, String before)
+	{
+		Map<String, Integer> out = new LinkedHashMap<>();
+		for (Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
+		{
+			if (e.getKey().equals(prefix) || e.getKey().startsWith(prefix + CHAIN_SEPARATOR))
+			{
+				e.getValue().landingsAfter(before).forEach((tile, n) -> out.merge(tile, n, Integer::sum));
+			}
+		}
+		return out.isEmpty() ? new LinkedHashMap<>(d.getLandings()) : out;
 	}
 
 	public List<Target> targetsAt(Destination d)
@@ -316,7 +377,8 @@ public class RouteBook
 		d.getFirstClicks().remove(key);
 		List<ObjectSnapshot> objects = new ArrayList<>();
 		objects.add(new ObjectSnapshot(objectId, click.getLocation()));
-		Target t = new Target(nextId++, d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects);
+		Target t = new Target(nextId++, d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects,
+			new Style());
 		targets.add(t);
 		return t;
 	}
@@ -324,7 +386,8 @@ public class RouteBook
 	/** Adds a target the player picked by hand: one object or a group. */
 	public Target addManual(Destination d, String name, List<ObjectSnapshot> objects)
 	{
-		Target t = new Target(nextId++, d.getId(), name, null, Target.Source.MANUAL, true, new ArrayList<>(objects));
+		Target t = new Target(nextId++, d.getId(), name, null, Target.Source.MANUAL, true, new ArrayList<>(objects),
+			new Style());
 		targets.add(t);
 		return t;
 	}
@@ -359,10 +422,20 @@ public class RouteBook
 		return null;
 	}
 
-	/** Forgets where arrivals landed at {@code d}, keeping its triggers and targets. */
+	/**
+	 * Forgets how and where arrivals came to {@code d}, keeping its targets. It stays where it was, so the next landing
+	 * there finds it again.
+	 */
 	public void resetLandings(Destination d)
 	{
+		Tile at = d.mostLanded();
+		if (at != null)
+		{
+			d.setAnchor(at.key());
+		}
 		d.getLandings().clear();
+		d.getTriggers().clear();
+		d.setStandIn(null);
 		d.getGround().clear();
 		d.getBlocked().clear();
 	}

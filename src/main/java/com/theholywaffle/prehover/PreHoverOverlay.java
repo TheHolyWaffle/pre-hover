@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover;
 
+import com.theholywaffle.prehover.route.Style;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -8,7 +9,6 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
-import java.awt.geom.Point2D;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Point;
@@ -21,9 +21,7 @@ import net.runelite.client.util.ColorUtil;
 class PreHoverOverlay extends Overlay
 {
 	private static final BasicStroke OUTLINE = new BasicStroke(2f);
-	private static final BasicStroke CROSSHAIR = new BasicStroke(1f);
-	private static final int CROSSHAIR_SIZE = 4;
-	/** Gap between a highlight's top and its label's baseline, in px. */
+	/** Gap between a highlight's edge and its label, in px. */
 	private static final int LABEL_GAP = 4;
 	private static final double FULL_COVERAGE = 0.999;
 	private static final double PARTIAL_COVERAGE = 0.7;
@@ -55,54 +53,76 @@ class PreHoverOverlay extends Overlay
 		{
 			draw(graphics, p);
 		}
-		if (predictions.size() > 1)
+		// Labels last, so no highlight covers one.
+		for (Prediction p : predictions)
 		{
-			for (Prediction p : predictions)
-			{
-				label(graphics, p);
-			}
+			label(graphics, p);
 		}
 		return null;
 	}
 
 	private void draw(Graphics2D graphics, Prediction prediction)
 	{
-		Color color = color(prediction.getCoverage());
+		Style style = prediction.getTarget().getStyle();
+		Color color = color(or(style.getHighlightColor(), config.highlightColor()), prediction.getCoverage());
 		Shape shape = prediction.getClickbox();
 		graphics.setColor(ColorUtil.colorWithAlpha(color, color.getAlpha() / 3));
 		graphics.fill(shape);
 		graphics.setColor(color);
 		graphics.setStroke(OUTLINE);
 		graphics.draw(shape);
-		Point2D aim = prediction.getAim();
-		if (aim != null && config.showCrosshair())
-		{
-			int x = (int) Math.round(aim.getX());
-			int y = (int) Math.round(aim.getY());
-			graphics.setStroke(CROSSHAIR);
-			graphics.drawLine(x - CROSSHAIR_SIZE, y, x + CROSSHAIR_SIZE, y);
-			graphics.drawLine(x, y - CROSSHAIR_SIZE, x, y + CROSSHAIR_SIZE);
-		}
 	}
 
-	/** The target's name centred above its highlight. */
 	private void label(Graphics2D graphics, Prediction prediction)
 	{
-		String name = prediction.getName();
-		if (name == null || name.isEmpty())
+		Style style = prediction.getTarget().getStyle();
+		String name = prediction.getTarget().getName();
+		if (!or(style.getShowLabel(), config.showLabels()) || name == null || name.isEmpty())
 		{
 			return;
 		}
-		Rectangle b = prediction.getClickbox().getBounds();
-		FontMetrics metrics = graphics.getFontMetrics();
-		Point at = new Point((int) b.getCenterX() - metrics.stringWidth(name) / 2, b.y - LABEL_GAP);
-		OverlayUtil.renderTextLocation(graphics, at, name, config.labelColor());
+		OverlayUtil.renderTextLocation(graphics, labelAt(graphics.getFontMetrics(), name,
+			prediction.getClickbox().getBounds(), or(style.getLabelPosition(), config.labelPosition())), name,
+			or(style.getLabelColor(), config.labelColor()));
 	}
 
-	/** The configured colour when every landing is covered; amber, then red, as fewer are. */
-	private Color color(double coverage)
+	/** A target's own setting, or the global one when it has none. */
+	private static <T> T or(T own, T global)
 	{
-		Color base = config.highlightColor();
+		return own == null ? global : own;
+	}
+
+	private static Color or(Integer argb, Color global)
+	{
+		return argb == null ? global : new Color(argb, true);
+	}
+
+	/** The text's baseline start, just outside the highlight's bounds on {@code position}'s side. */
+	static Point labelAt(FontMetrics metrics, String text, Rectangle b, LabelPosition position)
+	{
+		int width = metrics.stringWidth(text);
+		int centreX = (int) b.getCenterX() - width / 2;
+		// Baseline that centres the text's capitals on the highlight's middle.
+		int middleY = (int) b.getCenterY() + metrics.getAscent() / 2;
+		switch (position)
+		{
+			case BOTTOM:
+				return new Point(centreX, b.y + b.height + LABEL_GAP + metrics.getAscent());
+			case LEFT:
+				return new Point(b.x - LABEL_GAP - width, middleY);
+			case RIGHT:
+				return new Point(b.x + b.width + LABEL_GAP, middleY);
+			case TOP:
+				return new Point(centreX, b.y - LABEL_GAP);
+			case CENTER:
+			default:
+				return new Point(centreX, middleY);
+		}
+	}
+
+	/** {@code base} when every landing is covered; amber, then red, as fewer are. */
+	private static Color color(Color base, double coverage)
+	{
 		if (coverage >= FULL_COVERAGE)
 		{
 			return base;

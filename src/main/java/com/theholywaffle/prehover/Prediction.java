@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.theholywaffle.prehover.projection.CameraState;
+import com.theholywaffle.prehover.route.Target;
 import java.awt.Shape;
 import java.awt.geom.Point2D;
 import lombok.Value;
@@ -9,8 +10,7 @@ import lombok.Value;
 @Value
 public class Prediction
 {
-	/** The target's name. */
-	String name;
+	Target target;
 	/** The camera when the click is expected to land; null once arrived. */
 	CameraState camera;
 	/** Before arrival: every point about as good as {@link #aim}. After: the live clickbox. */

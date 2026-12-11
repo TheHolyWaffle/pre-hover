@@ -29,6 +29,7 @@ public class Target
 	Source source;
 	boolean enabled;
 	List<ObjectSnapshot> objects = new ArrayList<>();
+	Style style = new Style();
 
 	public boolean contains(int objectId, Tile location)
 	{

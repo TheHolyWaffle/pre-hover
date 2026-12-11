@@ -32,20 +32,24 @@ Adding a target also takes its geometry snapshot (case B in [projection.md](proj
 
 For overview and cleanup, not the main flow:
 
-- Destinations listed by name (auto-named from the area, can be renamed). Each shows the
-  triggers that lead there, e.g. "Ring of dueling → Ferox Enclave" and "Ferox portal".
-- Per destination: its targets with an enable toggle, colour, remove button, and a
-  learned/manual badge.
-- Landing stats ("14 arrivals over 6 tiles") and a "Reset landings" button.
+- Destinations listed by name (auto-named from the click that led there; not editable).
+  Each shows the triggers that lead there, e.g. "Ring of dueling → Ferox Enclave" and "Ferox portal".
+- Per destination: its targets with an enable toggle and a remove button, and a "Reset landings" button. No landing
+  stats.
+- Per target, behind a toggle: highlight colour, label on/off, label colour and label position. Each starts at
+  "Default", which follows the global setting. Stored in the target (`Style`), so it travels with the routes in the
+  RuneLite profile (synced across machines like any config) and in exports.
 - Import/export of everything as a JSON string on the clipboard, for sharing setups.
 
 ## 4. Global settings
 
 - Display: `Sweet spot only` / `Sweet spot + per-tile outlines` / `Heatmap`. Default: the first.
-- How long to keep showing after arrival: ~2 s or until the target is clicked.
+- `Show after arrival`: how long the marker stays once the scene is visible again (default 1800 ms, 0 hides it
+  right away), or until the next click. Counted from when the scene shows, whether the marker is still the
+  prediction (the POH's settle) or already the live clickbox. While a fade keeps the scene black it always shows. Built.
 - `Aim for`: *Fast click* or *After camera settles*. Only matters for short moves (ladders,
   stairs) where the camera slides for about a second after arrival. Built.
 - Minimum arrivals before predicting a destination (default 1).
-- `Show crosshair` on the best spot to click (off by default) and `Label color` for the target
-  names shown when more than one target is drawn (white by default). Built.
+- `Highlight color`, `Show labels` (on), `Label color` (white) and `Label position` (center by default, top,
+  bottom, left or right): defaults for every target, each overridable per target in the panel. Built.
 - A hotkey to hide temporarily.

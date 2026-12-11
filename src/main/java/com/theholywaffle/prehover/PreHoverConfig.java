@@ -6,6 +6,7 @@ import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
 
 @ConfigGroup(PreHoverConfig.GROUP)
 public interface PreHoverConfig extends Config
@@ -16,7 +17,8 @@ public interface PreHoverConfig extends Config
 	@ConfigItem(
 		keyName = "highlightColor",
 		name = "Highlight color",
-		description = "Color of the pre-hover marker drawn while transitioning",
+		description = "Color of the pre-hover marker drawn while transitioning. Objects can override it in the side"
+			+ " panel.",
 		position = 0
 	)
 	default Color highlightColor()
@@ -25,20 +27,20 @@ public interface PreHoverConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "showCrosshair",
-		name = "Show crosshair",
-		description = "Mark the single best spot to click inside each highlight",
+		keyName = "showLabels",
+		name = "Show labels",
+		description = "Show the object's name next to its highlight. Objects can override it in the side panel.",
 		position = 1
 	)
-	default boolean showCrosshair()
+	default boolean showLabels()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigItem(
 		keyName = "labelColor",
 		name = "Label color",
-		description = "Color of the object names shown when more than one object is highlighted",
+		description = "Color of the object names. Objects can override it in the side panel.",
 		position = 2
 	)
 	default Color labelColor()
@@ -47,15 +49,41 @@ public interface PreHoverConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "labelPosition",
+		name = "Label position",
+		description = "Where the object's name is drawn relative to its highlight. Objects can override it in the"
+			+ " side panel.",
+		position = 3
+	)
+	default LabelPosition labelPosition()
+	{
+		return LabelPosition.CENTER;
+	}
+
+	@ConfigItem(
 		keyName = "aimTiming",
 		name = "Aim for",
 		description = "After a short move like a ladder, the camera slides for about a second. Fast click: where"
 			+ " the object is if you click right away. After camera settles: where it ends up.",
-		position = 3
+		position = 4
 	)
 	default AimTiming aimTiming()
 	{
 		return AimTiming.FAST_CLICK;
+	}
+
+	@Units(Units.MILLISECONDS)
+	@Range(max = 5000)
+	@ConfigItem(
+		keyName = "showAfterArrival",
+		name = "Show after arrival",
+		description = "How long to keep the highlight once you've arrived and the scene is visible. 0 hides it as"
+			+ " soon as you can see the scene.",
+		position = 5
+	)
+	default int showAfterArrival()
+	{
+		return 1800;
 	}
 
 	@ConfigItem(
@@ -63,7 +91,7 @@ public interface PreHoverConfig extends Config
 		name = "Learn targets automatically",
 		description = "After the same object is the first thing you click after arriving somewhere "
 			+ "3 times, show it during that transition from then on",
-		position = 4
+		position = 6
 	)
 	default boolean learnTargets()
 	{
@@ -75,7 +103,7 @@ public interface PreHoverConfig extends Config
 		keyName = "minArrivals",
 		name = "Arrivals before predicting",
 		description = "How many times a click must have led to the same place before Pre-Hover predicts it",
-		position = 5
+		position = 7
 	)
 	default int minArrivals()
 	{

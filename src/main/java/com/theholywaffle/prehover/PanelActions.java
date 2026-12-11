@@ -3,6 +3,7 @@ package com.theholywaffle.prehover;
 import com.google.gson.Gson;
 import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.RouteBook;
+import com.theholywaffle.prehover.route.Style;
 import com.theholywaffle.prehover.route.Target;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -52,28 +53,16 @@ final class PanelActions implements PreHoverPanel.Actions
 	}
 
 	@Override
-	public void rename(int destinationId, String name)
-	{
-		clientThread.execute(() ->
-		{
-			Destination d = routes.getBook().destination(destinationId);
-			if (d != null && !name.isBlank())
-			{
-				d.setName(name.trim());
-				routes.save();
-			}
-			else
-			{
-				// Put the old name back in the panel.
-				refresh();
-			}
-		});
-	}
-
-	@Override
 	public void setEnabled(int targetId, boolean enabled)
 	{
 		changeTarget(targetId, t -> t.setEnabled(enabled));
+	}
+
+	@Override
+	public void setStyle(int targetId, Style style)
+	{
+		// Drawn from the routes' own target, so the route being shown can stay.
+		change(() -> routes.getBook().target(targetId), t -> t.setStyle(style.copy()), false);
 	}
 
 	@Override
@@ -96,16 +85,16 @@ final class PanelActions implements PreHoverPanel.Actions
 
 	private void changeTarget(int id, Consumer<Target> change)
 	{
-		change(() -> routes.getBook().target(id), change);
+		change(() -> routes.getBook().target(id), change, true);
 	}
 
 	private void changeDestination(int id, Consumer<Destination> change)
 	{
-		change(() -> routes.getBook().destination(id), change);
+		change(() -> routes.getBook().destination(id), change, true);
 	}
 
 	/** Applies {@code change} to what {@code find} finds on the client thread, or shows the panel it's gone. */
-	private <T> void change(Supplier<T> find, Consumer<T> change)
+	private <T> void change(Supplier<T> find, Consumer<T> change, boolean affectsRoute)
 	{
 		clientThread.execute(() ->
 		{
@@ -116,7 +105,10 @@ final class PanelActions implements PreHoverPanel.Actions
 				return;
 			}
 			change.accept(item);
-			routesChanged.run();
+			if (affectsRoute)
+			{
+				routesChanged.run();
+			}
 			routes.save();
 		});
 	}

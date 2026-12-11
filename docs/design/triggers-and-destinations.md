@@ -35,9 +35,18 @@
 - Per trigger key, count the destinations it led to. Predict the most common one. If a trigger
   leads to different places with no dialog step, don't predict until one destination clearly
   dominates (≥ 80% of the time).
-- Per destination, keep a histogram of landing tiles: `WorldPoint → count`.
+- Per destination, keep a histogram of landing tiles: `WorldPoint → count`. It groups the targets and decides
+  where a landing belongs. Predictions use the landings of the clicked trigger instead: two triggers into one place
+  can land on different tiles (Outside Teleport to House always lands one tile east of where the house's exit
+  portal puts you after entering through the Home Portal).
+- Per trigger, also keep its landings per way in: the trigger of the arrival before. The POH's exit portal puts the
+  player back where they entered from, so it lands on a different tile after Teleport to House than after the Home
+  Portal. A way in's own landings are used once it has 2 and none of their tiles was ever landed on after any other
+  way in. A random landing area hits the same tiles whatever came before, so it keeps all its landings.
 - Merge a new landing tile into an existing destination when it's on the same plane and within
   ~10 tiles of that destination's tiles. Otherwise create a new destination.
+- "Reset landings" clears a destination's landings and triggers but keeps its targets and its place (`anchor`, the
+  most-landed tile), so the next landing there finds it by location, whatever trigger led there.
 - Instances have different world coordinates on every entry. Convert tiles with
   `WorldPoint.fromLocalInstance(client, localPoint)`. That gives the template tile, which stays
   the same across entries, so key destinations and target snapshots on it.
@@ -54,8 +63,9 @@
 ## Stored data (JSON in config group `pre-hover`, via the injected `Gson`)
 
 ```
-Destination { id, name, plane, landingTiles: {WorldPoint: count}, triggers: {TriggerKey: count} }
-Target      { destinationId, name, objects: [ObjectSnapshot], option, colour, enabled, source: MANUAL|LEARNED }
+Destination { id, name, plane, landingTiles: {WorldPoint: count},
+              triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}}} }
+Target      { destinationId, name, objects: [ObjectSnapshot], option, style, enabled, source: MANUAL|LEARNED }
 ObjectSnapshot { objectId, worldPoint, orientation, hull: [[dx, dy, dz]...] }
 ```
 

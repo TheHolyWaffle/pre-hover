@@ -57,6 +57,10 @@ public class TransitionTracker
 	/** Arrived but still moving; landing follows the player. */
 	private Arrival unsettled;
 	private int unsettledMoveTick;
+	/** The world tile {@link #unsettled} first put the player on. */
+	private Tile appeared;
+	/** A click came while {@link #unsettled} could still be moved by its load, so the player may walk off instead. */
+	private boolean clickedWhileSettling;
 
 	public TransitionTracker(Listener listener)
 	{
@@ -89,7 +93,12 @@ public class TransitionTracker
 	/** A click that sent something to the server; null for one that can't start a transition, like walking. */
 	public void click(ClickKey key, int tick)
 	{
-		if (unsettled != null)
+		if (unsettled != null && inLoadSettle(tick))
+		{
+			// The game may still move the player onto the landing (the POH a tick after its load); that move decides.
+			clickedWhileSettling = true;
+		}
+		else if (unsettled != null)
 		{
 			land();
 		}
@@ -167,10 +176,11 @@ public class TransitionTracker
 			Arrival.Reason reason = loading ? Arrival.Reason.LOADING
 				: plane ? Arrival.Reason.PLANE
 				: world.chebyshev(lastWorld) > JUMP_TILES ? Arrival.Reason.JUMP
-				// A teleport moves the player as its animation ends; a step while it plays is the walk before it.
-				: castPending && !castPlaying ? Arrival.Reason.CAST
+				// A teleport moves the player as its animation ends; a step while it plays is the walk before it, and
+				// one later is a walk after an animation that wasn't a teleport.
+				: castPending && !castPlaying && tick - castEndTick <= 1 ? Arrival.Reason.CAST
 				: null;
-			if (unsettled != null && !partOfArrival(tick))
+			if (unsettled != null && !partOfArrival(tick, world))
 			{
 				// Walking off; minimap clicks send no menu event, so this is the first sign of it.
 				land();
@@ -178,12 +188,12 @@ public class TransitionTracker
 			if (unsettled != null)
 			{
 				unsettled = new Arrival(unsettled.getTrigger(), unsettled.getFrom(), key, unsettled.getTick(),
-					unsettled.getReason(), unsettled.getTailTicks());
+					unsettled.getReason(), unsettled.getTailTicks(), null);
 				unsettledMoveTick = tick;
 			}
 			else if (reason != null && (flight != null || !chain.isEmpty()))
 			{
-				arrive(tick, key, reason);
+				arrive(tick, world, key, reason);
 			}
 			else
 			{
@@ -224,10 +234,24 @@ public class TransitionTracker
 	}
 
 	/** Forced movement while the transition's animation plays, or the POH's settle right after the load. */
-	private boolean partOfArrival(int tick)
+	private boolean partOfArrival(int tick, Tile world)
 	{
-		return animating || tick == animationEndTick
-			|| unsettled.getReason() == Arrival.Reason.LOADING && tick - unsettled.getTick() <= 1;
+		if (animating || tick == animationEndTick)
+		{
+			return true;
+		}
+		if (!inLoadSettle(tick))
+		{
+			return false;
+		}
+		// After a click, a step a walk can make is the walk; the load's own move changes plane or jumps.
+		return !clickedWhileSettling || world.getPlane() != lastWorld.getPlane()
+			|| world.chebyshev(lastWorld) > JUMP_TILES;
+	}
+
+	private boolean inLoadSettle(int tick)
+	{
+		return unsettled.getReason() == Arrival.Reason.LOADING && tick - unsettled.getTick() <= 1;
 	}
 
 	private void resolveSameTile(int tick)
@@ -237,7 +261,7 @@ public class TransitionTracker
 			castPending = false;
 			if (castSpotAnim && flight != null && lastKey != null)
 			{
-				arrive(tick, lastKey, Arrival.Reason.CAST_SAME_TILE);
+				arrive(tick, lastWorld, lastKey, Arrival.Reason.CAST_SAME_TILE);
 				land();
 			}
 			else
@@ -249,7 +273,7 @@ public class TransitionTracker
 		}
 	}
 
-	private void arrive(int tick, Tile landing, Arrival.Reason reason)
+	private void arrive(int tick, Tile world, Tile landing, Arrival.Reason reason)
 	{
 		castPending = false;
 		castPlaying = false;
@@ -267,8 +291,11 @@ public class TransitionTracker
 			clickTick = lastClickTick;
 			chain.clear();
 		}
-		unsettled = new Arrival(trigger, lastKey, landing, tick, reason, tick - Math.max(clickTick, lastMoveTick));
+		unsettled = new Arrival(trigger, lastKey, landing, tick, reason, tick - Math.max(clickTick, lastMoveTick),
+			null);
 		unsettledMoveTick = tick;
+		appeared = world;
+		clickedWhileSettling = false;
 		listener.arrived(unsettled);
 	}
 
@@ -276,6 +303,8 @@ public class TransitionTracker
 	{
 		Arrival a = unsettled;
 		unsettled = null;
-		listener.landed(a);
+		int[] standIn = appeared == null || appeared.chebyshev(lastWorld) == 0 ? null
+			: new int[]{appeared.getX() - lastWorld.getX(), appeared.getY() - lastWorld.getY()};
+		listener.landed(a.withStandIn(standIn));
 	}
 }

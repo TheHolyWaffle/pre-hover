@@ -2,6 +2,7 @@ package com.theholywaffle.prehover.route;
 
 import java.util.List;
 import lombok.Value;
+import lombok.With;
 
 /** The player came out of a transition. {@code landing} is the template tile in instances. */
 @Value
@@ -27,4 +28,10 @@ public class Arrival
 	Reason reason;
 	/** Ticks from the last click or step, whichever came later, to the arrival. */
 	int tailTicks;
+	/**
+	 * Where the transition first put the player, relative to where they landed, in tiles: {dx, dy}. Null when they
+	 * landed where they appeared. The POH moves them a tile a tick after its load.
+	 */
+	@With
+	int[] standIn;
 }

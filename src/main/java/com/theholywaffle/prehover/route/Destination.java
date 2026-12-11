@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover.route;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -18,7 +19,39 @@ public class Destination
 		double tailTicks;
 		/** Tile key the player stood on when the transition last moved them. */
 		String departure;
+		/** Tile key → arrivals by this trigger that landed there. */
+		Map<String, Integer> landings = new LinkedHashMap<>();
+		/**
+		 * The same, per the trigger of the arrival before, as a chain key: where a trigger lands can depend on how
+		 * the player got to where it starts. A POH's exit portal puts them back where they entered from.
+		 */
+		Map<String, Map<String, Integer>> landingsAfter = new LinkedHashMap<>();
+
+		/**
+		 * Where this trigger lands after an arrival by {@code before}: its own landings when they show it's separate,
+		 * on tiles no arrival after anything else landed on. Otherwise all of them, so a random landing area isn't
+		 * narrowed down to the few tiles one way in happened to hit.
+		 */
+		public Map<String, Integer> landingsAfter(String before)
+		{
+			Map<String, Integer> own = before == null ? null : landingsAfter.get(before);
+			if (own == null || count(own) < SEPARATE_AFTER || landingsAfter.size() < 2)
+			{
+				return landings;
+			}
+			for (Map.Entry<String, Map<String, Integer>> e : landingsAfter.entrySet())
+			{
+				if (!e.getKey().equals(before) && !Collections.disjoint(e.getValue().keySet(), own.keySet()))
+				{
+					return landings;
+				}
+			}
+			return own;
+		}
 	}
+
+	/** Landings after one way in needed before they can count as separate from the others. */
+	static final int SEPARATE_AFTER = 2;
 
 	int id;
 	String name;
@@ -32,8 +65,17 @@ public class Destination
 	Map<String, Integer> ground = new LinkedHashMap<>();
 	/** Tiles around the landings that nobody can stand on or walk to from a landing. */
 	Set<String> blocked = new LinkedHashSet<>();
+	/** As {@link Arrival#getStandIn()} for the last arrival by scene load; the camera eases from there. */
+	int[] standIn;
+	/** Tile key of where the destination was when its landings were reset, until it's landed on again; else null. */
+	String anchor;
 
 	public int arrivals()
+	{
+		return count(landings);
+	}
+
+	static int count(Map<String, Integer> landings)
 	{
 		int n = 0;
 		for (int c : landings.values())
@@ -45,6 +87,12 @@ public class Destination
 
 	/** The tile most arrivals landed on. */
 	public Tile mostLanded()
+	{
+		return mostLanded(landings);
+	}
+
+	/** The tile with the most landings in {@code landings}, a tile key → landings map. */
+	public static Tile mostLanded(Map<String, Integer> landings)
 	{
 		String best = null;
 		int bestCount = 0;
@@ -62,14 +110,23 @@ public class Destination
 	/** Whether a landing on {@code tile} belongs here: same plane and within {@code tiles} of one seen before. */
 	boolean near(Tile tile, int tiles)
 	{
+		if (anchor != null && within(anchor, tile, tiles))
+		{
+			return true;
+		}
 		for (String key : landings.keySet())
 		{
-			Tile t = Tile.parse(key);
-			if (t.getPlane() == tile.getPlane() && t.chebyshev(tile) <= tiles)
+			if (within(key, tile, tiles))
 			{
 				return true;
 			}
 		}
 		return false;
+	}
+
+	private static boolean within(String key, Tile tile, int tiles)
+	{
+		Tile t = Tile.parse(key);
+		return t.getPlane() == tile.getPlane() && t.chebyshev(tile) <= tiles;
 	}
 }

@@ -54,9 +54,8 @@ Cost: tens of polygons and a few thousand cells. Recompute only when the camera 
 
 ## Display
 
-- Fill the safe region. A small crosshair on `p*` is optional (`Show crosshair`, off by default).
-- With more than one target drawn, put each target's name above its region (`Label color`, white
-  with a black shadow by default).
+- Fill the safe region.
+- Each target's name next to its region (`Show labels`, `Label color`, `Label position`; each overridable per target).
 - Colour by coverage: green = every landing tile, amber ≥ 70%, red lower.
 - Optionally draw faint outlines of each tile's clickbox, or a heatmap of the score.
 - **Stability:** while a transition is running, only move `p*` when the camera moves. Keep the

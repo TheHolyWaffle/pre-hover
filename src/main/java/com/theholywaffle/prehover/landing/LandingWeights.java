@@ -1,6 +1,5 @@
 package com.theholywaffle.prehover.landing;
 
-import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.Tile;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -17,11 +16,6 @@ public final class LandingWeights
 
 	private LandingWeights()
 	{
-	}
-
-	public static Map<Tile, Double> of(Destination d)
-	{
-		return of(d.getLandings(), d.getBlocked(), d.getGround().keySet());
 	}
 
 	/** {@code blocked} and {@code surveyed} are tile keys; an unsurveyed tile gets no prior, since it may be a wall. */

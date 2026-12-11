@@ -91,6 +91,8 @@ public class Routes implements TransitionTracker.Listener
 	private final Consumer<Arrival> onArrival;
 	/** The last arrival once the player stood still: the POH moves them a tick after the load. */
 	private Arrival lastLanded;
+	/** Learning from a click that came before the arrival it follows had landed. */
+	private Runnable heldLearn;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
 		Consumer<String> onChange, Consumer<Arrival> onArrival)
@@ -159,7 +161,15 @@ public class Routes implements TransitionTracker.Listener
 		labels.put(key, name.isEmpty() ? event.getMenuOption() : name + " (" + event.getMenuOption() + ")");
 		// Lands an arrival still settling, so the click can count as the first one there.
 		tracker.click(key, tick);
-		learn(key, name, tick);
+		if (tracker.isSettlingAfterLoad())
+		{
+			// Not landed yet: it may still move the player. Learned from once it lands.
+			heldLearn = () -> learn(key, name, tick);
+		}
+		else
+		{
+			learn(key, name, tick);
+		}
 	}
 
 	private void learn(ClickKey key, String name, int tick)
@@ -197,11 +207,17 @@ public class Routes implements TransitionTracker.Listener
 	@Override
 	public void landed(Arrival arrival)
 	{
+		String before = cameFrom();
 		lastLanded = arrival;
-		Destination d = book.record(arrival.getTrigger(), arrival.getFrom(), arrival.getLanding(), arrival.getTailTicks());
+		Destination d = book.record(arrival.getTrigger(), before, arrival.getFrom(), arrival.getLanding(),
+			arrival.getTailTicks());
 		if (d.getName() == null)
 		{
 			d.setName(labels.getOrDefault(arrival.getTrigger().get(0), "Destination " + d.getId()));
+		}
+		if (arrival.getReason() == Arrival.Reason.LOADING)
+		{
+			d.setStandIn(arrival.getStandIn());
 		}
 		survey(d, arrival.getLanding());
 		for (Target t : book.targetsAt(d))
@@ -212,6 +228,11 @@ public class Routes implements TransitionTracker.Listener
 		landedAt = d;
 		landedMs = System.currentTimeMillis();
 		firstClickTaken = false;
+		if (heldLearn != null)
+		{
+			heldLearn.run();
+			heldLearn = null;
+		}
 		log.debug("Landed at {} ({}), {} arrivals", arrival.getLanding(), d.getName(), d.arrivals());
 	}
 
@@ -225,7 +246,13 @@ public class Routes implements TransitionTracker.Listener
 	RouteBook.Route predict()
 	{
 		List<ClickKey> pending = tracker.getPending();
-		return pending.isEmpty() ? null : book.predict(pending, config.minArrivals());
+		return pending.isEmpty() ? null : book.predict(pending, cameFrom(), config.minArrivals());
+	}
+
+	/** The chain key of the last arrival: how the player got to where the next transition starts. */
+	private String cameFrom()
+	{
+		return lastLanded == null ? null : RouteBook.chainKey(lastLanded.getTrigger());
 	}
 
 	/** The live objects of {@code target} that are in the loaded scene. */

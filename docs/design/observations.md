@@ -125,6 +125,16 @@ RuneLite or the game changes.
   plane (2), but the house's instance floor is on plane 1. Instance tiles must use today's plane.
 - On the arrival tick the camera is still on the pre-settle tile (47 px off), so the pre-arrival
   box must stay until the player has landed.
+- 2026-12-11: with `Aim for: Fast click`, the box during the loading screen matched the settled camera, not a fast
+  click: snapshots assumed the camera snaps onto the landing. After the settle (one tile, e.g. (+1, -1)) the camera
+  eases like after a short move. Each destination now stores the last load's stand-in offset (`standIn`) and aims
+  snapshots over the same 50–300 ms ease. Not verified live yet. Arriving through the spirit tree portal the stand-in
+  is 9 tiles off, so the camera snaps and nothing changes there.
+- 2026-12-11: a false landing two tiles from the house's one landing tile made it a 3×3 random area: amber/red
+  slivers. Its walk came 2 ticks after a drink animation ended and was taken for a teleport's move. A move now only
+  counts as a teleport's if it comes on the tick its animation ends or the next. Also, a click in the tick after a
+  load no longer lands the arrival on the stand-in tile: the load's own move (plane change or jump) is still
+  followed, a step a walk could make ends it where the load put the player.
 - A template tile can map to several instance copies; pick the copy nearest the player, and take
   a snapshot's origin from where the player stands.
 - `GameState.LOADING` briefly has no local player; drawing a snapshot doesn't need one.

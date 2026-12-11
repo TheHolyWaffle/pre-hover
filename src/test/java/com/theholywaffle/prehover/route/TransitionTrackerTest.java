@@ -1,7 +1,9 @@
 package com.theholywaffle.prehover.route;
 
 import java.util.List;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -23,6 +25,7 @@ public class TransitionTrackerTest
 		assertEquals(new Tile(1233, 3755, 0), up.getFrom());
 		assertTrue(trigger(up), trigger(up).startsWith("OBJECT:34477:Climb-up@"));
 		assertEquals(3, up.getTailTicks());
+		assertNull(up.getStandIn());
 		assertEquals(new Tile(1233, 3755, 0), r.landed.get(1).getLanding());
 	}
 
@@ -38,6 +41,7 @@ public class TransitionTrackerTest
 		assertEquals(new Tile(1948, 7044, 2), r.arrived.get(0).getLanding());
 		assertEquals(new Tile(1947, 7053, 3), a.getLanding());
 		assertTrue(trigger(a).startsWith("OBJECT:33733:Your house@"));
+		assertArrayEquals(new int[]{1, -9}, a.getStandIn());
 		assertEquals(List.of(true), r.settlingOnArrival);
 		assertEquals(List.of(false), r.settlingOnLanding);
 	}
