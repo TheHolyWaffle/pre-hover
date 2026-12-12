@@ -230,16 +230,24 @@ public class RouteBook
 	public static String describe(String chain)
 	{
 		List<String> parts = new ArrayList<>();
-		for (String click : chain.split(CHAIN_SEPARATOR))
+		for (ClickKey click : clicks(chain))
 		{
-			String[] p = click.split(":", 3);
-			String option = p.length == 3 ? p[2] : click;
-			int at = option.indexOf('@');
-			option = at >= 0 ? option.substring(0, at) : option;
+			String option = click.getOption();
 			int pick = option.indexOf('#');
 			parts.add(pick >= 0 ? option.substring(0, pick) : option);
 		}
 		return String.join(" > ", parts);
+	}
+
+	/** The clicks of chain key {@code chain}, as {@link #chainKey} wrote them. */
+	public static List<ClickKey> clicks(String chain)
+	{
+		List<ClickKey> out = new ArrayList<>();
+		for (String click : chain.split(CHAIN_SEPARATOR))
+		{
+			out.add(ClickKey.parse(click));
+		}
+		return out;
 	}
 
 	private String snapshotRef(Destination d)
@@ -620,22 +628,28 @@ public class RouteBook
 
 	private static boolean impossibleChain(String key)
 	{
-		String[] clicks = key.split(CHAIN_SEPARATOR);
-		for (String click : clicks)
+		List<ClickKey> clicks;
+		try
 		{
-			String[] p = click.split(":", 3);
+			clicks = clicks(key);
+		}
+		catch (IllegalArgumentException | IndexOutOfBoundsException e)
+		{
+			return true;
+		}
+		for (ClickKey click : clicks)
+		{
 			// Item-on-object clicks were once stored under their scene coordinate, which no widget ID is that low.
-			if (p[0].equals(ClickKey.Kind.WIDGET.name()) && Integer.parseInt(p[1]) < 1 << 16)
+			if (click.getKind() == ClickKey.Kind.WIDGET && click.getId() < 1 << 16)
 			{
 				return true;
 			}
 		}
-		for (int i = 1; i < clicks.length; i++)
+		for (ClickKey click : clicks.subList(1, clicks.size()))
 		{
-			String[] p = clicks[i].split(":", 3);
-			boolean menu = p[0].equals(ClickKey.Kind.DIALOG.name()) || p[0].equals(ClickKey.Kind.PICK.name())
+			boolean menu = !click.isRoot()
 				// Only side-panel widgets can carry on a chain; other widgets start their own.
-				|| p[0].equals(ClickKey.Kind.WIDGET.name()) && !ClickKeys.isSidePanel(Integer.parseInt(p[1]));
+				|| click.getKind() == ClickKey.Kind.WIDGET && !ClickKeys.isSidePanel(click.getId());
 			if (!menu)
 			{
 				return true;

@@ -36,6 +36,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -232,6 +233,10 @@ public class ModelIconTest
 		assertEquals(1, saves.size());
 		routes.tick(player);
 		assertEquals(1, saves.size());
+		routes.sceneLoading();
+		routes.tick(player);
+		// Its form hasn't changed, so the scene load doesn't draw it again.
+		verify(client, times(1)).getTextureProvider();
 
 		when(definition.getImpostor()).thenReturn(built);
 		when(birdhouse.getRenderable()).thenReturn(null);

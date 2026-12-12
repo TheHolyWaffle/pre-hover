@@ -281,7 +281,7 @@ public class PreHoverPlugin extends Plugin
 		{
 			return null;
 		}
-		String[] root = rootClick(d);
+		ClickKey root = rootClick(d);
 		// Another way in through the same button (Outside on the house spell) shows what it was clicked on.
 		Destination pictured = d;
 		if (!d.hasIcon())
@@ -290,8 +290,8 @@ public class PreHoverPlugin extends Plugin
 			{
 				if (other.hasIcon() && !other.getTriggers().isEmpty())
 				{
-					String[] otherRoot = rootClick(other);
-					if (otherRoot[0].equals(root[0]) && otherRoot[1].equals(root[1]))
+					ClickKey otherRoot = rootClick(other);
+					if (otherRoot.getKind() == root.getKind() && otherRoot.getId() == root.getId())
 					{
 						pictured = other;
 						break;
@@ -315,14 +315,13 @@ public class PreHoverPlugin extends Plugin
 				return icon;
 			}
 		}
-		if (root[0].equals(ClickKey.Kind.ITEM.name()))
+		if (root.getKind() == ClickKey.Kind.ITEM)
 		{
-			return itemManager.getImage(Integer.parseInt(root[1]));
+			return itemManager.getImage(root.getId());
 		}
-		if (root[0].equals(ClickKey.Kind.OBJECT.name()))
+		if (root.getKind() == ClickKey.Kind.OBJECT)
 		{
-			int objectId = Integer.parseInt(root[1]);
-			Image icon = objectIcon(objectId);
+			Image icon = objectIcon(root.getId());
 			if (icon != null)
 			{
 				return icon;
@@ -330,7 +329,7 @@ public class PreHoverPlugin extends Plugin
 		}
 		for (String wayIn : d.getTriggers().keySet())
 		{
-			if (wayIn.contains(RouteBook.CHAIN_SEPARATOR + ClickKey.Kind.PICK + ":"))
+			if (RouteBook.clicks(wayIn).stream().skip(1).anyMatch(c -> c.getKind() == ClickKey.Kind.PICK))
 			{
 				return spriteManager.getSprite(SpriteID.Mapfunction.TRANSPORTATION, 0);
 			}
@@ -338,10 +337,10 @@ public class PreHoverPlugin extends Plugin
 		return null;
 	}
 
-	/** Kind, ID and option of the click that starts the destination's way in. */
-	private static String[] rootClick(Destination d)
+	/** The click that starts the destination's way in. */
+	private static ClickKey rootClick(Destination d)
 	{
-		return d.wayIn().split(RouteBook.CHAIN_SEPARATOR)[0].split(":", 3);
+		return RouteBook.clicks(d.wayIn()).get(0);
 	}
 
 	/** A target's picture, decoded once per session. */

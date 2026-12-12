@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover.route;
 
+import java.util.List;
 import net.runelite.api.MenuAction;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -50,5 +51,19 @@ public class ClickKeysTest
 		assertFalse(compost.continuesChain());
 		assertEquals("NPC:3257:Use Coins", ClickKeys.key(MenuAction.WIDGET_TARGET_ON_NPC, 12, -1, "Use",
 			"Coins -> Leprechaun", 0, 0, null, 3257).toString());
+	}
+
+	@Test
+	public void parsedChainKeysGiveBackTheirClicks()
+	{
+		ClickKey use = ClickKeys.key(MenuAction.WIDGET_TARGET_ON_GAME_OBJECT, 33176, -1, "Use",
+			"Bottomless compost bucket -> Compost Bin", 51, 52, new Tile(3229, 3459, 0), -1);
+		ClickKey dialog = ClickKeys.key(MenuAction.WIDGET_CONTINUE, 0, -1, "Continue", "", 2, 14352385, null, -1);
+		ClickKey pick = new ClickKey(ClickKey.Kind.PICK, 17, "Portal Nexus > Catherby".replace(">", ""), null);
+		List<ClickKey> chain = List.of(use, dialog, pick);
+
+		assertEquals(chain, RouteBook.clicks(RouteBook.chainKey(chain)));
+		assertEquals("Use Bottomless compost bucket > Continue > Portal Nexus  Catherby",
+			RouteBook.describe(RouteBook.chainKey(chain)));
 	}
 }

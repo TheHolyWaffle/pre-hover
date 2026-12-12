@@ -94,6 +94,8 @@ public class Routes implements TransitionTracker.Listener
 	/** Per {@link #modelKey}. */
 	private final Map<String, List<PlacedModel>> models = new HashMap<>();
 	private final Map<Integer, IconSource> iconSources = new HashMap<>();
+	/** Per target ID, the form its picture was drawn from this session. Kept across scene loads. */
+	private final Map<Integer, Integer> picturedForms = new HashMap<>();
 	private boolean findIconSources = true;
 	/** What recent clicks were on, to name and picture destinations. */
 	private final Map<ClickKey, Label> labels = new LinkedHashMap<ClickKey, Label>()
@@ -140,7 +142,6 @@ public class Routes implements TransitionTracker.Listener
 		final TileObject object;
 		/** A multiloc's base definition, whose current form may change in place. */
 		final ObjectComposition multiloc;
-		int picturedForm = -1;
 
 		IconSource(TileObject object, ObjectComposition definition)
 		{
@@ -204,6 +205,7 @@ public class Routes implements TransitionTracker.Listener
 	{
 		book = imported;
 		landedAt = null;
+		picturedForms.clear();
 		sceneLoading();
 		save();
 	}
@@ -250,7 +252,6 @@ public class Routes implements TransitionTracker.Listener
 	/** All destinations from the same source object can reuse the picture it already has. */
 	private String savedObjectIcon(int objectId)
 	{
-		String source = ClickKey.Kind.OBJECT + ":" + objectId + ":";
 		for (Destination destination : book.getDestinations())
 		{
 			if (destination.getIcon() == null)
@@ -259,7 +260,8 @@ public class Routes implements TransitionTracker.Listener
 			}
 			for (String trigger : destination.getTriggers().keySet())
 			{
-				if (trigger.startsWith(source))
+				ClickKey root = RouteBook.clicks(trigger).get(0);
+				if (root.getKind() == ClickKey.Kind.OBJECT && root.getId() == objectId)
 				{
 					return destination.getIcon();
 				}
@@ -644,7 +646,7 @@ public class Routes implements TransitionTracker.Listener
 	{
 		ObjectComposition form = source.multiloc == null ? null : source.multiloc.getImpostor();
 		int id = source.multiloc == null ? source.object.getId() : form == null ? -1 : form.getId();
-		if (id < 0 || id == source.picturedForm)
+		if (id < 0 || target.getIcon() != null && Integer.valueOf(id).equals(picturedForms.get(target.getId())))
 		{
 			return false;
 		}
@@ -653,7 +655,7 @@ public class Routes implements TransitionTracker.Listener
 		{
 			return false;
 		}
-		source.picturedForm = id;
+		picturedForms.put(target.getId(), id);
 		if (png.equals(target.getIcon()))
 		{
 			return false;

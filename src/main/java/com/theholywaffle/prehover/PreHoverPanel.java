@@ -24,7 +24,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -43,6 +42,8 @@ import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import lombok.AllArgsConstructor;
+import lombok.Value;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
@@ -176,9 +177,52 @@ class PreHoverPanel extends PluginPanel
 	private final JPanel destinations = new JPanel();
 	/** Targets whose style settings are open, kept across refreshes. */
 	private final Set<Integer> styling = new HashSet<>();
-	private RouteBook shown;
-	/** Pictures by {@link #iconKey}. */
-	private Map<String, Image> icons = Map.of();
+	/** What the panel shows now. */
+	private List<DestinationRow> rows = List.of();
+
+	/** Everything one destination's box shows: equal rows draw the same box. */
+	@Value
+	private static class DestinationRow
+	{
+		int id;
+		String name;
+		/** The name's tooltip; null for none. */
+		String wayIn;
+		Picture icon;
+		List<TargetRow> targets;
+	}
+
+	/** Everything one target's row shows, but the plugin's settings and whether its style settings are open. */
+	@Value
+	private static class TargetRow
+	{
+		int id;
+		/** With how many objects it has, when more than one. */
+		String name;
+		boolean enabled;
+		Target.Source source;
+		Style style;
+		Picture icon;
+	}
+
+	/** A picture, equal to another that shows the same: the plugin may draw an unchanged one again. */
+	@AllArgsConstructor
+	private static final class Picture
+	{
+		final Image image;
+
+		@Override
+		public boolean equals(Object o)
+		{
+			return o instanceof Picture && sameImage(image, ((Picture) o).image);
+		}
+
+		@Override
+		public int hashCode()
+		{
+			return image.getWidth(null);
+		}
+	}
 
 	PreHoverPanel(Actions actions, Ui ui, Supplier<Style> defaults)
 	{
@@ -203,7 +247,7 @@ class PreHoverPanel extends PluginPanel
 
 		destinations.setLayout(new BoxLayout(destinations, BoxLayout.Y_AXIS));
 		add(destinations, BorderLayout.CENTER);
-		show(new RouteBook(), Map.of());
+		draw();
 	}
 
 	static String iconKey(Destination d)
@@ -219,7 +263,7 @@ class PreHoverPanel extends PluginPanel
 	/** Shows the same routes again, e.g. after the plugin's settings changed. Swing thread only. */
 	void redraw()
 	{
-		show(shown, icons, true);
+		draw();
 	}
 
 	/**
@@ -228,26 +272,51 @@ class PreHoverPanel extends PluginPanel
 	 */
 	void show(RouteBook book, Map<String, Image> icons)
 	{
-		show(book, icons, false);
+		List<DestinationRow> next = rows(book, icons);
+		if (!next.equals(rows))
+		{
+			rows = next;
+			draw();
+		}
 	}
 
-	private void show(RouteBook book, Map<String, Image> icons, boolean redraw)
+	private static List<DestinationRow> rows(RouteBook book, Map<String, Image> icons)
 	{
-		boolean same = !redraw && sameRows(shown, book) && sameIcons(this.icons, icons);
-		shown = book;
-		if (same)
-		{
-			return;
-		}
-		this.icons = Map.copyOf(icons);
-		destinations.removeAll();
+		List<DestinationRow> out = new ArrayList<>();
 		for (Destination d : book.getDestinations())
 		{
-			if (book.getTargets().stream().anyMatch(t -> t.getDestinationId() == d.getId()))
+			List<TargetRow> targets = new ArrayList<>();
+			for (Target t : book.getTargets())
 			{
-				destinations.add(destination(book, d));
-				destinations.add(Box.createVerticalStrut(8));
+				if (t.getDestinationId() == d.getId())
+				{
+					String objects = t.getObjects().size() > 1 ? " (" + t.getObjects().size() + ")" : "";
+					targets.add(new TargetRow(t.getId(), t.getName() + objects, t.isEnabled(), t.getSource(),
+						t.getStyle().copy(), picture(icons.get(iconKey(t)))));
+				}
 			}
+			if (!targets.isEmpty())
+			{
+				String wayIn = d.wayIn();
+				String via = wayIn == null ? null : "via " + RouteBook.describe(wayIn);
+				out.add(new DestinationRow(d.getId(), d.getName(), via, picture(icons.get(iconKey(d))), targets));
+			}
+		}
+		return out;
+	}
+
+	private static Picture picture(Image image)
+	{
+		return image == null ? null : new Picture(image);
+	}
+
+	private void draw()
+	{
+		destinations.removeAll();
+		for (DestinationRow d : rows)
+		{
+			destinations.add(destination(d));
+			destinations.add(Box.createVerticalStrut(8));
 		}
 		if (destinations.getComponentCount() == 0)
 		{
@@ -261,56 +330,7 @@ class PreHoverPanel extends PluginPanel
 		destinations.repaint();
 	}
 
-	/** Landing counts, ground surveys and clickbox snapshots do not change the panel's rows. */
-	private static boolean sameRows(RouteBook before, RouteBook after)
-	{
-		if (before == null || before.getDestinations().size() != after.getDestinations().size()
-			|| before.getTargets().size() != after.getTargets().size())
-		{
-			return false;
-		}
-		for (int i = 0; i < before.getDestinations().size(); i++)
-		{
-			Destination a = before.getDestinations().get(i);
-			Destination b = after.getDestinations().get(i);
-			if (a.getId() != b.getId() || !Objects.equals(a.getName(), b.getName())
-				|| !Objects.equals(a.wayIn(), b.wayIn()))
-			{
-				return false;
-			}
-		}
-		for (int i = 0; i < before.getTargets().size(); i++)
-		{
-			Target a = before.getTargets().get(i);
-			Target b = after.getTargets().get(i);
-			if (a.getId() != b.getId() || a.getDestinationId() != b.getDestinationId()
-				|| !Objects.equals(a.getName(), b.getName()) || a.isEnabled() != b.isEnabled()
-				|| a.getObjects().size() != b.getObjects().size() || a.getSource() != b.getSource()
-				|| !Objects.equals(a.getStyle(), b.getStyle()))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
-	private static boolean sameIcons(Map<String, Image> before, Map<String, Image> after)
-	{
-		if (before.size() != after.size())
-		{
-			return false;
-		}
-		for (Map.Entry<String, Image> entry : before.entrySet())
-		{
-			if (!sameIcon(entry.getValue(), after.get(entry.getKey())))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
-	private static boolean sameIcon(Image before, Image after)
+	private static boolean sameImage(Image before, Image after)
 	{
 		if (before == after)
 		{
@@ -330,7 +350,7 @@ class PreHoverPanel extends PluginPanel
 			&& Arrays.equals(a.getRGB(0, 0, w, h, null, 0, w), b.getRGB(0, 0, w, h, null, 0, w));
 	}
 
-	private JPanel destination(RouteBook book, Destination d)
+	private JPanel destination(DestinationRow d)
 	{
 		JPanel box = new JPanel();
 		box.setName("destination:" + d.getId());
@@ -338,12 +358,11 @@ class PreHoverPanel extends PluginPanel
 		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		box.setBorder(new EmptyBorder(6, 6, 6, 6));
 
-		JLabel icon = icon(icons.get(iconKey(d)));
+		JLabel icon = icon(d.getIcon());
 		JLabel name = new JLabel(wrap(d.getName(), icon == null ? NAME_WIDTH + ICON + 4 : NAME_WIDTH));
 		name.setName("name");
 		name.setFont(FontManager.getRunescapeBoldFont());
-		String wayIn = d.wayIn();
-		name.setToolTipText(wayIn == null ? null : "via " + RouteBook.describe(wayIn));
+		name.setToolTipText(d.getWayIn());
 		JPopupMenu more = new JPopupMenu();
 		more.setName("more");
 		JMenuItem rename = new JMenuItem("Rename");
@@ -398,32 +417,22 @@ class PreHoverPanel extends PluginPanel
 		header.add(top, BorderLayout.EAST);
 		box.add(row(header));
 
-		List<Target> targets = new ArrayList<>();
-		boolean hasPictures = false;
-		for (Target t : book.getTargets())
-		{
-			if (t.getDestinationId() == d.getId())
-			{
-				targets.add(t);
-				hasPictures |= icons.containsKey(iconKey(t));
-			}
-		}
-		for (Target t : targets)
+		boolean hasPictures = d.getTargets().stream().anyMatch(t -> t.getIcon() != null);
+		for (TargetRow t : d.getTargets())
 		{
 			box.add(target(t, hasPictures));
 		}
 		return box;
 	}
 
-	private JPanel target(Target t, boolean hasPictures)
+	private JPanel target(TargetRow t, boolean hasPictures)
 	{
 		JPanel box = new JPanel(new BorderLayout());
 		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		JPanel row = new JPanel(new BorderLayout(4, 0));
 		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		String objects = t.getObjects().size() > 1 ? " (" + t.getObjects().size() + ")" : "";
-		String name = t.getName() + objects;
-		JLabel icon = icon(icons.get(iconKey(t)));
+		String name = t.getName();
+		JLabel icon = icon(t.getIcon());
 		JCheckBox enabled = new JCheckBox(wrap(name, hasPictures ? TARGET_NAME_WIDTH : TARGET_NAME_WIDTH + ICON + 4),
 			t.isEnabled());
 		enabled.setName("enabled");
@@ -478,7 +487,7 @@ class PreHoverPanel extends PluginPanel
 	}
 
 	/** The target's own colours and label; each left at the default follows the plugin's settings. */
-	private JPanel styleSettings(Target t)
+	private JPanel styleSettings(TargetRow t)
 	{
 		Style s = t.getStyle();
 		Style d = defaults.get();
@@ -540,7 +549,7 @@ class PreHoverPanel extends PluginPanel
 	 * A button in the target's colour, or in the default one labelled "Default", that opens a picker; right of it, one
 	 * to go back to the default.
 	 */
-	private JPanel colorChooser(Target t, String name, String title, boolean alpha, Integer argb, int defaultArgb,
+	private JPanel colorChooser(TargetRow t, String name, String title, boolean alpha, Integer argb, int defaultArgb,
 		BiConsumer<Style, Integer> setter)
 	{
 		JPanel out = new JPanel(new BorderLayout(2, 0));
@@ -565,7 +574,7 @@ class PreHoverPanel extends PluginPanel
 		return out;
 	}
 
-	private void restyle(Target t, Consumer<Style> change)
+	private void restyle(TargetRow t, Consumer<Style> change)
 	{
 		Style style = t.getStyle().copy();
 		change.accept(style);
@@ -649,12 +658,13 @@ class PreHoverPanel extends PluginPanel
 	}
 
 	/** Null without a picture. An item's picture may still be loading: it shows once it has. */
-	private static JLabel icon(Image image)
+	private static JLabel icon(Picture picture)
 	{
-		if (image == null)
+		if (picture == null)
 		{
 			return null;
 		}
+		Image image = picture.image;
 		JLabel label = new JLabel();
 		label.setName("icon");
 		label.setPreferredSize(new Dimension(ICON, ICON));

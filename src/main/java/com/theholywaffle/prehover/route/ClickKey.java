@@ -41,6 +41,22 @@ public class ClickKey
 		return kind == Kind.WIDGET || kind == Kind.DIALOG || kind == Kind.PICK;
 	}
 
+	/** The click {@link #toString} wrote. */
+	public static ClickKey parse(String click)
+	{
+		String[] p = click.split(":", 3);
+		if (p.length < 3)
+		{
+			throw new IllegalArgumentException("bad click " + click);
+		}
+		Kind kind = Kind.valueOf(p[0]);
+		String option = p[2];
+		int at = option.lastIndexOf('@');
+		Tile location = kind == Kind.OBJECT && at >= 0 ? Tile.parse(option.substring(at + 1)) : null;
+		return new ClickKey(kind, Integer.parseInt(p[1]), location == null ? option : option.substring(0, at),
+			location);
+	}
+
 	@Override
 	public String toString()
 	{
