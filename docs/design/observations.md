@@ -187,9 +187,9 @@ RuneLite or the game changes.
 
 ## Live scenarios still to run
 
-Step 6 (side panel, import/export) and the aim margin are built and unit-tested but not yet confirmed in the game.
-`PreHoverPanelTest` covers scenarios 4–9 from the panel down to the stored config; in the game they still need a
-look at the real dialogs, clipboard and Swing thread.
+Steps 6 and 7 (side panel, suggestions, sets) and the aim margin are built and unit-tested but not yet confirmed in
+the game. `PreHoverPanelTest` and `RoutesMenuTest` cover scenarios 4–14 from the panel and menu down to the stored
+config; in the game they still need a look at the real dialogs, chat and Swing thread.
 
 Since then the landing area is solved on a raster and, while walking to a transition, the aim is redone only once
 the player has moved a quarter tile or 100 ms have passed. Scenario 1 checks the first; scenario 3's 2-tile walk
@@ -209,15 +209,23 @@ checks that the box still follows smoothly enough.
    should snap back to the old one.
 5. **Panel, untick and re-tick a target**: untick the shelves target and cast the cape: nothing is drawn. Re-tick it
    and cast again: it's back. The tick state should survive a client restart.
-6. **Panel, remove a target** with `x`, and check it no longer draws. Clicking `x` twice quickly must remove only
-   that one target.
-7. **Export, then Import**: Export, paste the clipboard into a text editor to check it's JSON, copy it back and
-   Import: the panel shows the same destinations and targets. Then copy some plain text and Import: an error shows
-   and nothing is lost.
+6. **Panel, delete a target** from its "⋯" menu, and check it no longer draws.
+7. **Suggestion**: with `Learn targets` on Suggest, arrive somewhere new 3 times and click the same object first each
+   time. Look for: one chat line on the third, nothing drawn on the next arrival, the chat line once more on that
+   arrival, an orange dot on the side panel button, and the panel opening on New with the suggestion. Add it there: it
+   draws from the next arrival. Shift-right-click → Pre-hover on another suggestion should do the same.
 8. **Reset landings** on a destination: its arrivals count drops to 0 and its targets stay; the next arrivals start
    a new histogram.
 9. **Forget** a destination (confirm the dialog): it and its targets are gone from the panel and stay gone after a
    restart. The next arrival there learns it again under a new name.
 10. **Plugin off and on** from the plugin list: the panel's sidebar button disappears and comes back, with
     everything still there.
+11. **Hide and dismiss**: Hide a suggestion (or a target): it's under Hidden and keeps not being suggested however
+    often it's clicked first. Restore brings it back on. Dismiss another: it's gone, and 3 more first clicks suggest it
+    again.
+12. **Mute and hide a place**: turn "Suggest objects here" off on a ladder destination: no more suggestions there; it's
+    under Hidden. Hide another place with targets: nothing draws on arrival there, and "Show here again" brings it back.
+13. **Sets**: make a set from a target's "⋯" menu, turn the chip off: that target stops drawing, others don't. Turn it
+    on again, then delete the set: the target stays and draws.
+14. **Same names**: the two "Magic Mushtree > Mushroom Meadow" rows say which Mushtree they start from.
 

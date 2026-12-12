@@ -2,16 +2,28 @@
 
 Goal: zero typing, no IDs. Most users should never open the panel.
 
-## 1. Learn by doing (default on)
+## 1. Learn by doing: suggestions (default)
 
-After an arrival, the first object option the player clicks within ~10 ticks is a candidate
-target for that destination. The candidate must be an object, not walking, an NPC or an item.
+Learning captures; the player decides. After an arrival, the first object option the player clicks within ~10 ticks
+counts for that destination. It must be an object, not walking, an NPC or an item.
 
-- After the **same** destination → object option has happened **3 times**, create a `LEARNED`
-  target and post one chat line: "Pre-Hover will now show *Bank booth* when you arrive at
-  *Ferox Enclave*." Chat lines are display-only, which is fine.
-- Learned targets are drawn the same way as manual ones and can be removed in the same way.
-- Setting: `Learn targets automatically` (on / off).
+- Each destination keeps its last 20 arrivals' first clicks. When the same object option is the first click after 3 of
+  them, it becomes a `SUGGESTED` target. A suggestion is never drawn.
+  - The window is a recency check, not a share: replaying the dev sessions showed a share rule (e.g. 60% of the last 5)
+    drops real targets at hubs like the POH, where the Nexus, a pendant and the exit portal are all regular first clicks.
+  - Clicks on an object that's already a target, in any state, don't count. A deleted target needs 3 fresh ones.
+- One chat line when it's made, while the player is at the object: "you usually click *X* first here. Add it under New
+  in the Pre-Hover side panel." The panel is the main way to take suggestions up; shift-right-click → Pre-hover works
+  too. It's repeated once on the next arrival there, then never again. Setting: `Suggestions in chat`.
+- A suggestion left alone for 10 more arrivals there, or 14 days, is dropped quietly, with its counts. It can come back.
+- Target states: `SUGGESTED` → `ON` ⇄ `OFF`, and `HIDDEN`. Hidden targets are kept, so learning never suggests them
+  again; restoring one turns it on. Dismissing a suggestion forgets it instead: the same clicks can suggest it again.
+- A destination can be muted ("Suggest objects here" off): no suggestions there, its objects still draw.
+- A destination can be hidden (its "⋯" → Hide): nothing is drawn or suggested there, its suggestions leave New and the
+  side panel button's dot, and shift-right-click offers nothing there. Arrivals are still learned, so it's recognised.
+  It's listed under Hidden with "Show here again".
+- Setting `Learn targets`: `Off` / `Suggest` (default) / `Show right away`, which skips the suggestion and draws the
+  target at once with a chat line.
 
 ## 2. Shift-right-click on an object (manual)
 
@@ -24,7 +36,11 @@ These entries are client-only, like Object Markers, and never sent to the server
   [landing-area.md](landing-area.md) for why groups matter.
 - `Pre-hover off`: turns the target off, as unticking it in the side panel does. Its entry then reads `Pre-hover`
   again, which turns it back on with its style.
-- Where several ways in land at the same place, the entries are for the one the player came by.
+- On a suggestion: `Pre-hover` takes it up (on) and `Pre-hover: hide` hides it. On a hidden target, `Pre-hover`
+  restores it.
+- Where several ways in land at the same place, the entries are for the one the player came by. Each entry names it
+  in grey after the object, by its name after the last pick to keep the menu narrow: "Pre-hover Redwood
+  birdhouse (via Mushroom Meadow)", "Pre-hover Altar of the Occult (via Teleport to House)".
 - If you're not at a known destination but a transition ended less than 5 minutes ago, link the
   object to that transition's destination. Otherwise don't show the entries.
 
@@ -32,24 +48,51 @@ Adding a target also takes its geometry snapshot (case B in [projection.md](proj
 
 ## 3. Side panel (NavigationButton)
 
-For overview and cleanup, not the main flow:
+The panel is narrow (~225 px), so every row keeps one control beside its name and moves the rest into a "⋯" menu.
 
+- Three tabs: **Shown** (targets that are on or off), **New (n)** (suggestions) and **Hidden** (hidden targets and muted
+  destinations). New and Hidden open with a one-line note on what they hold; Hidden's says its objects are never drawn
+  and never suggested again. Every button and menu entry whose effect isn't obvious from its name says it in a tooltip,
+  above all how Hide (never suggested again) differs from Dismiss and Delete (can be suggested again).
 - Destinations listed by name, with the item or spell of their way in, or a picture of the object that starts the
   route. Object pictures are learned when the route is used. Auto-named from the clicks
   that led there: the thing clicked, its option when that says more ("Ardougne cloak 4 (Farm Teleport)"), and any menu
-  pick ("Portal Nexus > Catherby"; the RuneScape font has no arrows). Its "⋯" menu renames it. The way in shows as the name's tooltip.
-- Only destinations with a target show. The rest are still learned, and show once they get one.
-- Per destination: its targets with wrapped names, an enable toggle, and a remove button. Rows share a picture
-  column when any target has a picture. Each picture is drawn
-  from the object's current model and materials. It updates when the object is seen again or changes form in the
-  loaded scene. The object's map icon can stand in until a model is available.
-  Its "⋯" menu (the only button on its header, to leave the narrow panel's width to the name) renames it, resets its
-  landings or deletes it. Resetting and deleting require confirmation. No landing stats.
-- Per target, behind a toggle: highlight colour, label on/off, label colour and label position. Each starts at
+  pick ("Portal Nexus > Catherby"; the RuneScape font has no arrows). The way in shows as the name's tooltip.
+- Two destinations with the same name (one Mushtree pick from two Mushtrees) get a small "from *place*" line: the name
+  of the destination landed on most near the object their way in starts at, after its last pick. One named by a pick
+  wins, since that names the place ("House on the Hill" over "Digsite Pendant (Fossil Island)").
+- A click on a destination's header folds it to one line with its target count, kept across refreshes. Its "⋯" menu
+  renames it, turns suggestions there off or on, hides it, resets its landings or deletes it. Resetting and deleting require
+  confirmation. No landing stats.
+- Per target on Shown: picture, a checkbox (on/off) with the wrapped name, and a "⋯" menu: Style, Sets, Hide, Delete.
+  Delete forgets it (it can be suggested again); Hide keeps it under Hidden.
+- New: suggestions per destination, most arrived at first, each with Add, Hide (never suggest
+  again, kept under Hidden) and Dismiss (forget it; it can come back); "Dismiss all" above them.
+  Opening the panel while there are unseen suggestions selects New and marks them seen.
+- The side panel button gets an orange dot while there are unseen suggestions. Changing the button closes its panel, so
+  the dot only changes while the panel is closed.
+- Hidden: hidden targets with Restore, muted destinations with "Suggest here again", and hidden destinations with
+  "Show here again".
+- Per target, under Style: highlight colour, label on/off, label colour and label position. Each starts at
   the default, which follows the global setting and shows its value ("Default (Show)", a button in the default
-  colour). The label colour and position are hidden while the label is. Stored in the target (`Style`), so it travels with the routes in the
-  RuneLite profile (synced across machines like any config) and in exports.
-- Import/export of everything as a JSON string on the clipboard, for sharing setups.
+  colour). The label colour and position are hidden while the label is. Stored in the target (`Style`), so it travels
+  with the routes in the RuneLite profile (synced across machines like any config).
+- A "Getting started" card tops Shown on first launch: three short lines (what lands in New; add there or
+  shift-right-click → Pre-hover; Hide = never suggested again). Its × turns off the `Show getting started` setting, which brings it back. It replaces
+  Shown's empty-state text while it's there.
+- No import/export for now.
+
+### Sets
+
+Named groups the player turns on and off together ("Bossing", "Skilling"). A target can be in several.
+
+- A target is drawn when it's on and either in no set, or in at least one set that's on. Sets only ever hide, so a
+  player who never makes one sees no difference.
+- Made from a target's "⋯" → Sets → New set…; the same submenu adds it to or takes it out of each set. The set chips
+  show above the tabs only once a set exists: a click turns one on or off, right-click renames or deletes it. Deleting a
+  set keeps its targets.
+- Learning ignores sets: a taken-up suggestion is in no set, so it always shows.
+- A target that's on but hidden by its sets has a grey name and says why in its tooltip.
 
 ## 4. Global settings
 

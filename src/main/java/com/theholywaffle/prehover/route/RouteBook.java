@@ -27,14 +27,20 @@ public class RouteBook
 	static final int MAX_DESTINATIONS = 200;
 	/** Arrivals before a trigger it keeps separate landings for. */
 	static final int MAX_WAYS_IN = 8;
-	/** The same first object click after arriving this many times makes it a learned target. */
+	/** The same first object click after this many of a destination's last {@link #LEARN_WINDOW} arrivals is suggested. */
 	public static final int LEARN_AFTER = 3;
+	static final int LEARN_WINDOW = 20;
+	/** A suggestion left alone for this many arrivals at its destination, or this long, is dropped. */
+	static final int SUGGESTION_ARRIVALS = 10;
+	static final long SUGGESTION_MS = 14L * 24 * 60 * 60 * 1000;
 	public static final String CHAIN_SEPARATOR = " > ";
 
 	@Getter
 	private List<Destination> destinations = new ArrayList<>();
 	@Getter
 	private List<Target> targets = new ArrayList<>();
+	@Getter
+	private List<TargetSet> sets = new ArrayList<>();
 	private int nextId = 1;
 
 	@Value
@@ -110,7 +116,11 @@ public class RouteBook
 			{
 				noWayIn.add(d.getId());
 			}
-			d.setFirstClicks(orEmpty(d.getFirstClicks(), "first click"));
+			if (d.getFirstClickArrivals() == null)
+			{
+				d.setFirstClickArrivals(new LinkedHashMap<>());
+			}
+			d.getFirstClickArrivals().values().removeIf(arrivals -> arrivals == null);
 			d.setGround(orEmpty(d.getGround(), "ground height"));
 			if (d.getBlocked() == null)
 			{
@@ -143,7 +153,30 @@ public class RouteBook
 			{
 				t.setStyle(new Style());
 			}
+			if (t.getState() == null)
+			{
+				t.setState(Target.State.ON);
+			}
+			if (t.getSets() == null)
+			{
+				t.setSets(new LinkedHashSet<>());
+			}
 			nextId = Math.max(nextId, t.getId() + 1);
+		}
+		if (sets == null)
+		{
+			sets = new ArrayList<>();
+		}
+		sets.removeIf(s -> s == null || s.getName() == null);
+		Set<Integer> setIds = new HashSet<>();
+		for (TargetSet s : sets)
+		{
+			setIds.add(s.getId());
+			nextId = Math.max(nextId, s.getId() + 1);
+		}
+		for (Target t : targets)
+		{
+			t.getSets().retainAll(setIds);
 		}
 		// Only ever reached by clicks that can't lead anywhere, and nothing to show there.
 		noWayIn.removeIf(id -> targets.stream().anyMatch(t -> t.getDestinationId() == id));
@@ -204,8 +237,12 @@ public class RouteBook
 			destinations.add(split);
 			for (Target t : shown)
 			{
-				targets.add(new Target(nextId++, split.getId(), t.getName(), t.getOption(), t.getSource(),
-					t.isEnabled(), copy(t.getObjects()), t.getStyle().copy(), t.getIcon()));
+				Target c = new Target(nextId++, split.getId(), t.getName(), t.getOption(), t.getSource(), t.getState(),
+					copy(t.getObjects()));
+				c.setStyle(t.getStyle().copy());
+				c.setIcon(t.getIcon());
+				c.setSets(new LinkedHashSet<>(t.getSets()));
+				targets.add(c);
 			}
 		}
 		Map<String, Integer> own = d.getTriggers().get(waysIn.get(0)).getLandings();
@@ -425,6 +462,46 @@ public class RouteBook
 		return out;
 	}
 
+	/**
+	 * Where {@code d}'s way in starts, when it starts at an object: the name of the destination most landed near it,
+	 * after its last pick ("Verdant Valley"). One named by a pick wins, as that names the place. Null when unknown.
+	 */
+	public String origin(Destination d)
+	{
+		String wayIn = d.wayIn();
+		ClickKey root = wayIn == null ? null : clicks(wayIn).get(0);
+		if (root == null || root.getLocation() == null)
+		{
+			return null;
+		}
+		Destination best = null;
+		for (Destination near : destinationsNear(root.getLocation()))
+		{
+			if (near == d)
+			{
+				continue;
+			}
+			boolean picked = near.getName().contains(CHAIN_SEPARATOR);
+			boolean bestPicked = best != null && best.getName().contains(CHAIN_SEPARATOR);
+			if (best == null || picked && !bestPicked || picked == bestPicked && near.arrivals() > best.arrivals())
+			{
+				best = near;
+			}
+		}
+		if (best == null)
+		{
+			return null;
+		}
+		return shortName(best.getName());
+	}
+
+	/** A destination's name after its last pick: "Portal Nexus > Weiss" → "Weiss". */
+	public static String shortName(String name)
+	{
+		int pick = name.lastIndexOf(CHAIN_SEPARATOR);
+		return pick < 0 ? name : name.substring(pick + CHAIN_SEPARATOR.length());
+	}
+
 	public Destination destination(int id)
 	{
 		for (Destination d : destinations)
@@ -527,12 +604,28 @@ public class RouteBook
 		return out.isEmpty() ? new LinkedHashMap<>(d.getLandings()) : out;
 	}
 
+	/**
+	 * The targets to draw at {@code d}: on, and in a set that's on unless they're in none. None when {@code d} is
+	 * hidden.
+	 */
 	public List<Target> targetsAt(Destination d)
+	{
+		if (d.isHidden())
+		{
+			return new ArrayList<>();
+		}
+		List<Target> out = targetsOf(d);
+		out.removeIf(t -> !shown(t));
+		return out;
+	}
+
+	/** All of {@code d}'s targets, in any state. */
+	public List<Target> targetsOf(Destination d)
 	{
 		List<Target> out = new ArrayList<>();
 		for (Target t : targets)
 		{
-			if (t.getDestinationId() == d.getId() && t.isEnabled())
+			if (t.getDestinationId() == d.getId())
 			{
 				out.add(t);
 			}
@@ -540,33 +633,149 @@ public class RouteBook
 		return out;
 	}
 
-	/**
-	 * Counts the first object click after arriving at {@code d}. Returns the new target once the same one has been
-	 * clicked first {@link #LEARN_AFTER} times, else null. Its snapshot is still to be taken. {@code objectId} is the
-	 * ID the scene knows the clicked object by, which for a multiloc isn't the click's.
-	 */
-	public Target firstClick(Destination d, ClickKey click, int objectId, String name)
+	public boolean hasUnseenSuggestions()
 	{
-		String key = click + "|" + name;
-		int n = d.getFirstClicks().merge(key, 1, Integer::sum);
-		if (n < LEARN_AFTER || targetWith(d, objectId, click.getLocation()) != null)
+		return suggestions().stream().anyMatch(t -> !t.isSeen());
+	}
+
+	/** Puts {@code t} in the set, or takes it out; a set that's gone is left alone. */
+	public void setInSet(Target t, int setId, boolean in)
+	{
+		if (!in)
+		{
+			t.getSets().remove(setId);
+		}
+		else if (set(setId) != null)
+		{
+			t.getSets().add(setId);
+		}
+	}
+
+	public boolean shown(Target t)
+	{
+		if (t.getState() != Target.State.ON)
+		{
+			return false;
+		}
+		if (t.getSets().isEmpty())
+		{
+			return true;
+		}
+		for (TargetSet s : sets)
+		{
+			if (s.isOn() && t.getSets().contains(s.getId()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Counts the first object click after the latest arrival at {@code d}. Returns a new target once the same one was
+	 * clicked first after {@link #LEARN_AFTER} of the last {@link #LEARN_WINDOW} arrivals there and isn't known in any
+	 * state, else null: a suggestion, or on with {@code suggest} false. Its snapshot is still to be taken.
+	 * {@code objectId} is the ID the scene knows the clicked object by, which for a multiloc isn't the click's.
+	 */
+	public Target firstClick(Destination d, ClickKey click, int objectId, String name, boolean suggest, long now)
+	{
+		// Clicks on a known object don't count, so a deleted one needs as many again.
+		if (d.isMuted() || d.isHidden() || targetWith(d, objectId, click.getLocation()) != null)
 		{
 			return null;
 		}
-		d.getFirstClicks().remove(key);
+		int arrival = d.arrivals();
+		Map<String, List<Integer>> recent = d.getFirstClickArrivals();
+		recent.values().forEach(arrivals -> arrivals.removeIf(a -> a <= arrival - LEARN_WINDOW));
+		recent.values().removeIf(List::isEmpty);
+		String key = click + "|" + name;
+		List<Integer> arrivals = recent.computeIfAbsent(key, k -> new ArrayList<>());
+		if (!arrivals.contains(arrival))
+		{
+			arrivals.add(arrival);
+		}
+		if (arrivals.size() < LEARN_AFTER)
+		{
+			return null;
+		}
+		recent.remove(key);
 		List<ObjectSnapshot> objects = new ArrayList<>();
 		objects.add(new ObjectSnapshot(objectId, click.getLocation()));
-		Target t = new Target(nextId++, d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects,
-			new Style(), null);
+		Target t = new Target(nextId++, d.getId(), name, click.getOption(), Target.Source.LEARNED,
+			suggest ? Target.State.SUGGESTED : Target.State.ON, objects);
+		t.setSuggestedMs(now);
+		t.setSuggestedAfter(d.arrivals());
 		targets.add(t);
 		return t;
+	}
+
+	/**
+	 * Drops suggestions left alone for {@link #SUGGESTION_ARRIVALS} arrivals or {@link #SUGGESTION_MS}; the same
+	 * clicks can suggest them again. Returns whether any went.
+	 */
+	public boolean expireSuggestions(long now)
+	{
+		return targets.removeIf(t ->
+		{
+			if (t.getState() != Target.State.SUGGESTED)
+			{
+				return false;
+			}
+			Destination d = destination(t.getDestinationId());
+			return d == null || d.arrivals() - t.getSuggestedAfter() >= SUGGESTION_ARRIVALS
+				|| now - t.getSuggestedMs() >= SUGGESTION_MS;
+		});
+	}
+
+	/** Suggestions, but those at hidden destinations. */
+	public List<Target> suggestions()
+	{
+		List<Target> out = new ArrayList<>();
+		for (Target t : targets)
+		{
+			Destination d = t.getState() == Target.State.SUGGESTED ? destination(t.getDestinationId()) : null;
+			if (d != null && !d.isHidden())
+			{
+				out.add(t);
+			}
+		}
+		return out;
+	}
+
+	public TargetSet addSet(String name)
+	{
+		TargetSet s = new TargetSet(nextId++, name, true);
+		sets.add(s);
+		return s;
+	}
+
+	public TargetSet set(int id)
+	{
+		for (TargetSet s : sets)
+		{
+			if (s.getId() == id)
+			{
+				return s;
+			}
+		}
+		return null;
+	}
+
+	/** Removes {@code s}; its targets stay, in their other sets or in none. */
+	public void removeSet(TargetSet s)
+	{
+		sets.remove(s);
+		for (Target t : targets)
+		{
+			t.getSets().remove(s.getId());
+		}
 	}
 
 	/** Adds a target the player picked by hand: one object or a group. */
 	public Target addManual(Destination d, String name, List<ObjectSnapshot> objects)
 	{
-		Target t = new Target(nextId++, d.getId(), name, null, Target.Source.MANUAL, true, new ArrayList<>(objects),
-			new Style(), null);
+		Target t = new Target(nextId++, d.getId(), name, null, Target.Source.MANUAL, Target.State.ON,
+			new ArrayList<>(objects));
 		targets.add(t);
 		return t;
 	}
@@ -617,6 +826,8 @@ public class RouteBook
 		d.setStandIn(null);
 		d.getGround().clear();
 		d.getBlocked().clear();
+		// Counted by arrival, which starts over.
+		d.getFirstClickArrivals().clear();
 	}
 
 	/** Removes {@code d} and its targets. */

@@ -12,6 +12,7 @@ import net.runelite.client.config.Units;
 public interface PreHoverConfig extends Config
 {
 	String GROUP = "pre-hover";
+	String GUIDE_KEY = "showGuide";
 
 	@Alpha
 	@ConfigItem(
@@ -75,13 +76,24 @@ public interface PreHoverConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "learnTargets",
-		name = "Learn targets automatically",
-		description = "After the same object is the first thing you click after arriving somewhere "
-			+ "3 times, show it during that transition from then on",
+		keyName = "learning",
+		name = "Learn targets",
+		description = "When the same object is the first thing you click after arriving somewhere 3 times, suggest it"
+			+ " in the side panel, or show it during that transition from then on",
 		position = 5
 	)
-	default boolean learnTargets()
+	default LearnMode learning()
+	{
+		return LearnMode.SUGGEST;
+	}
+
+	@ConfigItem(
+		keyName = "suggestInChat",
+		name = "Suggestions in chat",
+		description = "Say in chat when an object is suggested, while you're at it",
+		position = 6
+	)
+	default boolean suggestInChat()
 	{
 		return true;
 	}
@@ -91,10 +103,21 @@ public interface PreHoverConfig extends Config
 		keyName = "minArrivals",
 		name = "Arrivals before predicting",
 		description = "How many times a click must have led to the same place before Pre-Hover predicts it",
-		position = 6
+		position = 7
 	)
 	default int minArrivals()
 	{
 		return 1;
+	}
+
+	@ConfigItem(
+		keyName = GUIDE_KEY,
+		name = "Show getting started",
+		description = "Show a short guide at the top of the side panel",
+		position = 8
+	)
+	default boolean showGuide()
+	{
+		return true;
 	}
 }

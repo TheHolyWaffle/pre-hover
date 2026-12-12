@@ -11,10 +11,8 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import lombok.extern.slf4j.Slf4j;
 
 /** Carries out the side panel's changes to the routes on the client thread, and sends the panel copies of them. */
-@Slf4j
 final class PanelActions implements PreHoverPanel.Actions
 {
 	private final Gson gson;
@@ -24,14 +22,15 @@ final class PanelActions implements PreHoverPanel.Actions
 	private final Runnable routesChanged;
 	/** The panel's pictures for a book, by {@link PreHoverPanel#iconKey}; called on the client thread. */
 	private final Function<RouteBook, Map<String, Image>> icons;
+	/** Told whether there are suggestions the player hasn't seen, on the Swing thread. */
+	private final Consumer<Boolean> unseenSuggestions;
 	private Routes routes;
 	private PreHoverPanel panel;
-	/** The routes as JSON at the last change, for export from the Swing thread. */
-	private volatile String json;
 
 	PanelActions(Gson gson, Executor clientThread, Executor swing, Runnable routesChanged,
-		Function<RouteBook, Map<String, Image>> icons)
+		Function<RouteBook, Map<String, Image>> icons, Consumer<Boolean> unseenSuggestions)
 	{
+		this.unseenSuggestions = unseenSuggestions;
 		this.gson = gson;
 		this.clientThread = clientThread;
 		this.swing = swing;
@@ -54,16 +53,20 @@ final class PanelActions implements PreHoverPanel.Actions
 	/** Sends the panel a copy of the routes stored as {@code routesJson}. Client thread. */
 	void refresh(String routesJson)
 	{
-		json = routesJson;
 		RouteBook copy = gson.fromJson(routesJson, RouteBook.class);
 		Map<String, Image> pictures = icons.apply(copy);
-		swing.execute(() -> panel.show(copy, pictures));
+		boolean unseen = copy.hasUnseenSuggestions();
+		swing.execute(() ->
+		{
+			panel.show(copy, pictures);
+			unseenSuggestions.accept(unseen);
+		});
 	}
 
 	@Override
-	public void setEnabled(int targetId, boolean enabled)
+	public void setState(int targetId, Target.State state)
 	{
-		changeTarget(targetId, t -> t.setEnabled(enabled));
+		changeTarget(targetId, t -> t.setState(state));
 	}
 
 	@Override
@@ -97,6 +100,60 @@ final class PanelActions implements PreHoverPanel.Actions
 		change(() -> routes.getBook().destination(destinationId), d -> d.setName(name), false);
 	}
 
+	@Override
+	public void setMuted(int destinationId, boolean muted)
+	{
+		change(() -> routes.getBook().destination(destinationId), d -> d.setMuted(muted), false);
+	}
+
+	@Override
+	public void setHidden(int destinationId, boolean hidden)
+	{
+		changeDestination(destinationId, d -> d.setHidden(hidden));
+	}
+
+	@Override
+	public void dismissSuggestions()
+	{
+		change(() -> routes.getBook(), b -> b.suggestions().forEach(b::remove), false);
+	}
+
+	@Override
+	public void suggestionsSeen()
+	{
+		change(() -> routes.getBook(), b -> b.suggestions().forEach(t -> t.setSeen(true)), false);
+	}
+
+	@Override
+	public void addSet(String name, int targetId)
+	{
+		changeTarget(targetId, t -> t.getSets().add(routes.getBook().addSet(name).getId()));
+	}
+
+	@Override
+	public void setInSet(int targetId, int setId, boolean in)
+	{
+		changeTarget(targetId, t -> routes.getBook().setInSet(t, setId, in));
+	}
+
+	@Override
+	public void setSetOn(int setId, boolean on)
+	{
+		change(() -> routes.getBook().set(setId), s -> s.setOn(on), true);
+	}
+
+	@Override
+	public void renameSet(int setId, String name)
+	{
+		change(() -> routes.getBook().set(setId), s -> s.setName(name), false);
+	}
+
+	@Override
+	public void removeSet(int setId)
+	{
+		change(() -> routes.getBook().set(setId), s -> routes.getBook().removeSet(s), true);
+	}
+
 	private void changeTarget(int id, Consumer<Target> change)
 	{
 		change(() -> routes.getBook().target(id), change, true);
@@ -125,32 +182,5 @@ final class PanelActions implements PreHoverPanel.Actions
 			}
 			routes.save();
 		});
-	}
-
-	@Override
-	public String export()
-	{
-		return json == null ? "{}" : json;
-	}
-
-	@Override
-	public String importJson(String imported)
-	{
-		RouteBook book;
-		try
-		{
-			book = RouteBook.fromJson(gson, imported);
-		}
-		catch (IllegalArgumentException e)
-		{
-			log.debug("Rejected import", e);
-			return "That isn't a Pre-Hover export.";
-		}
-		clientThread.execute(() ->
-		{
-			routesChanged.run();
-			routes.replace(book);
-		});
-		return null;
 	}
 }

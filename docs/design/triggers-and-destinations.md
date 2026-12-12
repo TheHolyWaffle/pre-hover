@@ -71,7 +71,10 @@
 ```
 Destination { id, name, iconItemId, iconSpriteId, plane, landingTiles: {WorldPoint: count},
               triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}}} }
-Target      { destinationId, name, objects: [ObjectSnapshot], option, style, enabled, source: MANUAL|LEARNED }
+Destination { ..., firstClickArrivals: {click: [arrival]}, muted }
+Target      { id, destinationId, name, objects: [ObjectSnapshot], option, style, sets: [setId],
+              state: SUGGESTED|ON|OFF|HIDDEN, source: MANUAL|LEARNED, suggestedMs, suggestedAfter, seen, mentions }
+TargetSet   { id, name, on }
 ObjectSnapshot { objectId, worldPoint, orientation, hull: [[dx, dy, dz]...] }
 ```
 

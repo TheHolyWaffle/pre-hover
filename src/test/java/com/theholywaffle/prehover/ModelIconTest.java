@@ -172,10 +172,13 @@ public class ModelIconTest
 		routes.sceneLoading();
 		routes.landed(new Arrival(List.of(root), from, landing, 1, Arrival.Reason.LOADING, 1, null));
 		assertNotNull(ModelIcon.read(saved.getIcon()));
-		RouteBook copy = RouteBook.fromJson(gson, gson.toJson(routes.getBook()));
+		ConfigManager restarted = mock(ConfigManager.class);
+		when(restarted.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY))
+			.thenReturn(gson.toJson(routes.getBook()));
+		routes = new Routes(client, mock(PreHoverConfig.class), restarted, gson, null, json -> { }, a -> { });
+		RouteBook copy = routes.getBook();
 		assertEquals(saved.getIcon(), copy.destination(saved.getId()).getIcon());
 
-		routes.replace(copy);
 		when(view.getScene()).thenReturn(scene);
 		routes.clicked(new MenuOptionClicked(click));
 		routes.landed(new Arrival(List.of(root), from, landing, 2, Arrival.Reason.LOADING, 1, null));

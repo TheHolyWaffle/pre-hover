@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
+import com.theholywaffle.prehover.route.Arrival;
 import com.theholywaffle.prehover.route.ClickKey;
 import com.theholywaffle.prehover.route.Target;
 import java.util.ArrayList;
@@ -19,16 +20,19 @@ import net.runelite.api.Scene;
 import net.runelite.api.Tile;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -84,7 +88,8 @@ public class RoutesMenuTest
 
 		routes = new Routes(client, null, mock(ConfigManager.class), new Gson(), null, json -> { }, a -> { });
 		routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null)), null, null,
-			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE), 3);
+			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE), 3)
+			.setName("Portal Nexus > Weiss");
 	}
 
 	private void altarAt(int sceneX, int sceneY)
@@ -109,6 +114,13 @@ public class RoutesMenuTest
 		when(examine.getTarget()).thenReturn("<col=ffff>Altar of the Occult");
 		menu.add(walk);
 		menu.add(examine);
+	}
+
+	private static String target(MenuEntry e)
+	{
+		ArgumentCaptor<String> target = ArgumentCaptor.forClass(String.class);
+		verify(e).setTarget(target.capture());
+		return target.getValue();
 	}
 
 	private static String option(MenuEntry e)
@@ -136,6 +148,7 @@ public class RoutesMenuTest
 		assertEquals("Pre-hover", option(created.get(0)));
 		// Right above Examine.
 		assertEquals(List.of(2), createdAt);
+		assertEquals("<col=ffff>Altar of the Occult<col=a0a0a0> (via Weiss)", target(created.get(0)));
 
 		click(created.get(0));
 		Target t = routes.getBook().getTargets().get(0);
@@ -147,14 +160,86 @@ public class RoutesMenuTest
 		assertEquals("Pre-hover off", option(created.get(0)));
 		click(created.get(0));
 		assertEquals(List.of(t), routes.getBook().getTargets());
-		assertFalse(t.isEnabled());
+		assertEquals(Target.State.OFF, t.getState());
 
 		created.clear();
 		routes.menuOpened();
 		assertEquals(1, created.size());
 		assertEquals("Pre-hover", option(created.get(0)));
 		click(created.get(0));
-		assertTrue(t.isEnabled());
+		assertEquals(Target.State.ON, t.getState());
+	}
+
+	/** Lands where the altar is, as after casting a teleport, and venerates it. */
+	private void arriveAndVenerate()
+	{
+		ClickKey cast = new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null);
+		com.theholywaffle.prehover.route.Tile landing =
+			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE);
+		routes.landed(new Arrival(List.of(cast), null, landing, 0, Arrival.Reason.JUMP, 3, null));
+		MenuEntry venerate = mock(MenuEntry.class);
+		when(venerate.getType()).thenReturn(MenuAction.GAME_OBJECT_FIRST_OPTION);
+		when(venerate.getIdentifier()).thenReturn(FORM);
+		when(venerate.getOption()).thenReturn("Venerate");
+		when(venerate.getTarget()).thenReturn("<col=ffff>Altar of the Occult");
+		when(venerate.getParam0()).thenReturn(10);
+		when(venerate.getParam1()).thenReturn(20);
+		routes.clicked(new MenuOptionClicked(venerate));
+	}
+
+	@Test
+	public void learningSuggestsInChatTwiceAndTheMenuTakesItUpOrHidesIt()
+	{
+		PreHoverConfig config = mock(PreHoverConfig.class);
+		when(config.learning()).thenReturn(LearnMode.SUGGEST);
+		when(config.suggestInChat()).thenReturn(true);
+		ChatMessageManager chat = mock(ChatMessageManager.class);
+		routes = new Routes(client, config, mock(ConfigManager.class), new Gson(), chat, json -> { }, a -> { });
+		altarAt(10, 20);
+		for (int i = 0; i < 3; i++)
+		{
+			arriveAndVenerate();
+		}
+		Target t = routes.getBook().getTargets().get(0);
+		assertEquals(Target.State.SUGGESTED, t.getState());
+		assertEquals(BASE, t.getObjects().get(0).getObjectId());
+		verify(chat, times(1)).queue(any());
+		// Once more on the next arrival, then never again.
+		arriveAndVenerate();
+		arriveAndVenerate();
+		verify(chat, times(2)).queue(any());
+
+		examine(10, 20);
+		routes.menuOpened();
+		assertEquals(2, created.size());
+		assertEquals("Pre-hover: hide", option(created.get(0)));
+		assertEquals("Pre-hover", option(created.get(1)));
+		click(created.get(1));
+		assertEquals(Target.State.ON, t.getState());
+
+		t.setState(Target.State.SUGGESTED);
+		created.clear();
+		routes.menuOpened();
+		click(created.get(0));
+		assertEquals(Target.State.HIDDEN, t.getState());
+		created.clear();
+		routes.menuOpened();
+		assertEquals(List.of("Pre-hover"), List.of(option(created.get(0))));
+		assertEquals(1, created.size());
+	}
+
+	@Test
+	public void learningOffLearnsNothing()
+	{
+		PreHoverConfig config = mock(PreHoverConfig.class);
+		when(config.learning()).thenReturn(LearnMode.OFF);
+		routes = new Routes(client, config, mock(ConfigManager.class), new Gson(), null, json -> { }, a -> { });
+		altarAt(10, 20);
+		for (int i = 0; i < 5; i++)
+		{
+			arriveAndVenerate();
+		}
+		assertTrue(routes.getBook().getTargets().isEmpty());
 	}
 
 	@Test
@@ -171,6 +256,16 @@ public class RoutesMenuTest
 		assertEquals("Pre-hover all", option(created.get(1)));
 		click(created.get(1));
 		assertEquals(2, routes.getBook().getTargets().get(0).getObjects().size());
+	}
+
+	@Test
+	public void nothingAtAHiddenDestination()
+	{
+		routes.getBook().getDestinations().get(0).setHidden(true);
+		altarAt(10, 20);
+		examine(10, 20);
+		routes.menuOpened();
+		assertEquals(List.of(), created);
 	}
 
 	@Test

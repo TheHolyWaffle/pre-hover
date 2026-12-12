@@ -7,6 +7,7 @@ import java.util.Set;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -211,24 +212,242 @@ public class RouteBookTest
 		assertEquals(new Tile(1232, 3755, 1), book.predict(List.of(ladder), null, 1).getDeparture());
 	}
 
+	private static final Tile GUILD = new Tile(1248, 3726, 0);
+	private static final ClickKey BOOTH = new ClickKey(ClickKey.Kind.OBJECT, 10355, "Bank", new Tile(1253, 3741, 0));
+
+	/** Arrives at the guild by cape and clicks the booth first; returns what that learned. */
+	private static Target arriveAndClickBooth(RouteBook book, boolean suggest, long now)
+	{
+		Destination d = book.record(List.of(CAPE), null, null, GUILD, 3);
+		return book.firstClick(d, BOOTH, BOOTH.getId(), "Bank booth", suggest, now);
+	}
+
 	@Test
-	public void sameFirstClickThreeTimesBecomesATarget()
+	public void sameFirstClickAfterThreeArrivalsIsSuggestedNotShown()
 	{
 		RouteBook book = new RouteBook();
-		Destination d = book.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3);
-		ClickKey booth = new ClickKey(ClickKey.Kind.OBJECT, 10355, "Bank", new Tile(1253, 3741, 0));
-		assertNull(book.firstClick(d, booth, booth.getId(), "Bank booth"));
-		assertNull(book.firstClick(d, booth, booth.getId(), "Bank booth"));
-		Target t = book.firstClick(d, booth, booth.getId(), "Bank booth");
+		assertNull(arriveAndClickBooth(book, true, 0));
+		assertNull(arriveAndClickBooth(book, true, 0));
+		Target t = arriveAndClickBooth(book, true, 0);
 		assertNotNull(t);
 		assertEquals(Target.Source.LEARNED, t.getSource());
-		assertEquals(List.of(t), book.targetsAt(d));
+		assertEquals(Target.State.SUGGESTED, t.getState());
+		Destination d = book.destination(t.getDestinationId());
+		assertTrue(book.targetsAt(d).isEmpty());
+		assertEquals(List.of(t), book.suggestions());
 		for (int i = 0; i < 3; i++)
 		{
-			assertNull(book.firstClick(d, booth, booth.getId(), "Bank booth"));
+			assertNull(arriveAndClickBooth(book, true, 0));
 		}
 		assertEquals(1, book.getTargets().size());
 		assertEquals(List.of(new ObjectSnapshot(10355, new Tile(1253, 3741, 0))), t.getObjects());
+	}
+
+	@Test
+	public void showRightAwayLearnsATargetThatsOn()
+	{
+		RouteBook book = new RouteBook();
+		arriveAndClickBooth(book, false, 0);
+		arriveAndClickBooth(book, false, 0);
+		Target t = arriveAndClickBooth(book, false, 0);
+		assertEquals(Target.State.ON, t.getState());
+		assertEquals(List.of(t), book.targetsAt(book.destination(t.getDestinationId())));
+	}
+
+	@Test
+	public void clicksCountOncePerArrival()
+	{
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(CAPE), null, null, GUILD, 3);
+		for (int i = 0; i < 5; i++)
+		{
+			assertNull(book.firstClick(d, BOOTH, BOOTH.getId(), "Bank booth", true, 0));
+		}
+	}
+
+	@Test
+	public void onlyRecentArrivalsCount()
+	{
+		RouteBook book = new RouteBook();
+		arriveAndClickBooth(book, true, 0);
+		arriveAndClickBooth(book, true, 0);
+		for (int i = 0; i < RouteBook.LEARN_WINDOW - 1; i++)
+		{
+			book.record(List.of(CAPE), null, null, GUILD, 3);
+		}
+		assertNull(arriveAndClickBooth(book, true, 0));
+		assertNull(arriveAndClickBooth(book, true, 0));
+		assertNotNull(arriveAndClickBooth(book, true, 0));
+	}
+
+	@Test
+	public void aHiddenObjectIsNeverSuggestedAgainButADeletedOneCanBe()
+	{
+		RouteBook book = new RouteBook();
+		Target t = null;
+		while (t == null)
+		{
+			t = arriveAndClickBooth(book, true, 0);
+		}
+		t.setState(Target.State.HIDDEN);
+		for (int i = 0; i < 10; i++)
+		{
+			assertNull(arriveAndClickBooth(book, true, 0));
+		}
+		book.remove(t);
+		assertNull(arriveAndClickBooth(book, true, 0));
+		assertNull(arriveAndClickBooth(book, true, 0));
+		assertNotNull(arriveAndClickBooth(book, true, 0));
+	}
+
+	@Test
+	public void aMutedDestinationSuggestsNothing()
+	{
+		RouteBook book = new RouteBook();
+		book.record(List.of(CAPE), null, null, GUILD, 3).setMuted(true);
+		for (int i = 0; i < 5; i++)
+		{
+			assertNull(arriveAndClickBooth(book, true, 0));
+		}
+	}
+
+	@Test
+	public void aHiddenDestinationDrawsAndSuggestsNothing()
+	{
+		RouteBook book = new RouteBook();
+		Target suggested = null;
+		while (suggested == null)
+		{
+			suggested = arriveAndClickBooth(book, true, 0);
+		}
+		Destination d = book.destination(suggested.getDestinationId());
+		Target shelves = book.addManual(d, "Shelves", List.of(new ObjectSnapshot(1, GUILD)));
+		d.setHidden(true);
+		assertTrue(book.targetsAt(d).isEmpty());
+		assertTrue(book.suggestions().isEmpty());
+		assertTrue(!book.hasUnseenSuggestions());
+		suggested.setState(Target.State.ON);
+		book.remove(suggested);
+		for (int i = 0; i < 5; i++)
+		{
+			assertNull(arriveAndClickBooth(book, true, 0));
+		}
+		d.setHidden(false);
+		assertEquals(List.of(shelves), book.targetsAt(d));
+	}
+
+	@Test
+	public void suggestionsLeftAloneExpire()
+	{
+		RouteBook book = new RouteBook();
+		arriveAndClickBooth(book, true, 0);
+		arriveAndClickBooth(book, true, 0);
+		Target t = arriveAndClickBooth(book, true, 1000);
+		for (int i = 0; i < RouteBook.SUGGESTION_ARRIVALS - 1; i++)
+		{
+			book.record(List.of(CAPE), null, null, GUILD, 3);
+		}
+		assertTrue(!book.expireSuggestions(1000) && book.getTargets().contains(t));
+		assertTrue(book.expireSuggestions(1000 + RouteBook.SUGGESTION_MS));
+		assertTrue(book.getTargets().isEmpty());
+
+		t = null;
+		while (t == null)
+		{
+			t = arriveAndClickBooth(book, true, 0);
+		}
+		for (int i = 0; i < RouteBook.SUGGESTION_ARRIVALS; i++)
+		{
+			book.record(List.of(CAPE), null, null, GUILD, 3);
+		}
+		Target kept = book.addManual(book.destination(t.getDestinationId()), "Pool",
+			List.of(new ObjectSnapshot(1, GUILD)));
+		assertTrue(book.expireSuggestions(0));
+		assertEquals(List.of(kept), book.getTargets());
+	}
+
+	@Test
+	public void setsOnlyEverHideTheirTargets()
+	{
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(CAPE), null, null, GUILD, 3);
+		Target always = book.addManual(d, "Shelves", List.of(new ObjectSnapshot(1, GUILD)));
+		Target both = book.addManual(d, "Bank booth", List.of(new ObjectSnapshot(2, GUILD)));
+		Target bossing = book.addManual(d, "Altar", List.of(new ObjectSnapshot(3, GUILD)));
+		TargetSet a = book.addSet("Bossing");
+		TargetSet b = book.addSet("Skilling");
+		both.getSets().add(a.getId());
+		both.getSets().add(b.getId());
+		bossing.getSets().add(a.getId());
+		assertEquals(List.of(always, both, bossing), book.targetsAt(d));
+
+		a.setOn(false);
+		assertEquals(List.of(always, both), book.targetsAt(d));
+		b.setOn(false);
+		assertEquals(List.of(always), book.targetsAt(d));
+
+		book.removeSet(a);
+		assertEquals(List.of(always, bossing), book.targetsAt(d));
+		bossing.setState(Target.State.OFF);
+		assertEquals(List.of(always), book.targetsAt(d));
+	}
+
+	@Test
+	public void setsSurviveJsonAndLoseDeletedOnes()
+	{
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(CAPE), null, null, GUILD, 3);
+		Target t = book.addManual(d, "Shelves", List.of(new ObjectSnapshot(1, GUILD)));
+		TargetSet s = book.addSet("Bossing");
+		s.setOn(false);
+		t.getSets().add(s.getId());
+		t.getSets().add(999);
+		Gson gson = new Gson();
+		RouteBook copy = RouteBook.fromJson(gson, gson.toJson(book));
+		assertEquals(Set.of(s.getId()), copy.getTargets().get(0).getSets());
+		assertEquals(List.of(s), copy.getSets());
+		assertTrue(copy.targetsAt(copy.destination(d.getId())).isEmpty());
+		assertNotEquals(s.getId(), copy.addSet("Skilling").getId());
+	}
+
+	@Test
+	public void storesFromBeforeSuggestionsStillLoad()
+	{
+		RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":3,\"landings\":{\"1248,3726,0\":2},"
+			+ "\"firstClicks\":{\"OBJECT:10355:Bank@1253,3741,0|Bank booth\":2}}],\"targets\":["
+			+ "{\"id\":4,\"destinationId\":3,\"enabled\":true,\"source\":\"LEARNED\",\"objects\":[{\"objectId\":1,"
+			+ "\"location\":{\"x\":1,\"y\":2,\"plane\":0}}]}]}");
+		Target t = book.getTargets().get(0);
+		assertEquals(Target.State.ON, t.getState());
+		assertTrue(t.getSets().isEmpty());
+		assertTrue(book.getSets().isEmpty());
+		assertEquals(List.of(t), book.targetsAt(book.destination(3)));
+		assertTrue(book.destination(3).getFirstClickArrivals().isEmpty());
+	}
+
+	@Test
+	public void originNamesThePlaceAnObjectWayInStartsAt()
+	{
+		RouteBook book = new RouteBook();
+		ClickKey valley = new ClickKey(ClickKey.Kind.OBJECT, 30920, "Use", new Tile(3760, 3758, 0));
+		ClickKey hill = new ClickKey(ClickKey.Kind.OBJECT, 30920, "Use", new Tile(3764, 3879, 1));
+		ClickKey meadow = new ClickKey(ClickKey.Kind.PICK, 0, "Mushroom Meadow", null);
+		ClickKey toValley = new ClickKey(ClickKey.Kind.PICK, 0, "Verdant Valley", null);
+		book.record(List.of(hill, toValley), null, null, new Tile(3758, 3756, 0), 2)
+			.setName("Magic Mushtree > Verdant Valley");
+		Destination pendant = book.record(List.of(new ClickKey(ClickKey.Kind.OBJECT, 33417, "Fossil Island",
+			new Tile(1950, 7051, 0))), null, null, new Tile(3764, 3880, 1), 1);
+		pendant.setName("Digsite Pendant (Fossil Island)");
+		Destination fromValley = book.record(List.of(valley, meadow), null, null, new Tile(3676, 3871, 0), 2);
+		Destination fromHill = book.record(List.of(hill, meadow), null, null, new Tile(3676, 3872, 0), 2);
+		assertNotSame(fromValley, fromHill);
+		assertEquals("Verdant Valley", book.origin(fromValley));
+		assertEquals("Digsite Pendant (Fossil Island)", book.origin(fromHill));
+		// A place a pick named beats one with more arrivals.
+		book.record(List.of(valley, new ClickKey(ClickKey.Kind.PICK, 0, "House on the Hill", null)), null, null,
+			new Tile(3764, 3878, 1), 2).setName("Magic Mushtree > House on the Hill");
+		assertEquals("House on the Hill", book.origin(fromHill));
+		assertNull(book.origin(pendant));
 	}
 
 	@Test
@@ -252,13 +471,14 @@ public class RouteBookTest
 		ClickKey booth = new ClickKey(ClickKey.Kind.OBJECT, 26711, "Bank", new Tile(3130, 3631, 0));
 		for (int i = 0; i < RouteBook.LEARN_AFTER; i++)
 		{
-			book.firstClick(d, booth, booth.getId(), "Bank chest");
+			d = book.record(List.of(RUB, FEROX), null, null, new Tile(3150, 3635, 0), 4);
+			book.firstClick(d, booth, booth.getId(), "Bank chest", true, 0);
 		}
 		Gson gson = new Gson();
 		RouteBook copy = gson.fromJson(gson.toJson(book), RouteBook.class);
 		assertSame(copy.destination(d.getId()), copy.predict(List.of(RUB, FEROX), null, 1).getDestination());
 		assertEquals(book.getTargets(), copy.getTargets());
-		assertEquals(2, copy.record(List.of(RUB, FEROX), null, null, new Tile(3151, 3635, 0), 4).arrivals());
+		assertEquals(5, copy.record(List.of(RUB, FEROX), null, null, new Tile(3151, 3635, 0), 4).arrivals());
 		// The next ID survives too; destinations and targets share it.
 		assertEquals(3, copy.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3).getId());
 	}
@@ -301,7 +521,8 @@ public class RouteBookTest
 		ClickKey chest = new ClickKey(ClickKey.Kind.OBJECT, 26711, "Bank", new Tile(3130, 3631, 0));
 		for (int i = 0; i < RouteBook.LEARN_AFTER; i++)
 		{
-			book.firstClick(d, chest, chest.getId(), "Bank chest");
+			d = book.record(List.of(RUB, FEROX), null, new Tile(3100, 3500, 0), new Tile(3150, 3635, 0), 4);
+			book.firstClick(d, chest, chest.getId(), "Bank chest", false, 0);
 		}
 		book.addManual(d, "Pool", List.of(new ObjectSnapshot(29241, new Tile(3129, 3636, 0))));
 		d.getGround().put("3150,3635,0", -120);

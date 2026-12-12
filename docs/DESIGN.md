@@ -41,5 +41,7 @@ actions to the server (see [agents/hub-restrictions.md](agents/hub-restrictions.
 3. Detect triggers, transitions and arrivals, and keep the landing histogram. Done.
 4. Geometry snapshots (case B) and the manual shift-right-click flow. Done.
 5. The landing-area algorithm. Done.
-6. Learn-by-doing, the side panel, import/export. Built; live verification pending (scenarios at the end
+6. Learn-by-doing, the side panel. Built; live verification pending (scenarios at the end
    of [design/observations.md](design/observations.md)).
+7. Suggestions instead of auto-learned targets, Shown/New/Hidden tabs, hide and mute, sets. Built; live verification
+   pending.

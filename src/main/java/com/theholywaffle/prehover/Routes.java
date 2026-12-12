@@ -13,6 +13,7 @@ import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Target;
 import com.theholywaffle.prehover.route.Tile;
 import com.theholywaffle.prehover.route.TransitionTracker;
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -49,6 +50,7 @@ import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.util.ColorUtil;
 import net.runelite.client.util.Text;
 
 /**
@@ -75,6 +77,7 @@ public class Routes implements TransitionTracker.Listener
 	/** Learn the first object clicked within this many ticks of arriving. */
 	private static final int FIRST_CLICK_TICKS = 10;
 	private static final int MAX_LABELS = 32;
+	private static final Color WAY_IN_COLOR = new Color(0xa0a0a0);
 	/** Options that say no more than the item or spell they're on. */
 	private static final Set<String> PLAIN_OPTIONS = Set.of("Cast", "Teleport", "Break", "Rub", "Use", "Enter",
 		"Travel");
@@ -198,16 +201,6 @@ public class Routes implements TransitionTracker.Listener
 		String json = gson.toJson(book);
 		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, json);
 		onChange.accept(json);
-	}
-
-	/** Replaces everything with a book from {@link RouteBook#fromJson}, e.g. an import. */
-	void replace(RouteBook imported)
-	{
-		book = imported;
-		landedAt = null;
-		picturedForms.clear();
-		sceneLoading();
-		save();
 	}
 
 	void clicked(MenuOptionClicked event)
@@ -480,27 +473,49 @@ public class Routes implements TransitionTracker.Listener
 
 	private void learn(ClickKey key, String name, int tick)
 	{
+		LearnMode mode = config.learning();
 		if (key.getKind() != ClickKey.Kind.OBJECT || landedAt == null || firstClickTaken
-			|| tick - lastLanded.getTick() > FIRST_CLICK_TICKS || !config.learnTargets())
+			|| tick - lastLanded.getTick() > FIRST_CLICK_TICKS || mode == LearnMode.OFF)
 		{
 			return;
 		}
 		firstClickTaken = true;
-		Target target = book.firstClick(landedAt, key, baseId(key.getId(), key.getLocation()), name);
+		Target target = book.firstClick(landedAt, key, baseId(key.getId(), key.getLocation()), name,
+			mode == LearnMode.SUGGEST, System.currentTimeMillis());
 		if (target != null)
 		{
 			snapshot(target, lastLanded.getLanding());
+			log.debug("Learned target {} at {}", target, landedAt.getName());
+			if (target.getState() == Target.State.SUGGESTED)
+			{
+				mention(target);
+			}
+			else
+			{
+				say("Pre-Hover will now show " + name + " when you arrive via " + landedAt.getName() + ".");
+			}
 		}
 		save();
-		if (target != null)
+	}
+
+	/** Tells the player, who is at its destination, how to take up a suggestion. */
+	private void mention(Target suggestion)
+	{
+		if (!config.suggestInChat())
 		{
-			log.debug("Learned target {} at {}", target, landedAt.getName());
-			chat.queue(QueuedMessage.builder()
-				.type(ChatMessageType.CONSOLE)
-				.runeLiteFormattedMessage("Pre-Hover will now show " + name + " when you arrive via "
-					+ landedAt.getName() + ".")
-				.build());
+			return;
 		}
+		suggestion.setMentions(suggestion.getMentions() + 1);
+		say("Pre-Hover: you usually click " + suggestion.getName() + " first here. Add it under New in the"
+			+ " Pre-Hover side panel.");
+	}
+
+	private void say(String message)
+	{
+		chat.queue(QueuedMessage.builder()
+			.type(ChatMessageType.CONSOLE)
+			.runeLiteFormattedMessage(message)
+			.build());
 	}
 
 	@Override
@@ -546,9 +561,18 @@ public class Routes implements TransitionTracker.Listener
 			d.setStandIn(arrival.getStandIn());
 		}
 		survey(d, arrival.getLanding());
-		for (Target t : book.targetsAt(d))
+		book.expireSuggestions(System.currentTimeMillis());
+		for (Target t : book.targetsOf(d))
 		{
-			snapshot(t, arrival.getLanding());
+			if (book.shown(t))
+			{
+				snapshot(t, arrival.getLanding());
+			}
+			else if (t.getState() == Target.State.SUGGESTED && t.getMentions() == 1)
+			{
+				// Once more, the first time back.
+				mention(t);
+			}
 		}
 		save();
 		landedAt = d;
@@ -877,7 +901,7 @@ public class Routes implements TransitionTracker.Listener
 			return;
 		}
 		Destination d = manualDestination();
-		if (d == null)
+		if (d == null || d.isHidden())
 		{
 			return;
 		}
@@ -898,15 +922,23 @@ public class Routes implements TransitionTracker.Listener
 		Tile location = objectTile(examine.getParam0(), examine.getParam1());
 		// Examine carries the ID of the form a multiloc shows.
 		int id = baseId(examine.getIdentifier(), location);
-		String target = examine.getTarget();
+		String name = Text.removeTags(examine.getTarget());
+		// Which way in it's for: where several land here, each has its own targets.
+		String target = d.getName() == null ? examine.getTarget()
+			: examine.getTarget() + ColorUtil.prependColorTag(" (via " + RouteBook.shortName(d.getName()) + ")",
+				WAY_IN_COLOR);
 		Target existing = book.targetWith(d, id, location);
 		if (existing != null)
 		{
-			addEntry(index, existing.isEnabled() ? "Pre-hover off" : "Pre-hover", target,
-				e -> setEnabled(existing, !existing.isEnabled()));
+			if (existing.getState() == Target.State.SUGGESTED)
+			{
+				addEntry(index, "Pre-hover: hide", target, e -> setState(existing, Target.State.HIDDEN));
+			}
+			boolean on = existing.getState() == Target.State.ON;
+			addEntry(index, on ? "Pre-hover off" : "Pre-hover", target,
+				e -> setState(existing, on ? Target.State.OFF : Target.State.ON));
 			return;
 		}
-		String name = Text.removeTags(target);
 		addEntry(index, "Pre-hover", target, e -> addManual(d, name, id, List.of(location)));
 		List<Tile> alike = alike(id, location);
 		if (alike.size() > 1)
@@ -984,10 +1016,10 @@ public class Routes implements TransitionTracker.Listener
 		log.debug("Manual target {} at {}", target, d.getName());
 	}
 
-	/** As unticking it in the side panel, so it can be turned back on with its style. */
-	private void setEnabled(Target target, boolean enabled)
+	/** As in the side panel: off keeps it with its style, and taking up or restoring a suggestion turns it on. */
+	private void setState(Target target, Target.State state)
 	{
-		target.setEnabled(enabled);
+		target.setState(state);
 		save();
 	}
 

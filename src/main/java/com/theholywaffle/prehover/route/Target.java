@@ -1,8 +1,9 @@
 package com.theholywaffle.prehover.route;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
-import lombok.AllArgsConstructor;
+import java.util.Set;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -12,7 +13,6 @@ import lombok.NoArgsConstructor;
  */
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 public class Target
 {
 	public enum Source
@@ -21,17 +21,49 @@ public class Target
 		LEARNED
 	}
 
+	public enum State
+	{
+		/** Learned, waiting for the player to add or dismiss it. Never drawn. */
+		SUGGESTED,
+		ON,
+		/** Kept with its style, not drawn. */
+		OFF,
+		/** Not drawn, and never suggested again while it's kept. */
+		HIDDEN
+	}
+
 	/** Unique within its book, never reused. */
 	int id;
 	int destinationId;
 	String name;
 	String option;
 	Source source;
-	boolean enabled;
+	State state;
 	List<ObjectSnapshot> objects = new ArrayList<>();
 	Style style = new Style();
 	/** A picture of the most recently seen form, as a PNG in Base64; null until it's been seen. */
 	String icon;
+	/** IDs of the {@link TargetSet}s it's in. In none, it shows whichever sets are on. */
+	Set<Integer> sets = new LinkedHashSet<>();
+	/** For a suggestion: when it was made, in epoch ms, and its destination's arrivals then. */
+	long suggestedMs;
+	int suggestedAfter;
+	/** For a suggestion: whether the player has had the side panel's list of them open since it was made. */
+	boolean seen;
+	/** For a suggestion: how often chat has mentioned it. */
+	int mentions;
+
+	public Target(int id, int destinationId, String name, String option, Source source, State state,
+		List<ObjectSnapshot> objects)
+	{
+		this.id = id;
+		this.destinationId = destinationId;
+		this.name = name;
+		this.option = option;
+		this.source = source;
+		this.state = state;
+		this.objects = objects;
+	}
 
 	public boolean contains(int objectId, Tile location)
 	{

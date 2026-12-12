@@ -74,6 +74,7 @@ import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.overlay.OverlayManager;
@@ -150,6 +151,9 @@ public class PreHoverPlugin extends Plugin
 
 	private Routes routes;
 	private NavigationButton navButton;
+	/** Whether the button shows the new-suggestions dot, and whether it should. Swing thread. */
+	private boolean badged;
+	private boolean wantBadge;
 	/** Keys typed to pick from a menu, which sends no menu event. */
 	private KeyListener keys;
 	/** Decoded target pictures by their stored PNG. */
@@ -184,14 +188,14 @@ public class PreHoverPlugin extends Plugin
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
 		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute,
-			this::icons);
-		panel = new PreHoverPanel(actions, PreHoverPanel.swing(colorPickerManager), this::defaultStyle);
-		navButton = NavigationButton.builder()
-			.tooltip("Pre-Hover")
-			.icon(icon())
-			.priority(NAV_PRIORITY)
-			.panel(panel)
-			.build();
+			this::icons, this::unseenSuggestions);
+		panel = new PreHoverPanel(actions, PreHoverPanel.swing(colorPickerManager), this::defaultStyle,
+			config::showGuide,
+			() -> configManager.setConfiguration(PreHoverConfig.GROUP, PreHoverConfig.GUIDE_KEY, false));
+		badged = false;
+		wantBadge = false;
+		panel.setOnClose(this::badge);
+		navButton = navButton(false);
 		clientToolbar.addNavigation(navButton);
 		modelIcons = new HashMap<>();
 		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
@@ -235,6 +239,42 @@ public class PreHoverPlugin extends Plugin
 		overlayManager.remove(overlay);
 		clientToolbar.removeNavigation(navButton);
 		clearRoute();
+	}
+
+	/** Swing thread. */
+	private void unseenSuggestions(boolean unseen)
+	{
+		wantBadge = unseen;
+		if (!panel.isOpen())
+		{
+			badge();
+		}
+	}
+
+	private NavigationButton navButton(boolean dot)
+	{
+		return NavigationButton.builder()
+			.tooltip(dot ? "Pre-Hover: new suggestions" : "Pre-Hover")
+			.icon(icon(dot))
+			.priority(NAV_PRIORITY)
+			.panel(panel)
+			.build();
+	}
+
+	/**
+	 * Marks the side panel's button while there are suggestions the player hasn't seen. Swing thread, with the panel
+	 * closed: changing the button closes its panel.
+	 */
+	private void badge()
+	{
+		if (wantBadge == badged)
+		{
+			return;
+		}
+		clientToolbar.removeNavigation(navButton);
+		navButton = navButton(wantBadge);
+		clientToolbar.addNavigation(navButton);
+		badged = wantBadge;
 	}
 
 	/** Pictures for the side panel's destinations and targets. */
@@ -1082,7 +1122,7 @@ public class PreHoverPlugin extends Plugin
 	}
 
 	/** A mouse pointer with its tip at the centre of the blue highlight. */
-	private static BufferedImage icon()
+	private static BufferedImage icon(boolean dot)
 	{
 		BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = image.createGraphics();
@@ -1098,6 +1138,11 @@ public class PreHoverPlugin extends Plugin
 		g.setColor(new Color(23, 35, 44));
 		g.setStroke(new BasicStroke(1f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 		g.drawPolygon(pointer);
+		if (dot)
+		{
+			g.setColor(ColorScheme.BRAND_ORANGE);
+			g.fillOval(10, 0, 6, 6);
+		}
 		g.dispose();
 		return image;
 	}

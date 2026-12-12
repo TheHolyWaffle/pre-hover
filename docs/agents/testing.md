@@ -10,8 +10,12 @@ account banned.
   [build-and-run.md](build-and-run.md) for the JDK).
 - The side panel has integration tests (`PreHoverPanelTest`): the real panel, `PanelActions` and `Routes`, with
   the config in memory (Mockito), dialogs and clipboard faked, and both threads run in place. Tests run headless.
-  Drive it by component name (`export`, `import`, `destination:<id>`, `name`, `menu` (its popup holds `rename`, `reset` and `forget`), `icon`, `enabled`, `remove`, `style`,
-  `highlightColor`, `showLabel`, `labelColor`, `labelPosition`), and add a test for every new panel action.
+  Drive it by component name: tabs `tab:shown`, `tab:new`, `tab:hidden`; set chips `set:<id>` (popup `renameSet`,
+  `removeSet`); `destination:<id>` with `header` (click folds), `name`, `origin`, `icon` and `menu` (popup `rename`,
+  `mute`, `hideDestination`, `reset`, `forget`); `target:<id>` with `enabled` and `targetMenu` (popup `style`, `sets` → `set:<id>` /
+  `newSet`, `hide`, `remove`); on New `suggestion`, `add`, `hide`, `dismiss`, `dismissAll`; on Hidden `hidden`, `restore`,
+  `unmute`, `unhide`; `guide` with `hideGuide`; style settings `highlightColor`, `showLabel`, `labelColor`, `labelPosition`. Add a test for every new panel
+  action.
 - `PerformanceBudgetTest` holds the per-frame prediction to time budgets (see [performance.md](performance.md)).
 - For behaviour in the game, launch the client with `./gradlew run`, give the user a concrete
   scenario to play (e.g. "cast Varrock Teleport 3 times"), and tell them what to look for.

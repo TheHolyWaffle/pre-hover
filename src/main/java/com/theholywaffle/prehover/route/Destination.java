@@ -3,6 +3,7 @@ package com.theholywaffle.prehover.route;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.Data;
@@ -66,8 +67,15 @@ public class Destination
 	Map<String, Integer> landings = new LinkedHashMap<>();
 	/** Trigger chain key → stats. */
 	Map<String, TriggerStats> triggers = new LinkedHashMap<>();
-	/** Object option clicked first after arriving → times, until one becomes a target. */
-	Map<String, Integer> firstClicks = new LinkedHashMap<>();
+	/**
+	 * Object option clicked first after arriving → the arrivals ({@link #arrivals()} then) it was, within the last
+	 * {@link RouteBook#LEARN_WINDOW}.
+	 */
+	Map<String, List<Integer>> firstClickArrivals = new LinkedHashMap<>();
+	/** The player asked for no suggestions here. */
+	boolean muted;
+	/** The player hid it: nothing is drawn or suggested here, though arrivals are still learned. */
+	boolean hidden;
 	/** Tile key → ground height at its centre, around the landings. Absolute; negative is up. */
 	Map<String, Integer> ground = new LinkedHashMap<>();
 	/** Tiles around the landings that nobody can stand on or walk to from a landing. */
