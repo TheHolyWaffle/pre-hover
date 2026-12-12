@@ -14,7 +14,10 @@ import java.util.Set;
 import lombok.Getter;
 import lombok.Value;
 
-/** Learned destinations, their landing histograms and triggers, and the targets to show there. Stored as JSON. */
+/**
+ * Learned destinations, their landing histograms and triggers, and the targets to show there. Stored as JSON. Each
+ * destination has one way in: two teleports to the same place are two destinations, with their own targets.
+ */
 public class RouteBook
 {
 	/** A landing this close to a destination's tiles (same plane) belongs to it. */
@@ -79,6 +82,7 @@ public class RouteBook
 			throw new IllegalArgumentException("missing destinations or targets");
 		}
 		Set<Integer> ids = new HashSet<>();
+		Set<Integer> noWayIn = new HashSet<>();
 		for (Destination d : destinations)
 		{
 			if (d == null || !ids.add(d.getId()) || d.getLandings() == null)
@@ -100,7 +104,12 @@ public class RouteBook
 				stats.setLandingsAfter(orEmpty(stats.getLandingsAfter(), "trigger landing"));
 				stats.getLandingsAfter().replaceAll((before, landings) -> orEmpty(landings, "trigger landing"));
 			}
+			boolean hadTriggers = !d.getTriggers().isEmpty();
 			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
+			if (hadTriggers && d.getTriggers().isEmpty())
+			{
+				noWayIn.add(d.getId());
+			}
 			d.setFirstClicks(orEmpty(d.getFirstClicks(), "first click"));
 			d.setGround(orEmpty(d.getGround(), "ground height"));
 			if (d.getBlocked() == null)
@@ -136,6 +145,9 @@ public class RouteBook
 			}
 			nextId = Math.max(nextId, t.getId() + 1);
 		}
+		// Only ever reached by clicks that can't lead anywhere, and nothing to show there.
+		noWayIn.removeIf(id -> targets.stream().anyMatch(t -> t.getDestinationId() == id));
+		destinations.removeIf(d -> noWayIn.contains(d.getId()));
 		targets.removeIf(t -> t.getObjects() == null || t.getObjects().isEmpty() || !ids.contains(t.getDestinationId()));
 		for (Destination d : destinations)
 		{
@@ -144,6 +156,10 @@ public class RouteBook
 				// A target's snapshot was taken from one of its landings.
 				d.setAnchor(snapshotRef(d));
 			}
+		}
+		for (Destination d : new ArrayList<>(destinations))
+		{
+			splitWaysIn(d);
 		}
 		Set<Integer> targetIds = new HashSet<>();
 		for (Target t : targets)
@@ -154,6 +170,76 @@ public class RouteBook
 				targetIds.add(t.getId());
 			}
 		}
+	}
+
+	/** Older stores kept every way into a place in one destination: gives each its own, with copies of the targets. */
+	private void splitWaysIn(Destination d)
+	{
+		List<String> waysIn = new ArrayList<>(d.getTriggers().keySet());
+		if (waysIn.size() < 2)
+		{
+			return;
+		}
+		List<Target> shown = new ArrayList<>();
+		for (Target t : targets)
+		{
+			if (t.getDestinationId() == d.getId())
+			{
+				shown.add(t);
+			}
+		}
+		Map<String, Integer> all = d.getLandings();
+		for (String wayIn : waysIn.subList(1, waysIn.size()))
+		{
+			Destination split = new Destination();
+			split.setId(nextId++);
+			split.setName(describe(wayIn));
+			Destination.TriggerStats stats = d.getTriggers().remove(wayIn);
+			split.getTriggers().put(wayIn, stats);
+			split.setLandings(new LinkedHashMap<>(stats.getLandings().isEmpty() ? all : stats.getLandings()));
+			split.setGround(new LinkedHashMap<>(d.getGround()));
+			split.setBlocked(new LinkedHashSet<>(d.getBlocked()));
+			split.setStandIn(d.getStandIn());
+			split.setAnchor(d.getAnchor());
+			destinations.add(split);
+			for (Target t : shown)
+			{
+				targets.add(new Target(nextId++, split.getId(), t.getName(), t.getOption(), t.getSource(),
+					t.isEnabled(), copy(t.getObjects()), t.getStyle().copy(), t.getIcon()));
+			}
+		}
+		Map<String, Integer> own = d.getTriggers().get(waysIn.get(0)).getLandings();
+		if (!own.isEmpty())
+		{
+			d.setLandings(new LinkedHashMap<>(own));
+		}
+	}
+
+	private static List<ObjectSnapshot> copy(List<ObjectSnapshot> objects)
+	{
+		List<ObjectSnapshot> out = new ArrayList<>();
+		for (ObjectSnapshot o : objects)
+		{
+			out.add(new ObjectSnapshot(o.getObjectId(), o.getLocation(), o.getRef(),
+				o.getPoints() == null ? null : o.getPoints().clone()));
+		}
+		return out;
+	}
+
+	/** "TAB:14286882:Cast Teleport to House > DIALOG:...:Continue#1" → "Cast Teleport to House > Continue". */
+	public static String describe(String chain)
+	{
+		List<String> parts = new ArrayList<>();
+		for (String click : chain.split(CHAIN_SEPARATOR))
+		{
+			String[] p = click.split(":", 3);
+			String option = p.length == 3 ? p[2] : click;
+			int at = option.indexOf('@');
+			option = at >= 0 ? option.substring(0, at) : option;
+			int pick = option.indexOf('#');
+			parts.add(pick >= 0 ? option.substring(0, pick) : option);
+		}
+		return String.join(" > ", parts);
 	}
 
 	private String snapshotRef(Destination d)
@@ -220,7 +306,21 @@ public class RouteBook
 	 */
 	public Destination record(List<ClickKey> chain, String before, Tile departure, Tile landing, int tailTicks)
 	{
-		Destination d = destinationNear(landing);
+		String wayIn = chainKey(chain);
+		Destination d = destinationFor(chain, landing);
+		if (d != null && !d.getTriggers().containsKey(wayIn) && d.wayIn() != null)
+		{
+			String known = d.wayIn();
+			if (wayIn.startsWith(known + CHAIN_SEPARATOR))
+			{
+				// Its pick was missed before: now it's known.
+				d.getTriggers().put(wayIn, d.getTriggers().remove(known));
+			}
+			else
+			{
+				wayIn = known;
+			}
+		}
 		if (d == null)
 		{
 			d = new Destination();
@@ -230,8 +330,7 @@ public class RouteBook
 		d.getLandings().merge(landing.key(), 1, Integer::sum);
 		d.setAnchor(null);
 		evict(d);
-		Destination.TriggerStats stats = d.getTriggers().computeIfAbsent(chainKey(chain),
-			k -> new Destination.TriggerStats());
+		Destination.TriggerStats stats = d.getTriggers().computeIfAbsent(wayIn, k -> new Destination.TriggerStats());
 		stats.setTailTicks((stats.getTailTicks() * stats.getCount() + tailTicks) / (stats.getCount() + 1));
 		stats.setCount(stats.getCount() + 1);
 		stats.setDeparture(departure == null ? null : departure.key());
@@ -252,16 +351,70 @@ public class RouteBook
 		return d;
 	}
 
-	public Destination destinationNear(Tile tile)
+	/**
+	 * Where an arrival by {@code chain} on {@code landing} belongs: one whose way in is these clicks plus a menu or
+	 * dialog pick that went unseen this time (another plugin can pick by key without a trace), the one landed on most if
+	 * several; else the destination of that very way in there; else one whose way in is these clicks without their last
+	 * pick, which was missed before. Null for a new one.
+	 */
+	public Destination destinationFor(List<ClickKey> chain, Tile landing)
 	{
+		String wayIn = chainKey(chain);
+		Destination picked = null;
+		Destination same = null;
+		Destination unpicked = null;
+		for (Destination near : destinationsNear(landing))
+		{
+			// Older stores forgot the way in on a reset.
+			if (same == null && (near.getTriggers().containsKey(wayIn)
+				|| near.getTriggers().isEmpty() && near.getAnchor() != null))
+			{
+				same = near;
+			}
+			for (String key : near.getTriggers().keySet())
+			{
+				if (pickAfter(key, wayIn) && (picked == null || near.arrivals() > picked.arrivals()))
+				{
+					picked = near;
+				}
+				if (pickAfter(wayIn, key))
+				{
+					unpicked = near;
+				}
+			}
+		}
+		return picked != null ? picked : same != null ? same : unpicked;
+	}
+
+	/** Whether chain key {@code clicks} starts with a pick in a menu or dialog. */
+	private static boolean isMenuPick(String clicks)
+	{
+		return clicks.startsWith(ClickKey.Kind.PICK + ":") || clicks.startsWith(ClickKey.Kind.DIALOG + ":");
+	}
+
+	/** Whether chain {@code key} is {@code prefix} and then a pick in a menu or dialog, and nothing more. */
+	private static boolean pickAfter(String key, String prefix)
+	{
+		if (!key.startsWith(prefix + CHAIN_SEPARATOR))
+		{
+			return false;
+		}
+		String rest = key.substring(prefix.length() + CHAIN_SEPARATOR.length());
+		return !rest.contains(CHAIN_SEPARATOR) && isMenuPick(rest);
+	}
+
+	/** The destinations whose landings are around {@code tile}: one per way in. */
+	public List<Destination> destinationsNear(Tile tile)
+	{
+		List<Destination> out = new ArrayList<>();
 		for (Destination d : destinations)
 		{
 			if (d.near(tile, MERGE_TILES))
 			{
-				return d;
+				out.add(d);
 			}
 		}
-		return null;
+		return out;
 	}
 
 	public Destination destination(int id)
@@ -306,7 +459,7 @@ public class RouteBook
 			for (java.util.Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
 			{
 				String key = e.getKey();
-				if (key.equals(prefix) || key.startsWith(prefix + CHAIN_SEPARATOR))
+				if (leadsOn(key, prefix))
 				{
 					count += e.getValue().getCount();
 					tail += e.getValue().getTailTicks() * e.getValue().getCount();
@@ -334,13 +487,31 @@ public class RouteBook
 			landings(best, prefix, before));
 	}
 
+	/**
+	 * Whether chain {@code key} is the clicks so far, or goes on from them without a pick in a menu or dialog: before
+	 * the pick, any entry may be next, recorded or not.
+	 */
+	private static boolean leadsOn(String key, String prefix)
+	{
+		if (key.equals(prefix))
+		{
+			return true;
+		}
+		if (!key.startsWith(prefix + CHAIN_SEPARATOR))
+		{
+			return false;
+		}
+		String next = key.substring(prefix.length() + CHAIN_SEPARATOR.length());
+		return !isMenuPick(next);
+	}
+
 	/** Where the chains starting with {@code prefix} land at {@code d}; its own landings for triggers without any. */
 	private static Map<String, Integer> landings(Destination d, String prefix, String before)
 	{
 		Map<String, Integer> out = new LinkedHashMap<>();
 		for (Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
 		{
-			if (e.getKey().equals(prefix) || e.getKey().startsWith(prefix + CHAIN_SEPARATOR))
+			if (leadsOn(e.getKey(), prefix))
 			{
 				e.getValue().landingsAfter(before).forEach((tile, n) -> out.merge(tile, n, Integer::sum));
 			}
@@ -378,7 +549,7 @@ public class RouteBook
 		List<ObjectSnapshot> objects = new ArrayList<>();
 		objects.add(new ObjectSnapshot(objectId, click.getLocation()));
 		Target t = new Target(nextId++, d.getId(), name, click.getOption(), Target.Source.LEARNED, true, objects,
-			new Style());
+			new Style(), null);
 		targets.add(t);
 		return t;
 	}
@@ -387,7 +558,7 @@ public class RouteBook
 	public Target addManual(Destination d, String name, List<ObjectSnapshot> objects)
 	{
 		Target t = new Target(nextId++, d.getId(), name, null, Target.Source.MANUAL, true, new ArrayList<>(objects),
-			new Style());
+			new Style(), null);
 		targets.add(t);
 		return t;
 	}
@@ -434,7 +605,7 @@ public class RouteBook
 			d.setAnchor(at.key());
 		}
 		d.getLandings().clear();
-		d.getTriggers().clear();
+		d.getTriggers().replaceAll((wayIn, stats) -> new Destination.TriggerStats());
 		d.setStandIn(null);
 		d.getGround().clear();
 		d.getBlocked().clear();
@@ -450,10 +621,19 @@ public class RouteBook
 	private static boolean impossibleChain(String key)
 	{
 		String[] clicks = key.split(CHAIN_SEPARATOR);
+		for (String click : clicks)
+		{
+			String[] p = click.split(":", 3);
+			// Item-on-object clicks were once stored under their scene coordinate, which no widget ID is that low.
+			if (p[0].equals(ClickKey.Kind.WIDGET.name()) && Integer.parseInt(p[1]) < 1 << 16)
+			{
+				return true;
+			}
+		}
 		for (int i = 1; i < clicks.length; i++)
 		{
 			String[] p = clicks[i].split(":", 3);
-			boolean menu = p[0].equals(ClickKey.Kind.DIALOG.name())
+			boolean menu = p[0].equals(ClickKey.Kind.DIALOG.name()) || p[0].equals(ClickKey.Kind.PICK.name())
 				// Only side-panel widgets can carry on a chain; other widgets start their own.
 				|| p[0].equals(ClickKey.Kind.WIDGET.name()) && !ClickKeys.isSidePanel(Integer.parseInt(p[1]));
 			if (!menu)

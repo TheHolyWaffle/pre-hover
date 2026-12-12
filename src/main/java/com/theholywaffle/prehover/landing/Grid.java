@@ -57,6 +57,16 @@ final class Grid
 		return width * height;
 	}
 
+	Rectangle bounds()
+	{
+		return new Rectangle(x0, y0, width * cell, height * cell);
+	}
+
+	int cellSize()
+	{
+		return cell;
+	}
+
 	/** Centre of cell {@code i}. */
 	double x(int i)
 	{

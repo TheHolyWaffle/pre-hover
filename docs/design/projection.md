@@ -29,14 +29,12 @@ live model, or `Perspective.localToCanvas` per vertex for a stored snapshot.
   cycle (~86% per tick), unless the gap is over 500 units on an axis, then it jumps. Its height is
   the ground under it, so a plane change moves it up or down at once. So `focus(now)` must come
   from the camera axis, not from the player's position.
-- **Aim for when the click lands, not for the settled view.** After a short transition (a ladder
-  moves the player one tile) the camera is still sliding while the player clicks, and a ladder
-  slides ~25 px in the first tick. `FocalPointModel.cameraAfterArrival(now, L, ground, ms)` gives
-  the camera `ms` after arrival. The `Aim for` setting picks what to draw, always as one shape:
-  *Fast click* (default) is the part of the target that stays clickable from 50 to 300 ms after
-  arrival, where measured clicks land (the target at 150 ms if nothing stays); *After camera
-  settles* is the target once the camera has stopped. After arrival Pre-Hover draws the live
-  clickbox. Long teleports jump the camera, so there both settings draw the same.
+- **Keep the aim valid as the camera eases.** After a short transition, a ladder can slide about 25 px in
+  the first tick. `FocalPointModel.cameraAfterArrival(now, L, ground, ms)` gives the camera `ms` after
+  arrival. The prediction intersects each object's clickbox at the start, halfway through the ease, and
+  at the end. If there's no overlap, that object has no safe spot for the landing.
+  When the scene becomes visible, the live clickbox moves with the camera. Long teleports that snap
+  the camera need one projection per object and landing.
 - **Predict from where the transition starts, not from where the player is.** Each trigger learns
   its departure tile (where the player stood when the transition moved them). The camera settles
   there while the transition's animation plays (2+ ticks, so ~2% of the gap is left). So the box

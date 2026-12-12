@@ -3,6 +3,7 @@ package com.theholywaffle.prehover.route;
 import com.google.gson.Gson;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
@@ -16,6 +17,7 @@ public class RouteBookTest
 {
 	private static final ClickKey CAPE = new ClickKey(ClickKey.Kind.WIDGET, 25362448, "Teleport Farming cape(t)", null);
 	private static final ClickKey RUB = new ClickKey(ClickKey.Kind.ITEM, 2552, "Rub", null);
+	private static final ClickKey HOUSE = new ClickKey(ClickKey.Kind.TAB, 14286882, "Cast Teleport to House", null);
 	private static final ClickKey FEROX = new ClickKey(ClickKey.Kind.DIALOG, 14352385, "Continue#3", null);
 	private static final ClickKey CASTLE_WARS = new ClickKey(ClickKey.Kind.DIALOG, 14352385, "Continue#2", null);
 
@@ -49,11 +51,48 @@ public class RouteBookTest
 		Destination cape = book.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3);
 		Target shelves = book.addManual(cape, "Shelves", List.of(new ObjectSnapshot(34506, new Tile(1246, 3733, 0))));
 		book.resetLandings(cape);
-		assertTrue(cape.getTriggers().isEmpty());
+		assertEquals(0, cape.getTriggers().get(RouteBook.chainKey(List.of(CAPE))).getCount());
 		// The same chain landing somewhere else doesn't take it there.
 		assertNotEquals(cape, book.record(List.of(CAPE), null, null, new Tile(1300, 3724, 0), 3));
 		assertSame(cape, book.record(List.of(CAPE), null, null, new Tile(1249, 3724, 0), 3));
 		assertEquals(List.of(shelves), book.targetsAt(cape));
+	}
+
+	@Test
+	public void eachWayInIsItsOwnDestination()
+	{
+		ClickKey portal = new ClickKey(ClickKey.Kind.OBJECT, 28822, "Home", new Tile(1740, 3515, 0));
+		RouteBook book = new RouteBook();
+		Tile house = new Tile(1922, 7051, 2);
+		Destination bySpell = book.record(List.of(HOUSE), null, null, house, 4);
+		Destination byPortal = book.record(List.of(portal), null, null, house, 2);
+		assertNotEquals(bySpell, byPortal);
+		assertSame(bySpell, book.record(List.of(HOUSE), null, null, new Tile(1923, 7051, 2), 4));
+		assertEquals(List.of(bySpell, byPortal), book.destinationsNear(house));
+		assertSame(byPortal, book.predict(List.of(portal), null, 1).getDestination());
+	}
+
+	@Test
+	public void olderStoresGetADestinationPerWayInWithCopiesOfTheTargets()
+	{
+		RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":21,\"name\":\"House\","
+			+ "\"landings\":{\"1922,7051,2\":3},\"triggers\":{"
+			+ "\"TAB:14286882:Cast Teleport to House\":{\"count\":2,\"landings\":{\"1922,7051,2\":2}},"
+			+ "\"OBJECT:28822:Home@1740,3515,0\":{\"count\":1,\"landings\":{\"1922,7051,2\":1}}}}],"
+			+ "\"targets\":[{\"id\":22,\"destinationId\":21,\"name\":\"Altar\",\"enabled\":true,"
+			+ "\"objects\":[{\"objectId\":29150,\"location\":{\"x\":1924,\"y\":7052,\"plane\":2}}]}]}");
+		assertEquals(2, book.getDestinations().size());
+		Destination spell = book.destination(21);
+		Destination portal = book.getDestinations().get(1);
+		assertEquals(Set.of("TAB:14286882:Cast Teleport to House"), spell.getTriggers().keySet());
+		assertEquals(Map.of("1922,7051,2", 2), spell.getLandings());
+		assertEquals(Set.of("OBJECT:28822:Home@1740,3515,0"), portal.getTriggers().keySet());
+		assertEquals(Map.of("1922,7051,2", 1), portal.getLandings());
+		assertEquals("Home", portal.getName());
+		Target copy = book.targetsAt(portal).get(0);
+		assertEquals("Altar", copy.getName());
+		assertNotEquals(22, copy.getId());
+		assertEquals(22, book.targetsAt(spell).get(0).getId());
 	}
 
 	@Test
@@ -83,6 +122,54 @@ public class RouteBookTest
 		assertNull(book.predict(List.of(RUB), null, 1));
 		assertSame(ferox, book.predict(List.of(RUB, FEROX), null, 1).getDestination());
 		assertSame(castleWars, book.predict(List.of(RUB, CASTLE_WARS), null, 1).getDestination());
+	}
+
+	@Test
+	public void aMenuPredictsNothingUntilItsPickEvenWithOnePickRecorded()
+	{
+		ClickKey nexus = new ClickKey(ClickKey.Kind.OBJECT, 33410, "Teleport Menu", new Tile(1948, 7108, 2));
+		ClickKey weiss = new ClickKey(ClickKey.Kind.PICK, 17, "Weiss", null);
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(nexus, weiss), null, null, new Tile(2846, 3940, 0), 4);
+		assertNull(book.predict(List.of(nexus), null, 1));
+		assertSame(d, book.predict(List.of(nexus, weiss), null, 1).getDestination());
+	}
+
+	@Test
+	public void anArrivalWhosePickWentUnseenIsFiledWithThePickedOne()
+	{
+		ClickKey nexus = new ClickKey(ClickKey.Kind.OBJECT, 33410, "Teleport Menu", new Tile(1948, 7108, 2));
+		ClickKey weiss = new ClickKey(ClickKey.Kind.PICK, 17, "Weiss", null);
+		ClickKey catherby = new ClickKey(ClickKey.Kind.PICK, 17, "Catherby", null);
+		RouteBook book = new RouteBook();
+		Destination w = book.record(List.of(nexus, weiss), null, null, new Tile(2846, 3940, 0), 4);
+		Destination c = book.record(List.of(nexus, catherby), null, null, new Tile(2800, 3450, 0), 4);
+		assertSame(w, book.destinationFor(List.of(nexus), new Tile(2845, 3941, 0)));
+		assertSame(w, book.record(List.of(nexus), null, null, new Tile(2845, 3941, 0), 4));
+		assertSame(c, book.record(List.of(nexus), null, null, new Tile(2801, 3450, 0), 4));
+		assertEquals(Set.of(RouteBook.chainKey(List.of(nexus, weiss))), w.getTriggers().keySet());
+		assertEquals(2, w.arrivals());
+		assertEquals(2, book.getDestinations().size());
+
+		// Even beside one recorded before picks were seen.
+		Destination old = new Destination();
+		old.setId(99);
+		old.getLandings().put("2846,3940,0", 5);
+		old.getTriggers().put(RouteBook.chainKey(List.of(nexus)), new Destination.TriggerStats());
+		book.getDestinations().add(0, old);
+		assertSame(w, book.destinationFor(List.of(nexus), new Tile(2845, 3941, 0)));
+	}
+
+	@Test
+	public void aPickSeenLaterGoesToTheDestinationRecordedWithoutIt()
+	{
+		ClickKey nexus = new ClickKey(ClickKey.Kind.OBJECT, 33410, "Teleport Menu", new Tile(1948, 7108, 2));
+		ClickKey weiss = new ClickKey(ClickKey.Kind.PICK, 17, "Weiss", null);
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(nexus), null, null, new Tile(2846, 3940, 0), 4);
+		assertSame(d, book.record(List.of(nexus, weiss), null, null, new Tile(2845, 3941, 0), 4));
+		assertEquals(Set.of(RouteBook.chainKey(List.of(nexus, weiss))), d.getTriggers().keySet());
+		assertEquals(2, d.getTriggers().values().iterator().next().getCount());
 	}
 
 	@Test
@@ -190,7 +277,7 @@ public class RouteBookTest
 			}
 		}
 		assertEquals(RouteBook.MAX_DESTINATIONS, book.getDestinations().size());
-		assertNull(book.destinationNear(new Tile(0, 0, 0)));
+		assertTrue(book.destinationsNear(new Tile(0, 0, 0)).isEmpty());
 	}
 
 	@Test
@@ -272,6 +359,19 @@ public class RouteBookTest
 		assertTrue(d.getGround().isEmpty() && d.getBlocked().isEmpty() && d.getTriggers().isEmpty());
 		// New destinations don't reuse an imported ID.
 		assertEquals(8, book.record(List.of(CAPE), null, null, new Tile(3000, 3000, 0), 3).getId());
+	}
+
+	@Test
+	public void itemOnObjectChainsFromOlderStoresAreDropped()
+	{
+		RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":["
+			+ "{\"id\":31,\"landings\":{\"1248,3726,0\":2},\"triggers\":{"
+			+ "\"TAB:25362448:Teleport Farming cape(t)\":{\"count\":2},"
+			+ "\"WIDGET:54:Use Bottomless compost bucket -> Ranarr weed\":{\"count\":1}}},"
+			+ "{\"id\":48,\"landings\":{\"3677,3870,0\":1},\"triggers\":{"
+			+ "\"WIDGET:39:Use Potato seed -> Redwood birdhouse (empty)\":{\"count\":1}}}],\"targets\":[]}");
+		assertEquals(Set.of("TAB:25362448:Teleport Farming cape(t)"), book.destination(31).getTriggers().keySet());
+		assertNull(book.destination(48));
 	}
 
 	@Test

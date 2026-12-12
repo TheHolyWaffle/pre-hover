@@ -18,7 +18,9 @@ public class ClickKey
 		TAB,
 		/** A button in a menu an earlier click opened (fairy ring code, jewellery box): continues a chain. */
 		WIDGET,
-		DIALOG
+		DIALOG,
+		/** An entry of a menu an earlier click opened, by key or by mouse, keyed by its text: "Catherby". */
+		PICK
 	}
 
 	Kind kind;
@@ -30,13 +32,13 @@ public class ClickKey
 	/** Whether this click can start a chain; dialog picks only steer one. */
 	public boolean isRoot()
 	{
-		return kind != Kind.DIALOG;
+		return kind != Kind.DIALOG && kind != Kind.PICK;
 	}
 
 	/** Whether this click can continue the chain before it. */
 	public boolean continuesChain()
 	{
-		return kind == Kind.WIDGET || kind == Kind.DIALOG;
+		return kind == Kind.WIDGET || kind == Kind.DIALOG || kind == Kind.PICK;
 	}
 
 	@Override

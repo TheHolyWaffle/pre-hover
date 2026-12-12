@@ -14,8 +14,17 @@
     Built: clicks in a menu that an earlier click opened (and dialog picks) continue the chain
     within 10 ticks. Side-panel clicks (spells, worn items, inventory, prayers) always start a new
     one: a cape teleport right after an unrelated object click is its own trigger.
-- **Transition**: detected after a trigger by any of these: a teleport animation or graphic on
-  the local player, `GameState.LOADING`, a plane change, or a jump of more than 2 tiles in
+  - Menu picks by key send no menu event (the Portal Nexus, Magic Mushtree, spirit tree, jewellery box are mostly
+    used by key). Built: a key typed while an interface opened since the chain's last click shows an entry for it
+    ("1: Varrock", in any colours) adds a `PICK` with the entry's text. In the chatbox's "Select an Option" menu the
+    key is the option's place. A mouse click on such an entry adds the same `PICK`, so both ways are one trigger.
+    When the client builds a Nexus, jewellery box or standard scroll menu, Pre-Hover records the caption for
+    each selection widget. If a custom hotkey selects a row through a client script, Pre-Hover can use the
+    selected caption to identify the destination.
+  - Using an item on an object or NPC is keyed on the object or NPC, with the item in the option
+    (`OBJECT:33176:Use Bottomless compost bucket@…`). It starts a chain like any object click.
+- **Transition**: detected after a trigger by any of these: a teleport animation *with* a teleport graphic on
+  the local player (an animation alone is picking, composting and the like; a 1-tile step after it is a walk), `GameState.LOADING`, a plane change, or a jump of more than 2 tiles in
   `WorldPoint` within one tick.
 - **Arrival**: the first tick after the transition on which the player is standing still on a
   tile (`LOGGED_IN`). Built as two moments: *arrived* (the tick the transition moves the player;
@@ -25,28 +34,25 @@
   player on the tick its animation ends; a step while it plays is the walk before it.
 - **Departure**: the tile the player stood on when the transition moved them, learned per trigger.
   Predicting from it keeps the box still while the player walks up (see projection.md).
-- **Destination**: a cluster of landing tiles, i.e. where arrivals end up. It's many-to-one:
-  several triggers can lead to the same destination (ring of dueling and the Ferox portal both
-  land at Ferox). Targets belong to a **destination**, not a trigger, so they work for every way
-  of getting there.
+- **Destination**: a cluster of landing tiles reached by one trigger (way in). Two triggers into the same place
+  (Teleport to House and the Home Portal) are two destinations, each with its own landings and targets: what's
+  worth clicking can differ by how you came. Stores from before kept every way in in one destination; loading one
+  splits it, copying the targets to each.
 
 ## Learning
 
 - Per trigger key, count the destinations it led to. Predict the most common one. If a trigger
   leads to different places with no dialog step, don't predict until one destination clearly
   dominates (≥ 80% of the time).
-- Per destination, keep a histogram of landing tiles: `WorldPoint → count`. It groups the targets and decides
-  where a landing belongs. Predictions use the landings of the clicked trigger instead: two triggers into one place
-  can land on different tiles (Outside Teleport to House always lands one tile east of where the house's exit
-  portal puts you after entering through the Home Portal).
+- Per destination, keep a histogram of landing tiles: `WorldPoint → count`. It decides where a landing belongs.
 - Per trigger, also keep its landings per way in: the trigger of the arrival before. The POH's exit portal puts the
   player back where they entered from, so it lands on a different tile after Teleport to House than after the Home
   Portal. A way in's own landings are used once it has 2 and none of their tiles was ever landed on after any other
   way in. A random landing area hits the same tiles whatever came before, so it keeps all its landings.
-- Merge a new landing tile into an existing destination when it's on the same plane and within
+- Merge a new landing tile into an existing destination of the same trigger when it's on the same plane and within
   ~10 tiles of that destination's tiles. Otherwise create a new destination.
-- "Reset landings" clears a destination's landings and triggers but keeps its targets and its place (`anchor`, the
-  most-landed tile), so the next landing there finds it by location, whatever trigger led there.
+- "Reset landings" clears a destination's landings and trigger stats but keeps its trigger, its targets and its
+  place (`anchor`, the most-landed tile), so the next landing there by that trigger finds it again.
 - Instances have different world coordinates on every entry. Convert tiles with
   `WorldPoint.fromLocalInstance(client, localPoint)`. That gives the template tile, which stays
   the same across entries, so key destinations and target snapshots on it.
@@ -63,7 +69,7 @@
 ## Stored data (JSON in config group `pre-hover`, via the injected `Gson`)
 
 ```
-Destination { id, name, plane, landingTiles: {WorldPoint: count},
+Destination { id, name, iconItemId, iconSpriteId, plane, landingTiles: {WorldPoint: count},
               triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}}} }
 Target      { destinationId, name, objects: [ObjectSnapshot], option, style, enabled, source: MANUAL|LEARNED }
 ObjectSnapshot { objectId, worldPoint, orientation, hull: [[dx, dy, dz]...] }

@@ -5,8 +5,11 @@ import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Style;
 import com.theholywaffle.prehover.route.Target;
+import java.awt.Image;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 
@@ -19,17 +22,21 @@ final class PanelActions implements PreHoverPanel.Actions
 	private final Executor swing;
 	/** Drops the route being shown, on the client thread, after a change that may affect it. */
 	private final Runnable routesChanged;
+	/** The panel's pictures for a book, by {@link PreHoverPanel#iconKey}; called on the client thread. */
+	private final Function<RouteBook, Map<String, Image>> icons;
 	private Routes routes;
 	private PreHoverPanel panel;
 	/** The routes as JSON at the last change, for export from the Swing thread. */
 	private volatile String json;
 
-	PanelActions(Gson gson, Executor clientThread, Executor swing, Runnable routesChanged)
+	PanelActions(Gson gson, Executor clientThread, Executor swing, Runnable routesChanged,
+		Function<RouteBook, Map<String, Image>> icons)
 	{
 		this.gson = gson;
 		this.clientThread = clientThread;
 		this.swing = swing;
 		this.routesChanged = routesChanged;
+		this.icons = icons;
 	}
 
 	void attach(Routes routes, PreHoverPanel panel)
@@ -49,7 +56,8 @@ final class PanelActions implements PreHoverPanel.Actions
 	{
 		json = routesJson;
 		RouteBook copy = gson.fromJson(routesJson, RouteBook.class);
-		swing.execute(() -> panel.show(copy));
+		Map<String, Image> pictures = icons.apply(copy);
+		swing.execute(() -> panel.show(copy, pictures));
 	}
 
 	@Override
@@ -81,6 +89,12 @@ final class PanelActions implements PreHoverPanel.Actions
 	public void forget(int destinationId)
 	{
 		changeDestination(destinationId, d -> routes.getBook().forget(d));
+	}
+
+	@Override
+	public void rename(int destinationId, String name)
+	{
+		change(() -> routes.getBook().destination(destinationId), d -> d.setName(name), false);
 	}
 
 	private void changeTarget(int id, Consumer<Target> change)

@@ -1,16 +1,23 @@
 package com.theholywaffle.prehover;
 
+import com.theholywaffle.prehover.landing.LandingArea;
 import com.theholywaffle.prehover.route.Style;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.image.BufferedImage;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.List;
 import javax.inject.Inject;
+import lombok.AllArgsConstructor;
+import net.runelite.api.Client;
 import net.runelite.api.Point;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
@@ -23,17 +30,30 @@ class PreHoverOverlay extends Overlay
 	private static final BasicStroke OUTLINE = new BasicStroke(2f);
 	/** Gap between a highlight's edge and its label, in px. */
 	private static final int LABEL_GAP = 4;
-	private static final double FULL_COVERAGE = 0.999;
-	private static final double PARTIAL_COVERAGE = 0.7;
+	/** A label kept in view this far from its edge, with its arrow this far beyond the text, in px. */
+	private static final int EDGE_GAP = 4;
+	private static final int ARROW_GAP = 4;
+	private static final int ARROW_SIZE = 7;
+
+	/**
+	 * Of the highlight colour's alpha, one copy at full strength: faint alone, dense where several overlap (four make
+	 * about two thirds of the colour's alpha).
+	 */
+	private static final double COPY_ALPHA = 0.25;
+	private static final int MAX_STACKS = 16;
 
 	private final PreHoverPlugin plugin;
+	/** Stacks drawn lately, by the copies they show: each is only drawn once per recompute. */
+	private final Map<List<LandingArea.Copy>, Stack> stacks = new IdentityHashMap<>();
 	private final PreHoverConfig config;
+	private final Client client;
 
 	@Inject
-	PreHoverOverlay(PreHoverPlugin plugin, PreHoverConfig config)
+	PreHoverOverlay(PreHoverPlugin plugin, PreHoverConfig config, Client client)
 	{
 		this.plugin = plugin;
 		this.config = config;
+		this.client = client;
 		setPosition(OverlayPosition.DYNAMIC);
 		// Must draw over the loading/fade screen, not under it.
 		setLayer(OverlayLayer.ALWAYS_ON_TOP);
@@ -61,16 +81,36 @@ class PreHoverOverlay extends Overlay
 		return null;
 	}
 
+	/**
+	 * Before arrival with landings spread out: the object as seen from every landing, stacked and translucent, and solid
+	 * on top the spot the mouse has the least far to go from on average. Otherwise, and after arrival,
+	 * the object itself.
+	 */
 	private void draw(Graphics2D graphics, Prediction prediction)
 	{
 		Style style = prediction.getTarget().getStyle();
-		Color color = color(or(style.getHighlightColor(), config.highlightColor()), prediction.getCoverage());
-		Shape shape = prediction.getClickbox();
+		Color color = or(style.getHighlightColor(), config.highlightColor());
+		if (prediction.getCopies() != null)
+		{
+			stack(graphics, prediction.getCopies(), color);
+		}
+		Shape shape = shown(prediction);
 		graphics.setColor(ColorUtil.colorWithAlpha(color, color.getAlpha() / 3));
 		graphics.fill(shape);
 		graphics.setColor(color);
 		graphics.setStroke(OUTLINE);
 		graphics.draw(shape);
+	}
+
+	private Rectangle viewport()
+	{
+		return new Rectangle(client.getViewportXOffset(), client.getViewportYOffset(), client.getViewportWidth(),
+			client.getViewportHeight());
+	}
+
+	private static Shape shown(Prediction prediction)
+	{
+		return prediction.getOutline() != null ? prediction.getOutline() : prediction.getClickbox();
 	}
 
 	private void label(Graphics2D graphics, Prediction prediction)
@@ -81,9 +121,135 @@ class PreHoverOverlay extends Overlay
 		{
 			return;
 		}
-		OverlayUtil.renderTextLocation(graphics, labelAt(graphics.getFontMetrics(), name,
-			prediction.getClickbox().getBounds(), or(style.getLabelPosition(), config.labelPosition())), name,
-			or(style.getLabelColor(), config.labelColor()));
+		FontMetrics metrics = graphics.getFontMetrics();
+		Placement at = place(metrics, name, shown(prediction).getBounds(),
+			or(style.getLabelPosition(), config.labelPosition()), viewport());
+		Color color = or(style.getLabelColor(), config.labelColor());
+		OverlayUtil.renderTextLocation(graphics, at.text, name, color);
+		if (!Double.isNaN(at.arrow))
+		{
+			arrow(graphics, metrics, name, at, color);
+		}
+	}
+
+	/** Where a label goes, and the direction of its arrow in radians (screen y down), NaN for none. */
+	@AllArgsConstructor
+	static final class Placement
+	{
+		final Point text;
+		final double arrow;
+	}
+
+	/**
+	 * The label's place beside {@code b}; when that would leave {@code view}, moved in, with an arrow from the label
+	 * towards the middle of {@code b}, so an object off the edge can still be found.
+	 */
+	static Placement place(FontMetrics metrics, String text, Rectangle b, LabelPosition position, Rectangle view)
+	{
+		Point at = labelAt(metrics, text, b, position);
+		int width = metrics.stringWidth(text);
+		int ascent = metrics.getAscent();
+		Rectangle natural = new Rectangle(at.getX(), at.getY() - ascent, width, ascent);
+		Rectangle inner = new Rectangle(view.x + EDGE_GAP, view.y + EDGE_GAP, view.width - 2 * EDGE_GAP,
+			view.height - 2 * EDGE_GAP);
+		// Where it can stay, it needs no arrow: the label is on or beside what it names.
+		if (view.isEmpty() || inner.contains(natural))
+		{
+			return new Placement(at, Double.NaN);
+		}
+		// Room for the arrow too, whichever way it points.
+		int gap = EDGE_GAP + ARROW_GAP + ARROW_SIZE;
+		int x = Math.max(view.x + gap, Math.min(at.getX(), view.x + view.width - gap - width));
+		int y = Math.max(view.y + gap + ascent, Math.min(at.getY(), view.y + view.height - gap));
+		double arrow = Math.atan2(b.getCenterY() - (y - ascent / 2.0), b.getCenterX() - (x + width / 2.0));
+		return new Placement(new Point(x, y), arrow);
+	}
+
+	/** A small filled triangle beside the label, pointing along {@code at.arrow}. */
+	private static void arrow(Graphics2D graphics, FontMetrics metrics, String text, Placement at, Color color)
+	{
+		double cx = at.text.getX() + metrics.stringWidth(text) / 2.0;
+		double cy = at.text.getY() - metrics.getAscent() / 2.0;
+		double dx = Math.cos(at.arrow);
+		double dy = Math.sin(at.arrow);
+		// From the middle of the text to just past its box, along the arrow.
+		double reach = Math.min(Math.abs(dx) < 1e-9 ? Double.MAX_VALUE : metrics.stringWidth(text) / 2.0 / Math.abs(dx),
+			Math.abs(dy) < 1e-9 ? Double.MAX_VALUE : metrics.getAscent() / 2.0 / Math.abs(dy)) + ARROW_GAP;
+		double tipX = cx + dx * (reach + ARROW_SIZE);
+		double tipY = cy + dy * (reach + ARROW_SIZE);
+		double baseX = cx + dx * reach;
+		double baseY = cy + dy * reach;
+		Polygon triangle = new Polygon();
+		triangle.addPoint((int) Math.round(tipX), (int) Math.round(tipY));
+		triangle.addPoint((int) Math.round(baseX - dy * ARROW_SIZE / 2.0), (int) Math.round(baseY + dx * ARROW_SIZE / 2.0));
+		triangle.addPoint((int) Math.round(baseX + dy * ARROW_SIZE / 2.0), (int) Math.round(baseY - dx * ARROW_SIZE / 2.0));
+		graphics.setColor(Color.BLACK);
+		graphics.setStroke(OUTLINE);
+		graphics.draw(triangle);
+		graphics.setColor(color);
+		graphics.fill(triangle);
+	}
+
+	/**
+	 * The copies stacked: each filled see-through and smoothed, so where many overlap it's dense and a lone one at the
+	 * area's edge is faint. Drawn once into an image per recompute, then only copied each frame.
+	 */
+	private void stack(Graphics2D graphics, List<LandingArea.Copy> copies, Color base)
+	{
+		Stack stack = stacks.get(copies);
+		if (stack == null || !base.equals(stack.color))
+		{
+			if (stacks.size() >= MAX_STACKS)
+			{
+				stacks.clear();
+			}
+			stack = stack(copies, base, viewport());
+			stacks.put(copies, stack);
+		}
+		if (stack.image != null)
+		{
+			graphics.drawImage(stack.image, stack.x, stack.y, null);
+		}
+	}
+
+	@AllArgsConstructor
+	private static final class Stack
+	{
+		final BufferedImage image;
+		final int x;
+		final int y;
+		final Color color;
+	}
+
+	/** Only the part in {@code view} is drawn: copies far off screen would make a huge image. */
+	private static Stack stack(List<LandingArea.Copy> copies, Color base, Rectangle view)
+	{
+		Rectangle bounds = null;
+		for (LandingArea.Copy c : copies)
+		{
+			Rectangle b = c.getShape().getBounds();
+			bounds = bounds == null ? b : bounds.union(b);
+		}
+		Rectangle area = bounds == null ? new Rectangle() : bounds.intersection(view);
+		if (area.isEmpty())
+		{
+			return new Stack(null, 0, 0, base);
+		}
+		BufferedImage image = new BufferedImage(area.width + 2, area.height + 2, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		g.translate(1 - area.x, 1 - area.y);
+		for (LandingArea.Copy c : copies)
+		{
+			int alpha = (int) Math.round(base.getAlpha() * COPY_ALPHA * c.getStrength());
+			if (alpha > 0)
+			{
+				g.setColor(ColorUtil.colorWithAlpha(base, Math.min(255, alpha)));
+				g.fill(c.getShape());
+			}
+		}
+		g.dispose();
+		return new Stack(image, area.x - 1, area.y - 1, base);
 	}
 
 	/** A target's own setting, or the global one when it has none. */
@@ -118,16 +284,5 @@ class PreHoverOverlay extends Overlay
 			default:
 				return new Point(centreX, middleY);
 		}
-	}
-
-	/** {@code base} when every landing is covered; amber, then red, as fewer are. */
-	private static Color color(Color base, double coverage)
-	{
-		if (coverage >= FULL_COVERAGE)
-		{
-			return base;
-		}
-		Color warn = coverage >= PARTIAL_COVERAGE ? Color.ORANGE : Color.RED;
-		return ColorUtil.colorWithAlpha(warn, base.getAlpha());
 	}
 }

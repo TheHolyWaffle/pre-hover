@@ -5,11 +5,14 @@ the target from as many of those tiles as possible, ideally all of them.
 
 ## Setup
 
-- Landing tiles `L_i` with weights `w_i`. Weights come from the destination's histogram, plus a
-  small prior for tiles that haven't been seen yet: tiles inside the bounding box of the observed
-  tiles that a landing can walk to. That covers spots we haven't landed on yet but plausibly
-  could, so two or three landings already give the whole area. A bounding box rather than a convex
-  hull, since random landing areas are squares. On each arrival the box (plus 2 tiles) is surveyed: ground
+- Landing tiles `L_i` with weights `w_i`. A destination that has only ever landed on one tile lands there. Once it
+  has landed on two or more, it lands on a random tile of an area, and OSRS picks each tile with the same chance: how
+  often one was hit so far is coincidence. So every tile inside the bounding box of the observed tiles that a
+  landing can walk to gets the same weight, seen or not. With 5 or more landings, a tile that has had 80% of them is a fixed
+  landing and the only tile: a random area spreads its landings out, so the rest were misread arrivals (one two
+  tiles from the house's tile once made it a 3×3 area). A tile landed on once, more than 3 tiles from every other
+  while those have 5 or more landings, is a misread arrival and is left out, so it can't stretch the box. Two or three landings already give most of the area. A
+  bounding box rather than a convex hull, since random landing areas are squares. On each arrival the box (plus 2 tiles) is surveyed: ground
   heights, and a flood fill over the collision flags from the landings marks blocked, walled-off
   and unreachable tiles. Both are stored with the destination, so it's never worked out again
   while predicting.
@@ -54,12 +57,33 @@ Cost: tens of polygons and a few thousand cells. Recompute only when the camera 
 
 ## Display
 
-- Fill the safe region.
-- Each target's name next to its region (`Show labels`, `Label color`, `Label position`; each overridable per target).
-- Colour by coverage: green = every landing tile, amber ≥ 70%, red lower.
-- Optionally draw faint outlines of each tile's clickbox, or a heatmap of the score.
-- **Stability:** while a transition is running, only move `p*` when the camera moves. Keep the
-  old point unless a new one scores clearly better (hysteresis), so the aim point doesn't jump.
+- Before arrival with landings spread out: the target as seen from every landing, stacked translucent in the
+  highlight colour: each landing's own clickbox filled and smoothed at a quarter of the colour's alpha (so overlaps
+  build up), as strong as the landing is likely, fading towards the area's edge (`EDGE_FADE`: a tenth as strong at
+  the furthest) so the stack is most solid in the middle. Drawn into an image once per recompute. A raster of
+  overlap counts drawn scaled up was cheaper to build but looked blurry (2026-12-11). Solid on top, the **least-travel** spot: per screen point, the
+  weighted mean distance the mouse has to move to be on a target once landed (0 from landings where it already is,
+  a less good target counted `DETOUR_PX` further), and the points within 2 px of the least. It sits in the middle of
+  the stack, between copies as readily as on one, and stays one compact area for thin or tall objects whose copies
+  barely overlap. Tried and dropped on 2026-12-11: the sweet spot as its own region coloured by coverage (amber/red
+  read as "wrong"), the target at its average position (didn't read as where to point), and the cells about as good
+  as the best for hitting (fell apart into dots and slivers wherever copies barely overlap).
+- For a fixed landing, the part of the clickbox shared by the projected views through the camera's ease.
+  Once the scene is visible after arrival, draw the live clickbox.
+- Each target's name beside what's drawn (`Show labels`, `Label color`, `Label position`; each overridable per
+  target). Where the label would leave the view it's moved in, with an arrow towards the target; a label that fits
+  stays put without one, even when its object is partly off screen. An object wholly off screen, or behind the camera,
+  still gets a place to point at: its projected bounding box, or behind the camera a spot far beyond the view's edge
+  in its direction.
+- That limit is geometric, not a matter of a better search: the camera snaps onto whichever tile is landed on, so a
+  flat 2x2 patch from a 5x5 area lies under any one screen point for at most 4 of 25 tiles (16%). The search reaches
+  that from 3 landings on (`LandingAreaTest`, `RandomAreaSim`).
+- **Stability:** while a transition is running, only move `p*` when the camera moves. Built: a pick keeps to the same
+  landings until the best spot's landings outweigh them twice over, and its region and colour are those landings',
+  whatever else its aim happens to hit; where the camera leaves no spot hitting from all of them, the least
+  landed-on is dropped, which only grows the region. Several spots about as good, each for a different few
+  landings, would otherwise take turns while the camera turns (seen with the Farming cape's 9 tiles around the guild
+  shelves: hops of ~45 px).
 - After arrival, the real tile is known: switch to the live clickbox for that tile, and drop the
   safe region once the real object has rendered.
 

@@ -106,6 +106,34 @@ public class ClickboxTest
 		assertNull(shape);
 	}
 
+	@Test
+	public void farToTheSideItHasNoClickboxButStillAPlaceOffScreen()
+	{
+		double[] f = CAMERA.forward();
+		// In front of the camera, far off to its side.
+		int x = (int) (CAMERA.getX() + 1500 * f[0] + 6000 * f[1]);
+		int y = (int) (CAMERA.getY() + 1500 * f[1] - 6000 * f[0]);
+		PlacedModel side = placed(box(false, false), x, y, (int) CAMERA.getZ() + 1000);
+		assertNull(Clickbox.of(CAMERA, side));
+		Rectangle where = Clickbox.offScreen(CAMERA, side).getBounds();
+		Rectangle view = new Rectangle(CAMERA.getViewportX(), CAMERA.getViewportY(), CAMERA.getViewportWidth(),
+			CAMERA.getViewportHeight());
+		assertTrue(where + " outside " + view, !view.intersects(where));
+	}
+
+	@Test
+	public void behindTheCameraItsPlaceIsFarBeyondTheViewOnItsSide()
+	{
+		double[] f = CAMERA.forward();
+		// Behind the camera and to its right.
+		Rectangle where = Clickbox.offScreen(CAMERA, placed(box(true, false),
+			(int) (CAMERA.getX() - 600 * f[0] - 400 * f[1]), (int) (CAMERA.getY() - 600 * f[1] + 400 * f[0]),
+			(int) CAMERA.getZ() + 100)).getBounds();
+		Rectangle view = new Rectangle(CAMERA.getViewportX(), CAMERA.getViewportY(), CAMERA.getViewportWidth(),
+			CAMERA.getViewportHeight());
+		assertTrue(where + " outside " + view, !view.intersects(where));
+	}
+
 	/** The clickbox from a landing tile is today's clickbox of the object moved the opposite way. */
 	@Test
 	public void clickboxFromALandingTile()

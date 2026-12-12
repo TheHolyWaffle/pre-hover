@@ -16,25 +16,36 @@ import com.theholywaffle.prehover.route.TransitionTracker;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 import lombok.Getter;
+import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.CollisionData;
+import net.runelite.api.GameState;
 import net.runelite.api.KeyCode;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.NPC;
+import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
+import net.runelite.api.ScriptEvent;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.ScriptPreFired;
+import net.runelite.api.widgets.Widget;
+import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
@@ -48,6 +59,13 @@ import net.runelite.client.util.Text;
 public class Routes implements TransitionTracker.Listener
 {
 	static final String CONFIG_KEY = "routes";
+	/** The cache script that resumes a dialog at a given widget and child index. */
+	static final int RESUME_PAUSE_BUTTON_SCRIPT = 1437;
+	/** The cache scripts that create teleport menu rows. */
+	static final int MENU_CREATE_ENTRY = 218;
+	static final int MENU_NEW_CREATE_ENTRY = 9143;
+	static final int NEXUS_CREATE_ROW = 2675;
+	static final int JEWELLERY_BOX_CREATE_BUTTON = 1688;
 	/** Survey ground and walkability this many tiles beyond the landings' box. */
 	private static final int SURVEY_TILES = 2;
 	/** "Pre-hover all" takes in objects with the same ID this close. */
@@ -57,6 +75,9 @@ public class Routes implements TransitionTracker.Listener
 	/** Learn the first object clicked within this many ticks of arriving. */
 	private static final int FIRST_CLICK_TICKS = 10;
 	private static final int MAX_LABELS = 32;
+	/** Options that say no more than the item or spell they're on. */
+	private static final Set<String> PLAIN_OPTIONS = Set.of("Cast", "Teleport", "Break", "Rub", "Use", "Enter",
+		"Travel");
 
 	private final Client client;
 	private final PreHoverConfig config;
@@ -72,15 +93,61 @@ public class Routes implements TransitionTracker.Listener
 	private final TransitionTracker tracker = new TransitionTracker(this);
 	/** Per {@link #modelKey}. */
 	private final Map<String, List<PlacedModel>> models = new HashMap<>();
-	/** Menu targets of recent clicks, to name destinations and targets. */
-	private final Map<ClickKey, String> labels = new LinkedHashMap<ClickKey, String>()
+	private final Map<Integer, IconSource> iconSources = new HashMap<>();
+	private boolean findIconSources = true;
+	/** What recent clicks were on, to name and picture destinations. */
+	private final Map<ClickKey, Label> labels = new LinkedHashMap<ClickKey, Label>()
 	{
 		@Override
-		protected boolean removeEldestEntry(Map.Entry<ClickKey, String> eldest)
+		protected boolean removeEldestEntry(Map.Entry<ClickKey, Label> eldest)
 		{
 			return size() > MAX_LABELS;
 		}
 	};
+	/**
+	 * Entries of the menus open now, by key, as last read: the game hides a menu as it takes the key, before the key
+	 * reaches the plugin.
+	 */
+	private final Map<Integer, Map<Character, String>> menuEntries = new HashMap<>();
+	private final Set<Integer> pendingMenuReads = new LinkedHashSet<>();
+	/** The displayed caption for each widget that resumes a teleport menu row. */
+	private final Map<Widget, Widget> scriptedRows = new IdentityHashMap<>();
+	/** Interface → tick it opened, for the menus a key can pick from. */
+	private final Map<Integer, Integer> opened = new LinkedHashMap<Integer, Integer>()
+	{
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<Integer, Integer> eldest)
+		{
+			return size() > MAX_LABELS;
+		}
+	};
+
+	@Value
+	private static class Label
+	{
+		/** The menu target without colours: an object, item or spell; empty for some buttons. */
+		String target;
+		String option;
+		/** Item or sprite to picture it by; 0 when none. */
+		int itemId;
+		int spriteId;
+		String objectIcon;
+		List<ModelIcon.Mesh> iconModels;
+	}
+
+	private static final class IconSource
+	{
+		final TileObject object;
+		/** A multiloc's base definition, whose current form may change in place. */
+		final ObjectComposition multiloc;
+		int picturedForm = -1;
+
+		IconSource(TileObject object, ObjectComposition definition)
+		{
+			this.object = object;
+			multiloc = definition != null && definition.getImpostorIds() != null ? definition : null;
+		}
+	}
 
 	/** Where {@link #lastLanded} was recorded, until the routes are replaced. */
 	private Destination landedAt;
@@ -137,6 +204,7 @@ public class Routes implements TransitionTracker.Listener
 	{
 		book = imported;
 		landedAt = null;
+		sceneLoading();
 		save();
 	}
 
@@ -158,7 +226,243 @@ public class Routes implements TransitionTracker.Listener
 		String name = Text.removeTags(event.getMenuTarget());
 		ClickKey key = ClickKeys.key(event.getMenuAction(), event.getId(), event.getItemId(), event.getMenuOption(),
 			name, event.getParam0(), event.getParam1(), location, npc == null ? -1 : npc.getId());
-		labels.put(key, name.isEmpty() ? event.getMenuOption() : name + " (" + event.getMenuOption() + ")");
+		Widget widget = event.getMenuEntry().getWidget();
+		if (widget == null && event.getParam1() > 0xFFFF)
+		{
+			Widget parent = client.getWidget(event.getParam1());
+			widget = event.getParam0() >= 0 && parent != null ? parent.getChild(event.getParam0()) : parent;
+		}
+		String picked = key.continuesChain() ? MenuPicks.clicked(client, widget) : null;
+		if (picked != null)
+		{
+			// The same as picking it by key.
+			key = new ClickKey(ClickKey.Kind.PICK, WidgetUtil.componentToInterface(widget.getId()), picked, null);
+		}
+		int itemId = event.getItemId() > 0 ? event.getItemId() : shownOn(widget, Widget::getItemId);
+		int spriteId = itemId > 0 ? 0 : shownOn(widget, Widget::getSpriteId);
+		boolean objectPicture = key.getKind() == ClickKey.Kind.OBJECT && itemId <= 0 && spriteId <= 0;
+		String objectIcon = objectPicture ? savedObjectIcon(key.getId()) : null;
+		List<ModelIcon.Mesh> iconModels = objectPicture && objectIcon == null ? triggerModels(key) : List.of();
+		labels.put(key, new Label(name, event.getMenuOption(), itemId, spriteId, objectIcon, iconModels));
+		clicked(key, name, tick);
+	}
+
+	/** All destinations from the same source object can reuse the picture it already has. */
+	private String savedObjectIcon(int objectId)
+	{
+		String source = ClickKey.Kind.OBJECT + ":" + objectId + ":";
+		for (Destination destination : book.getDestinations())
+		{
+			if (destination.getIcon() == null)
+			{
+				continue;
+			}
+			for (String trigger : destination.getTriggers().keySet())
+			{
+				if (trigger.startsWith(source))
+				{
+					return destination.getIcon();
+				}
+			}
+		}
+		return null;
+	}
+
+	/** Keep the clicked object's geometry long enough to learn whether the click led somewhere. */
+	private List<ModelIcon.Mesh> triggerModels(ClickKey key)
+	{
+		TileObject object = find(new ObjectSnapshot(key.getId(), key.getLocation()));
+		return object == null ? List.of() : ModelIcon.snapshot(SceneReader.rawModels(object));
+	}
+
+	/**
+	 * The item or sprite a button or one of its children shows, as a worn-equipment slot or a spell; 0 for none.
+	 */
+	private static int shownOn(Widget w, ToIntFunction<Widget> id)
+	{
+		if (w == null)
+		{
+			return 0;
+		}
+		int own = id.applyAsInt(w);
+		if (own > 0)
+		{
+			return own;
+		}
+		Widget[] children = w.getDynamicChildren();
+		for (Widget c : children == null ? new Widget[0] : children)
+		{
+			int shown = id.applyAsInt(c);
+			if (shown > 0)
+			{
+				return shown;
+			}
+		}
+		return 0;
+	}
+
+	/** Returns whether to queue a read once the scripts finish populating the newly opened interfaces. */
+	boolean widgetLoaded(int group)
+	{
+		opened.remove(group);
+		opened.put(group, client.getTickCount());
+		menuEntries.remove(group);
+		if (tracker.getPending().isEmpty())
+		{
+			return false;
+		}
+		boolean schedule = pendingMenuReads.isEmpty();
+		pendingMenuReads.add(group);
+		return schedule;
+	}
+
+	void widgetClosed(int group)
+	{
+		scriptedRows.keySet().removeIf(row -> WidgetUtil.componentToInterface(row.getId()) == group);
+	}
+
+	/** Remember which widget displays the chosen row when the game builds a teleport menu. */
+	void menuRowCreated(int scriptId)
+	{
+		Widget caption;
+		Widget resume;
+		switch (scriptId)
+		{
+			case MENU_CREATE_ENTRY:
+			case MENU_NEW_CREATE_ENTRY:
+				caption = client.getScriptActiveWidget();
+				resume = caption;
+				break;
+			case NEXUS_CREATE_ROW:
+			case JEWELLERY_BOX_CREATE_BUTTON:
+				caption = client.getScriptActiveWidget();
+				resume = client.getScriptDotWidget();
+				break;
+			default:
+				return;
+		}
+		if (resume != null && caption != null)
+		{
+			scriptedRows.put(resume, caption);
+		}
+	}
+
+	/** Refreshes menus after their load scripts run, in one batch for a burst of widget events. */
+	void readOpenedMenus()
+	{
+		if (!tracker.getPending().isEmpty())
+		{
+			int since = tracker.getPendingClickTick();
+			for (int group : pendingMenuReads)
+			{
+				readMenu(group, since);
+			}
+		}
+		pendingMenuReads.clear();
+	}
+
+	/** Refresh the visible entries on a tick or keypress, since scripts can also change an open menu in place. */
+	void readMenus()
+	{
+		menuEntries.clear();
+		if (tracker.getPending().isEmpty())
+		{
+			return;
+		}
+		int since = tracker.getPendingClickTick();
+		for (int group : opened.keySet())
+		{
+			readMenu(group, since);
+		}
+	}
+
+	private void readMenu(int group, int since)
+	{
+		if (opened.getOrDefault(group, -1) < since)
+		{
+			return;
+		}
+		Map<Character, String> entries = MenuPicks.entries(client, group);
+		if (!entries.isEmpty())
+		{
+			menuEntries.put(group, entries);
+		}
+	}
+
+	/**
+	 * A key typed while a menu opened by the clicks so far is up, as "1" for "1: Varrock": a pick no menu event
+	 * reports.
+	 */
+	boolean keyTyped(char c)
+	{
+		if (tracker.getPending().isEmpty())
+		{
+			return false;
+		}
+		Map<Integer, Map<Character, String>> read = new HashMap<>(menuEntries);
+		readMenus();
+		read.putAll(menuEntries);
+		for (Map.Entry<Integer, Map<Character, String>> e : read.entrySet())
+		{
+			String picked = e.getValue().get(Character.toLowerCase(c));
+			if (picked != null && opened.getOrDefault(e.getKey(), -1) >= tracker.getPendingClickTick())
+			{
+				return pick(e.getKey(), picked);
+			}
+		}
+		return false;
+	}
+
+	/** A custom hotkey can resume a menu row directly, before replacing its caption with "Please wait...". */
+	boolean scriptedMenuPick(ScriptPreFired event)
+	{
+		if (event.getScriptId() != RESUME_PAUSE_BUTTON_SCRIPT)
+		{
+			return false;
+		}
+		ScriptEvent script = event.getScriptEvent();
+		Object[] args = script == null ? null : script.getArguments();
+		if (args == null || args.length != 3 || !(args[1] instanceof Integer) || !(args[2] instanceof Integer)
+			|| (int) args[2] < 0)
+		{
+			return false;
+		}
+		int component = (int) args[1];
+		int group = WidgetUtil.componentToInterface(component);
+		if (tracker.getPending().isEmpty() || opened.getOrDefault(group, -1) < tracker.getPendingClickTick())
+		{
+			return false;
+		}
+		Widget parent = client.getWidget(component);
+		Widget caption = parent == null ? null : scriptedRows.get(parent.getChild((int) args[2]));
+		if (caption == null || caption.isHidden())
+		{
+			return false;
+		}
+		String destination = MenuPicks.destination(caption);
+		if (destination.isEmpty() || !pick(group, destination))
+		{
+			return false;
+		}
+		log.debug("Observed scripted teleport menu selection: {}", destination);
+		return true;
+	}
+
+	private boolean pick(int group, String picked)
+	{
+		ClickKey key = new ClickKey(ClickKey.Kind.PICK, group, picked, null);
+		List<ClickKey> pending = tracker.getPending();
+		if (!pending.isEmpty() && key.equals(pending.get(pending.size() - 1)))
+		{
+			return false;
+		}
+		labels.put(key, new Label(picked, picked, 0, 0, null, List.of()));
+		clicked(key, picked, client.getTickCount());
+		return true;
+	}
+
+	private void clicked(ClickKey key, String name, int tick)
+	{
 		// Lands an arrival still settling, so the click can count as the first one there.
 		tracker.click(key, tick);
 		if (tracker.isSettlingAfterLoad())
@@ -211,9 +515,29 @@ public class Routes implements TransitionTracker.Listener
 		lastLanded = arrival;
 		Destination d = book.record(arrival.getTrigger(), before, arrival.getFrom(), arrival.getLanding(),
 			arrival.getTailTicks());
-		if (d.getName() == null)
+		List<ClickKey> unpicked = new ArrayList<>(arrival.getTrigger());
+		unpicked.removeIf(k -> k.getKind() == ClickKey.Kind.PICK);
+		if (d.getName() == null || unpicked.size() < arrival.getTrigger().size() && d.getName().equals(name(unpicked)))
 		{
-			d.setName(labels.getOrDefault(arrival.getTrigger().get(0), "Destination " + d.getId()));
+			// New, or named before its pick was seen.
+			d.setName(name(arrival.getTrigger()));
+		}
+		Label root = labels.get(arrival.getTrigger().get(0));
+		if (root != null && d.getIconItemId() == 0 && d.getIconSpriteId() == 0)
+		{
+			d.setIconItemId(root.getItemId());
+			d.setIconSpriteId(root.getSpriteId());
+			if (d.getIconItemId() == 0 && d.getIconSpriteId() == 0 && d.getIcon() == null)
+			{
+				if (root.getObjectIcon() != null)
+				{
+					d.setIcon(root.getObjectIcon());
+				}
+				else if (!root.getIconModels().isEmpty())
+				{
+					d.setIcon(ModelIcon.png(root.getIconModels(), client.getTextureProvider()));
+				}
+			}
 		}
 		if (arrival.getReason() == Arrival.Reason.LOADING)
 		{
@@ -236,10 +560,118 @@ public class Routes implements TransitionTracker.Listener
 		log.debug("Landed at {} ({}), {} arrivals", arrival.getLanding(), d.getName(), d.arrivals());
 	}
 
+	/** "Portal Nexus > Varrock", "Teleport to House", "Ardougne cloak 4 (Farm Teleport)". The panel's font has no arrows. */
+	private String name(List<ClickKey> chain)
+	{
+		ClickKey root = chain.get(0);
+		Label label = labels.get(root);
+		String thing = label == null || label.getTarget().isEmpty() ? null : label.getTarget();
+		StringBuilder name = new StringBuilder(thing == null ? root.getOption() : thing);
+		boolean picked = false;
+		for (ClickKey k : chain)
+		{
+			if (k.getKind() == ClickKey.Kind.PICK)
+			{
+				name.append(" > ").append(k.getOption());
+				picked = true;
+			}
+		}
+		if (!picked && thing != null && !PLAIN_OPTIONS.contains(label.getOption()))
+		{
+			name.append(" (").append(label.getOption()).append(')');
+		}
+		return name.toString();
+	}
+
 	void tick(Player player)
 	{
+		readMenus();
 		WorldPoint world = player.getWorldLocation();
 		tracker.tick(client.getTickCount(), tile(world), keyTile(world, player.getLocalLocation()));
+		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons())
+		{
+			save();
+		}
+	}
+
+	void sceneLoading()
+	{
+		iconSources.clear();
+		scriptedRows.clear();
+		findIconSources = true;
+	}
+
+	/** Find representative objects once per scene, then check the current form of the ones that can morph. */
+	private boolean refreshIcons()
+	{
+		boolean changed = false;
+		for (Target target : book.getTargets())
+		{
+			IconSource source = iconSources.get(target.getId());
+			if (source == null && findIconSources)
+			{
+				for (ObjectSnapshot snapshot : target.getObjects())
+				{
+					TileObject object = find(snapshot);
+					if (object != null)
+					{
+						source = iconSource(target, object);
+						break;
+					}
+				}
+			}
+			if (source != null)
+			{
+				changed |= refreshIcon(target, source);
+			}
+		}
+		findIconSources = false;
+		return changed;
+	}
+
+	private IconSource iconSource(Target target, TileObject object)
+	{
+		IconSource source = iconSources.get(target.getId());
+		if (source == null || source.object != object)
+		{
+			source = new IconSource(object, client.getObjectDefinition(object.getId()));
+			iconSources.put(target.getId(), source);
+		}
+		return source;
+	}
+
+	private boolean refreshIcon(Target target, IconSource source)
+	{
+		ObjectComposition form = source.multiloc == null ? null : source.multiloc.getImpostor();
+		int id = source.multiloc == null ? source.object.getId() : form == null ? -1 : form.getId();
+		if (id < 0 || id == source.picturedForm)
+		{
+			return false;
+		}
+		String png = ModelIcon.pngOfModels(SceneReader.rawModels(source.object), client.getTextureProvider());
+		if (png == null)
+		{
+			return false;
+		}
+		source.picturedForm = id;
+		if (png.equals(target.getIcon()))
+		{
+			return false;
+		}
+		target.setIcon(png);
+		return true;
+	}
+
+	/**
+	 * The route of a destination an arrival turned out to be for, when the clicks before it didn't tell (a pick nobody
+	 * saw, a menu several places share). Null when it has nothing to show.
+	 */
+	RouteBook.Route routeOf(Arrival arrival)
+	{
+		Destination d = book.destinationFor(arrival.getTrigger(), arrival.getLanding());
+		// Where the player landed is known now.
+		return d == null || book.targetsAt(d).isEmpty() ? null
+			: new RouteBook.Route(d, arrival.getTailTicks(), null, Map.of(arrival.getLanding().key(), 1));
 	}
 
 	/** Where the clicks so far lead; null when unknown. */
@@ -295,6 +727,7 @@ public class Routes implements TransitionTracker.Listener
 		{
 			return;
 		}
+		boolean first = true;
 		for (ObjectSnapshot s : target.getObjects())
 		{
 			TileObject o = find(s);
@@ -311,33 +744,17 @@ public class Routes implements TransitionTracker.Listener
 				relative[i] = new int[]{Math.round(p[0] - origin.getX()), Math.round(p[1] - origin.getY()),
 					Math.round(p[2])};
 			}
+			if (first)
+			{
+				refreshIcon(target, iconSource(target, o));
+				first = false;
+			}
 			// Older stores may hold the ID of a form a multiloc showed.
 			s.setObjectId(o.getId());
 			s.setRef(ref);
 			s.setPoints(relative);
 			keep(s, o, origin);
 		}
-	}
-
-	/**
-	 * Keeps the models of the target's objects that are in the scene, relative to their snapshot's {@code ref}, without
-	 * touching the stored snapshot: right after a load, before the player stands on the landing tile. Whether any
-	 * were kept.
-	 */
-	boolean keepModels(Target target)
-	{
-		boolean kept = false;
-		for (ObjectSnapshot s : target.getObjects())
-		{
-			LocalPoint origin = s.getRef() == null ? null : local(s.getRef());
-			TileObject o = origin == null ? null : find(s);
-			if (o != null)
-			{
-				keep(s, o, origin);
-				kept = true;
-			}
-		}
-		return kept;
 	}
 
 	private void keep(ObjectSnapshot s, TileObject o, LocalPoint origin)
@@ -483,7 +900,8 @@ public class Routes implements TransitionTracker.Listener
 		Target existing = book.targetWith(d, id, location);
 		if (existing != null)
 		{
-			addEntry(index, "Pre-hover off", target, e -> remove(existing));
+			addEntry(index, existing.isEnabled() ? "Pre-hover off" : "Pre-hover", target,
+				e -> setEnabled(existing, !existing.isEnabled()));
 			return;
 		}
 		String name = Text.removeTags(target);
@@ -517,10 +935,12 @@ public class Routes implements TransitionTracker.Listener
 		Player player = client.getLocalPlayer();
 		if (player != null)
 		{
-			Destination here = book.destinationNear(keyTile(player.getWorldLocation(), player.getLocalLocation()));
-			if (here != null)
+			List<Destination> here = book.destinationsNear(keyTile(player.getWorldLocation(),
+				player.getLocalLocation()));
+			if (!here.isEmpty())
 			{
-				return here;
+				// Each way in has its own targets: the one the player came by.
+				return here.contains(landedAt) ? landedAt : here.get(0);
 			}
 		}
 		return landedAt != null && System.currentTimeMillis() - landedMs < MANUAL_LINK_MS ? landedAt : null;
@@ -562,9 +982,10 @@ public class Routes implements TransitionTracker.Listener
 		log.debug("Manual target {} at {}", target, d.getName());
 	}
 
-	private void remove(Target target)
+	/** As unticking it in the side panel, so it can be turned back on with its style. */
+	private void setEnabled(Target target, boolean enabled)
 	{
-		book.remove(target);
+		target.setEnabled(enabled);
 		save();
 	}
 

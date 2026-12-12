@@ -1,9 +1,11 @@
 package com.theholywaffle.prehover;
 
+import com.theholywaffle.prehover.landing.LandingArea;
 import com.theholywaffle.prehover.projection.CameraState;
 import com.theholywaffle.prehover.route.Target;
 import java.awt.Shape;
 import java.awt.geom.Point2D;
+import java.util.List;
 import lombok.Value;
 
 /** Where to click one of the route's targets once the player arrives, for one frame. After arrival it's the live clickbox. */
@@ -19,6 +21,13 @@ public class Prediction
 	Point2D aim;
 	/** Weighted share of landings where clicking {@link #aim} hits. */
 	double coverage;
+	/**
+	 * Before arrival, where no spot hits from every landing: where the mouse has the least far to go on average (see
+	 * {@link LandingArea.Result#leastTravel}); else null.
+	 */
+	Shape outline;
+	/** Before arrival, where no spot hits from every landing: the target as seen from each landing; else null. */
+	List<LandingArea.Copy> copies;
 
 	public boolean isLive()
 	{

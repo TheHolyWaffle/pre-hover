@@ -30,6 +30,8 @@ public class Target
 	boolean enabled;
 	List<ObjectSnapshot> objects = new ArrayList<>();
 	Style style = new Style();
+	/** A picture of the most recently seen form, as a PNG in Base64; null until it's been seen. */
+	String icon;
 
 	public boolean contains(int objectId, Tile location)
 	{

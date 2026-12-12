@@ -1,9 +1,11 @@
 package com.theholywaffle.prehover.projection;
 
+import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.geom.Area;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import net.runelite.api.geometry.RectangleUnion;
 import net.runelite.api.geometry.Shapes;
 import net.runelite.api.geometry.SimplePolygon;
@@ -18,6 +20,40 @@ public final class Clickbox
 
 	private Clickbox()
 	{
+	}
+
+	/** The square standing in for an object behind the camera, in px. */
+	private static final int BEHIND_SIZE = 10;
+
+	/** Where the object stays clickable through the sampled camera ease. */
+	public static Shape overlap(List<CameraState> cameras, Function<CameraState, Shape> project)
+	{
+		Shape first = project.apply(cameras.get(0));
+		if (first == null || cameras.size() == 1)
+		{
+			return first;
+		}
+		Area overlap = null;
+		// Check the settled view first. If it's disjoint, the other samples cannot make an overlap.
+		for (int i = cameras.size() - 1; i > 0; i--)
+		{
+			Shape next = project.apply(cameras.get(i));
+			Shape sofar = overlap == null ? first : overlap;
+			if (next == null || !sofar.getBounds2D().intersects(next.getBounds2D()))
+			{
+				return null;
+			}
+			if (overlap == null)
+			{
+				overlap = new Area(first);
+			}
+			overlap.intersect(new Area(next));
+			if (overlap.isEmpty())
+			{
+				return null;
+			}
+		}
+		return overlap;
 	}
 
 	/** The union of the non-null {@code shapes}; null when there are none. */
@@ -71,7 +107,35 @@ public final class Clickbox
 		return faces;
 	}
 
+	/**
+	 * Where an object off the edge of the view is, for its label to point at: the model's projected bounding box, on
+	 * screen or not; behind the camera, a small square far beyond the view's edge in its direction.
+	 */
+	public static Shape offScreen(CameraState camera, PlacedModel placed)
+	{
+		SimplePolygon box = boundingBox(camera, placed, true);
+		if (box != null)
+		{
+			return box;
+		}
+		int[] c = placed.getAabbCenter();
+		double[] d = Projector.direction(camera, placed.getX() + c[0], placed.getY() + c[2], placed.getZ() + c[1]);
+		double length = Math.hypot(d[0], d[1]);
+		double far = 2.0 * (camera.getViewportWidth() + camera.getViewportHeight());
+		double ux = length == 0 ? 0 : d[0] / length;
+		double uy = length == 0 ? 1 : d[1] / length;
+		int x = (int) Math.round(camera.getViewportX() + camera.getViewportWidth() / 2.0 + ux * far);
+		int y = (int) Math.round(camera.getViewportY() + camera.getViewportHeight() / 2.0 + uy * far);
+		return new Rectangle(x - BEHIND_SIZE / 2, y - BEHIND_SIZE / 2, BEHIND_SIZE, BEHIND_SIZE);
+	}
+
 	private static SimplePolygon boundingBox(CameraState camera, PlacedModel placed)
+	{
+		return boundingBox(camera, placed, false);
+	}
+
+	/** {@code whole}: null unless every corner is in front of the camera. */
+	private static SimplePolygon boundingBox(CameraState camera, PlacedModel placed, boolean whole)
 	{
 		int[] c = placed.getAabbCenter();
 		int[] e = placed.getAabbExtreme();
@@ -88,6 +152,13 @@ public final class Clickbox
 		int[] x2d = new int[8];
 		int[] y2d = new int[8];
 		Projector.project(camera, 8, placed.getX(), placed.getY(), placed.getZ(), 0, xs, ys, zs, x2d, y2d);
+		for (int i = 0; whole && i < 8; i++)
+		{
+			if (x2d[i] == Projector.CLIPPED)
+			{
+				return null;
+			}
+		}
 		return Jarvis.convexHull(x2d, y2d);
 	}
 

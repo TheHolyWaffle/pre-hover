@@ -2,6 +2,7 @@ package com.theholywaffle.prehover.route;
 
 import net.runelite.api.MenuAction;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import org.junit.Test;
 
 public class ClickKeysTest
@@ -36,5 +37,18 @@ public class ClickKeysTest
 	{
 		assertEquals("OBJECT:34477:Climb-up@1233,3755,0", ClickKeys.key(MenuAction.GAME_OBJECT_FIRST_OPTION, 34477,
 			-1, "Climb-up", "Rope ladder", 49, 51, new Tile(1233, 3755, 0), -1).toString());
+	}
+
+	@Test
+	public void usingAnItemOnAnObjectOrNpcIsKeyedOnThem()
+	{
+		// param1 is the object's scene y, not a widget.
+		assertEquals(ClickKeys.Effect.KEY, ClickKeys.effect(MenuAction.WIDGET_TARGET_ON_GAME_OBJECT, 54));
+		ClickKey compost = ClickKeys.key(MenuAction.WIDGET_TARGET_ON_GAME_OBJECT, 33176, -1, "Use",
+			"Bottomless compost bucket -> Ranarr weed", 56, 54, new Tile(1238, 3729, 0), -1);
+		assertEquals("OBJECT:33176:Use Bottomless compost bucket@1238,3729,0", compost.toString());
+		assertFalse(compost.continuesChain());
+		assertEquals("NPC:3257:Use Coins", ClickKeys.key(MenuAction.WIDGET_TARGET_ON_NPC, 12, -1, "Use",
+			"Coins -> Leprechaun", 0, 0, null, 3257).toString());
 	}
 }

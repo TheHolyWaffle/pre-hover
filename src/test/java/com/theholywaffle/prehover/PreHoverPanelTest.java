@@ -10,19 +10,27 @@ import com.theholywaffle.prehover.route.Style;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.Image;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import javax.swing.AbstractButton;
+import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.SwingUtilities;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.ui.PluginPanel;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.Test;
@@ -44,8 +52,11 @@ public class PreHoverPanelTest
 	private final Gson gson = new Gson();
 	private final Map<String, String> config = new HashMap<>();
 	private final FakeUi ui = new FakeUi();
+	private final Style defaults = new Style(Color.CYAN.getRGB(), true, Color.WHITE.getRGB(), LabelPosition.CENTER);
+	private final Map<String, Image> pictures = new HashMap<>();
 	private int routesChanged;
 	private PreHoverPanel panel;
+	private Routes routes;
 	private int guild;
 	private int house;
 
@@ -55,7 +66,10 @@ public class PreHoverPanelTest
 		String clipboard;
 		final List<String> told = new ArrayList<>();
 		Color picked;
+		Color initial;
 		boolean pickedWithAlpha;
+		String asked;
+		String answer;
 
 		@Override
 		public boolean confirm(Component parent, String question)
@@ -67,13 +81,24 @@ public class PreHoverPanelTest
 		public void pickColor(Component parent, Color initial, String title, boolean alpha, Consumer<Color> chosen)
 		{
 			pickedWithAlpha = alpha;
-			chosen.accept(picked);
+			this.initial = initial;
+			if (picked != null)
+			{
+				chosen.accept(picked);
+			}
 		}
 
 		@Override
 		public void tell(Component parent, String message, boolean error)
 		{
 			told.add(message);
+		}
+
+		@Override
+		public String ask(Component parent, String question, String initial)
+		{
+			asked = initial;
+			return answer;
 		}
 
 		@Override
@@ -116,9 +141,10 @@ public class PreHoverPanelTest
 			.thenAnswer(i -> config.get(Routes.CONFIG_KEY));
 		doAnswer(i -> config.put(i.getArgument(1), i.getArgument(2)))
 			.when(configManager).setConfiguration(eq(PreHoverConfig.GROUP), anyString(), anyString());
-		PanelActions actions = new PanelActions(gson, Runnable::run, Runnable::run, () -> routesChanged++);
-		panel = new PreHoverPanel(actions, ui);
-		Routes routes = new Routes(null, null, configManager, gson, null, actions::refresh, a -> { });
+		PanelActions actions = new PanelActions(gson, Runnable::run, Runnable::run, () -> routesChanged++,
+			b -> pictures);
+		panel = new PreHoverPanel(actions, ui, () -> defaults.copy());
+		routes = new Routes(null, null, configManager, gson, null, actions::refresh, a -> { });
 		actions.attach(routes, panel);
 		actions.refresh();
 	}
@@ -129,12 +155,120 @@ public class PreHoverPanelTest
 	}
 
 	@Test
+	public void aNewLandingIsSavedAndExportedWithoutRebuildingThePanel()
+	{
+		String icon = "destination:" + house;
+		pictures.put(icon, new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB));
+		routes.save();
+		Container row = destination(house);
+		pictures.put(icon, new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB));
+		routes.getBook().record(List.of(HOUSE), null, null, new Tile(1922, 7051, 2), 5);
+		routes.save();
+
+		assertSame(row, destination(house));
+		assertEquals(2, stored().destination(house).arrivals());
+		button(panel, "export", 0).doClick();
+		assertEquals(config.get(Routes.CONFIG_KEY), ui.clipboard);
+
+		BufferedImage updated = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+		updated.setRGB(1, 1, Color.RED.getRGB());
+		pictures.put(icon, updated);
+		routes.save();
+		assertNotSame(row, destination(house));
+	}
+
+	@Test
 	public void showsEveryDestinationWithItsTargets()
 	{
-		assertEquals("Farming Guild", nameField(guild).getText());
-		assertEquals("House", nameField(house).getText());
+		assertEquals("Farming Guild", shownName(guild));
+		assertEquals("House", shownName(house));
 		assertEquals(List.of("Shelves", "Bank booth (2)"), targetNames(guild));
 		assertEquals(List.of("Digsite pendant"), targetNames(house));
+	}
+
+	@Test
+	public void destinationsWithNothingToShowAreHiddenButKept()
+	{
+		button(destination(house), "remove", 0).doClick();
+		assertNull(destination(house));
+		assertEquals("House", stored().destination(house).getName());
+
+		button(destination(guild), "remove", 0).doClick();
+		button(destination(guild), "remove", 0).doClick();
+		assertNull(destination(guild));
+		assertEquals(2, stored().getDestinations().size());
+	}
+
+	@Test
+	public void renameADestination()
+	{
+		ui.answer = "  POH  ";
+		menuItem(house, "rename").doClick();
+		assertEquals("House", ui.asked);
+		assertEquals("POH", stored().destination(house).getName());
+		assertEquals("POH", shownName(house));
+		assertEquals(0, routesChanged);
+
+		ui.answer = null;
+		menuItem(house, "rename").doClick();
+		assertEquals("POH", stored().destination(house).getName());
+	}
+
+	@Test
+	public void picturesShowNextToTheirDestinationAndTarget()
+	{
+		Image picture = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+		pictures.put("destination:" + house, picture);
+		pictures.put("target:" + stored().targetsAt(stored().destination(guild)).get(0).getId(), picture);
+		start();
+		assertEquals(1, named(destination(house), "icon").size());
+		assertEquals(1, named(destination(guild), "icon").size());
+	}
+
+	@Test
+	public void wrappedObjectNamesKeepTheControlsCentredAndRowsAligned()
+	{
+		RouteBook book = stored();
+		String name = "Ornate rejuvenation pool with a long name";
+		book.getTargets().get(0).setName(name);
+		pictures.put("target:" + book.getTargets().get(0).getId(),
+			new BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB));
+		config.put(Routes.CONFIG_KEY, gson.toJson(book));
+		start();
+		panel.setSize(new Dimension(PluginPanel.PANEL_WIDTH, panel.getPreferredSize().height));
+		layout(panel);
+		JCheckBox enabled = checkbox(guild, name);
+		assertTrue(enabled.getHeight() >= 2 * enabled.getFontMetrics(enabled.getFont()).getHeight());
+		assertTrue(enabled.getWidth() >= enabled.getPreferredSize().width);
+		assertEquals(JCheckBox.CENTER, enabled.getVerticalAlignment());
+		assertEquals(JCheckBox.CENTER, enabled.getVerticalTextPosition());
+		assertEquals(enabled.getX(), checkbox(guild, "Bank booth (2)").getX());
+		assertTrue(checkbox(house, "Digsite pendant").getX() < enabled.getX());
+
+		Container row = enabled.getParent();
+		JLabel icon = (JLabel) named(row, "icon").get(0);
+		assertEquals(JLabel.CENTER, icon.getVerticalAlignment());
+		assertEquals(row.getHeight(), icon.getHeight());
+		for (String action : List.of("style", "remove"))
+		{
+			AbstractButton button = button(row, action, 0);
+			assertTrue(button.getWidth() > 0);
+			int centre = SwingUtilities.convertPoint(button, 0, button.getHeight() / 2, row).y;
+			assertTrue(Math.abs(centre - row.getHeight() / 2) <= 1);
+		}
+		assertTrue(enabled.getToolTipText().contains(name));
+	}
+
+	private static void layout(Container container)
+	{
+		container.doLayout();
+		for (Component child : container.getComponents())
+		{
+			if (child instanceof Container)
+			{
+				layout((Container) child);
+			}
+		}
 	}
 
 	@Test
@@ -162,9 +296,14 @@ public class PreHoverPanelTest
 	}
 
 	@Test
-	public void resetLandingsKeepsTheTargets()
+	public void resetLandingsAsksFirstAndKeepsTheTargets()
 	{
-		button(destination(guild), "reset", 0).doClick();
+		ui.confirm = false;
+		menuItem(guild, "reset").doClick();
+		assertEquals(2, stored().destination(guild).arrivals());
+
+		ui.confirm = true;
+		menuItem(guild, "reset").doClick();
 		Destination g = stored().destination(guild);
 		assertEquals(0, g.arrivals());
 		assertEquals(List.of("Shelves", "Bank booth", "Digsite pendant"), storedTargetNames());
@@ -172,14 +311,17 @@ public class PreHoverPanelTest
 	}
 
 	@Test
-	public void forgetAsksFirst()
+	public void deleteAsksFirst()
 	{
+		AbstractButton delete = menuItem(house, "forget");
+		assertEquals("Delete", delete.getText());
+		assertEquals(8, delete.getIconTextGap());
 		ui.confirm = false;
-		button(destination(house), "forget", 0).doClick();
+		delete.doClick();
 		assertEquals(2, stored().getDestinations().size());
 
 		ui.confirm = true;
-		button(destination(house), "forget", 0).doClick();
+		menuItem(house, "forget").doClick();
 		assertNull(stored().destination(house));
 		assertEquals(List.of("Shelves", "Bank booth"), storedTargetNames());
 		assertNull(destination(house));
@@ -192,13 +334,13 @@ public class PreHoverPanelTest
 		button(panel, "export", 0).doClick();
 		assertEquals(before, ui.clipboard);
 
-		button(destination(house), "forget", 0).doClick();
-		button(destination(guild), "forget", 0).doClick();
+		menuItem(house, "forget").doClick();
+		menuItem(guild, "forget").doClick();
 		assertTrue(stored().getDestinations().isEmpty());
 
 		button(panel, "import", 0).doClick();
 		assertEquals(before, config.get(Routes.CONFIG_KEY));
-		assertEquals("Farming Guild", nameField(guild).getText());
+		assertEquals("Farming Guild", shownName(guild));
 		assertEquals(List.of("Digsite pendant"), targetNames(house));
 	}
 
@@ -213,7 +355,7 @@ public class PreHoverPanelTest
 			assertEquals("That isn't a Pre-Hover export.", ui.told.get(ui.told.size() - 1));
 			assertEquals(before, config.get(Routes.CONFIG_KEY));
 		}
-		assertEquals("Farming Guild", nameField(guild).getText());
+		assertEquals("Farming Guild", shownName(guild));
 	}
 
 	@Test
@@ -250,9 +392,44 @@ public class PreHoverPanelTest
 		openStyle(guild, 1);
 		assertEquals(1, named(destination(guild), "styleSettings").size());
 		assertEquals("Default", button(destination(guild), "highlightColor", 0).getText());
-		assertEquals("Default", combo(guild, "showLabel").getSelectedItem());
-		assertEquals("Default", combo(guild, "labelPosition").getSelectedItem());
+		button(destination(guild), "highlightColor", 0).doClick();
+		assertEquals(Color.CYAN, ui.initial);
+		assertEquals("Default (Show)", combo(guild, "showLabel").getSelectedItem());
+		assertEquals("Default (Center)", combo(guild, "labelPosition").getSelectedItem());
 		assertTrue(named(destination(guild), "highlightColorReset").isEmpty());
+	}
+
+	@Test
+	public void hiddenLabelsHideTheLabelSettings()
+	{
+		openStyle(guild, 0);
+		combo(guild, "showLabel").setSelectedItem("Hide");
+		assertTrue(named(destination(guild), "labelColor").isEmpty());
+		assertTrue(named(destination(guild), "labelPosition").isEmpty());
+
+		combo(guild, "showLabel").setSelectedIndex(0);
+		assertEquals(1, named(destination(guild), "labelPosition").size());
+
+		defaults.setShowLabel(false);
+		panel.redraw();
+		assertEquals("Default (Hide)", combo(guild, "showLabel").getSelectedItem());
+		assertTrue(named(destination(guild), "labelPosition").isEmpty());
+
+		combo(guild, "showLabel").setSelectedItem("Show");
+		assertEquals(1, named(destination(guild), "labelColor").size());
+	}
+
+	@Test
+	public void defaultsFollowThePluginSettings()
+	{
+		openStyle(guild, 0);
+		defaults.setHighlightColor(Color.MAGENTA.getRGB());
+		defaults.setLabelPosition(LabelPosition.TOP);
+		panel.redraw();
+		button(destination(guild), "highlightColor", 0).doClick();
+		assertEquals(Color.MAGENTA, ui.initial);
+		assertEquals("Default (Top)", combo(guild, "labelPosition").getSelectedItem());
+		assertEquals(new Style(), stored().getTargets().get(0).getStyle());
 	}
 
 	@Test
@@ -262,8 +439,8 @@ public class PreHoverPanelTest
 		ui.picked = new Color(255, 0, 0, 100);
 		button(destination(guild), "highlightColor", 0).doClick();
 		assertTrue(ui.pickedWithAlpha);
-		combo(guild, "showLabel").setSelectedItem("Hide");
 		combo(guild, "labelPosition").setSelectedItem(LabelPosition.LEFT);
+		combo(guild, "showLabel").setSelectedItem("Hide");
 
 		Style bank = stored().getTargets().get(1).getStyle();
 		assertEquals(Integer.valueOf(new Color(255, 0, 0, 100).getRGB()), bank.getHighlightColor());
@@ -275,6 +452,7 @@ public class PreHoverPanelTest
 
 		// Still open after the refreshes, showing what was stored.
 		assertEquals("Hide", combo(guild, "showLabel").getSelectedItem());
+		combo(guild, "showLabel").setSelectedItem("Show");
 		assertEquals(LabelPosition.LEFT, combo(guild, "labelPosition").getSelectedItem());
 	}
 
@@ -286,7 +464,7 @@ public class PreHoverPanelTest
 		button(destination(guild), "highlightColor", 0).doClick();
 		combo(guild, "showLabel").setSelectedItem("Show");
 		button(destination(guild), "highlightColorReset", 0).doClick();
-		combo(guild, "showLabel").setSelectedItem("Default");
+		combo(guild, "showLabel").setSelectedIndex(0);
 		assertEquals(new Style(), stored().getTargets().get(0).getStyle());
 		assertEquals("Default", button(destination(guild), "highlightColor", 0).getText());
 	}
@@ -298,7 +476,14 @@ public class PreHoverPanelTest
 		assertFalse(config.get(Routes.CONFIG_KEY).contains("style"));
 		start();
 		openStyle(guild, 0);
-		assertEquals("Default", combo(guild, "showLabel").getSelectedItem());
+		assertEquals("Default (Show)", combo(guild, "showLabel").getSelectedItem());
+	}
+
+	/** An entry of the destination's "more" menu. */
+	private AbstractButton menuItem(int destination, String name)
+	{
+		JButton menu = (JButton) named(destination(destination), "menu").get(0);
+		return (AbstractButton) named(menu.getComponentPopupMenu(), name).get(0);
 	}
 
 	private void openStyle(int destination, int target)
@@ -324,9 +509,11 @@ public class PreHoverPanelTest
 		return found.isEmpty() ? null : (Container) found.get(0);
 	}
 
-	private JLabel nameField(int id)
+	/** The name as shown, without the markup that wraps it. */
+	private String shownName(int id)
 	{
-		return (JLabel) named(destination(id), "name").get(0);
+		return ((JLabel) named(destination(id), "name").get(0)).getText().replaceAll("<[^>]*>", "")
+			.replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&");
 	}
 
 	private List<String> targetNames(int id)
@@ -334,7 +521,7 @@ public class PreHoverPanelTest
 		List<String> out = new ArrayList<>();
 		for (Component c : named(destination(id), "enabled"))
 		{
-			out.add(((JCheckBox) c).getText());
+			out.add(c.getAccessibleContext().getAccessibleName());
 		}
 		return out;
 	}
@@ -343,7 +530,7 @@ public class PreHoverPanelTest
 	{
 		for (Component c : named(destination(id), "enabled"))
 		{
-			if (((JCheckBox) c).getText().equals(text))
+			if (text.equals(c.getAccessibleContext().getAccessibleName()))
 			{
 				return (JCheckBox) c;
 			}

@@ -21,6 +21,8 @@ import net.runelite.api.WorldView;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -125,7 +127,7 @@ public class RoutesMenuTest
 	}
 
 	@Test
-	public void preHoverAMultilocStoresItsBaseIdAndOffersOffNext()
+	public void preHoverAMultilocStoresItsBaseIdAndOffersOffNextWhichOnlyTurnsItOff()
 	{
 		altarAt(10, 20);
 		examine(10, 20);
@@ -144,7 +146,15 @@ public class RoutesMenuTest
 		routes.menuOpened();
 		assertEquals("Pre-hover off", option(created.get(0)));
 		click(created.get(0));
-		assertEquals(List.of(), routes.getBook().getTargets());
+		assertEquals(List.of(t), routes.getBook().getTargets());
+		assertFalse(t.isEnabled());
+
+		created.clear();
+		routes.menuOpened();
+		assertEquals(1, created.size());
+		assertEquals("Pre-hover", option(created.get(0)));
+		click(created.get(0));
+		assertTrue(t.isEnabled());
 	}
 
 	@Test

@@ -7,7 +7,9 @@ import java.util.Map;
 import java.util.Set;
 import lombok.Data;
 
-/** Where arrivals end up: a cluster of landing tiles, with the triggers that led there. Stored as JSON. */
+/**
+ * Where arrivals by one way in end up: a cluster of landing tiles, with the trigger that led there. Stored as JSON.
+ */
 @Data
 public class Destination
 {
@@ -55,6 +57,11 @@ public class Destination
 
 	int id;
 	String name;
+	/** The item or sprite (a spell) the way in was clicked on, to picture it by; 0 when none. */
+	int iconItemId;
+	int iconSpriteId;
+	/** The way in's scenery model rendered as a small PNG, in Base64. */
+	String icon;
 	/** Tile key → arrivals that landed there. */
 	Map<String, Integer> landings = new LinkedHashMap<>();
 	/** Trigger chain key → stats. */
@@ -69,6 +76,17 @@ public class Destination
 	int[] standIn;
 	/** Tile key of where the destination was when its landings were reset, until it's landed on again; else null. */
 	String anchor;
+
+	/** The trigger chain key arrivals come in by; null before the first. */
+	public String wayIn()
+	{
+		return triggers.isEmpty() ? null : triggers.keySet().iterator().next();
+	}
+
+	public boolean hasIcon()
+	{
+		return iconItemId > 0 || iconSpriteId > 0 || icon != null;
+	}
 
 	public int arrivals()
 	{

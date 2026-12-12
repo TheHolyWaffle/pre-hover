@@ -30,4 +30,42 @@ public class PreHoverOverlayTest
 		assertEquals(at(LabelPosition.TOP).getX(), at(LabelPosition.CENTER).getX());
 		assertTrue(box.contains(at(LabelPosition.CENTER).getX(), at(LabelPosition.CENTER).getY()));
 	}
+
+	private final Rectangle view = new Rectangle(0, 0, 800, 600);
+
+	@Test
+	public void aLabelInViewHasNoArrow()
+	{
+		PreHoverOverlay.Placement p = PreHoverOverlay.place(metrics, "Altar", box, LabelPosition.TOP, view);
+		assertEquals(at(LabelPosition.TOP), p.text);
+		assertTrue(Double.isNaN(p.arrow));
+	}
+
+	@Test
+	public void anObjectPartlyOffTheRightEdgeKeepsItsLabelInViewWithAnArrowThatWay()
+	{
+		Rectangle off = new Rectangle(780, 300, 60, 40);
+		PreHoverOverlay.Placement p = PreHoverOverlay.place(metrics, "Altar", off, LabelPosition.CENTER, view);
+		// The label, and the arrow beyond it, both in view.
+		assertTrue(p.text.getX() + metrics.stringWidth("Altar") + 4 + 7 <= view.width);
+		assertTrue(Math.cos(p.arrow) > 0.9);
+	}
+
+	@Test
+	public void anObjectAboveTheViewGetsItsLabelAtTheTopPointingUp()
+	{
+		Rectangle above = new Rectangle(300, -200, 60, 40);
+		PreHoverOverlay.Placement p = PreHoverOverlay.place(metrics, "Altar", above, LabelPosition.TOP, view);
+		assertTrue(p.text.getY() - metrics.getAscent() - 4 - 7 >= 0);
+		assertTrue(Math.sin(p.arrow) < -0.9);
+	}
+
+	@Test
+	public void aLabelThatStaysInViewHasNoArrowEvenIfItsObjectIsPartlyOff()
+	{
+		Rectangle big = new Rectangle(300, 400, 200, 400);
+		PreHoverOverlay.Placement p = PreHoverOverlay.place(metrics, "Portal", big, LabelPosition.TOP, view);
+		assertEquals(PreHoverOverlay.labelAt(metrics, "Portal", big, LabelPosition.TOP), p.text);
+		assertTrue(Double.isNaN(p.arrow));
+	}
 }

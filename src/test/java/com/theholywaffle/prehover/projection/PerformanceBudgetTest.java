@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover.projection;
 
 import com.theholywaffle.prehover.landing.LandingArea;
+import java.awt.Shape;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -22,7 +23,6 @@ public class PerformanceBudgetTest
 	private static final PlacedModel ALTAR = Meshes.placedAltar(7104 + 640, 7104 + 256, -200);
 	/** A Digsite pendant-sized landing area: 5 by 5 tiles. */
 	private static final int TILES = 5;
-	private static final int MOMENTS = 3;
 
 	@Before
 	public void notOnCi()
@@ -55,28 +55,28 @@ public class PerformanceBudgetTest
 		assertTrue(String.format("took %.2f ms, budget %.1f ms", ms, budgetMs), ms <= budgetMs);
 	}
 
-	/**
-	 * What one recompute does for the area: a clickbox per tile and click moment, then the solve and the region
-	 * drawn. {@code jumped}: the camera jumps, so the moments are one landing per tile.
-	 */
-	private static Object recompute(boolean jumped)
+	/** One overlap per tile while the camera eases, or one projection when the camera jumps. */
+	private static LandingArea.Result solve(boolean jumped)
 	{
 		List<LandingArea.Landing> landings = new ArrayList<>();
 		for (int tx = 0; tx < TILES; tx++)
 		{
 			for (int ty = 0; ty < TILES; ty++)
 			{
-				// A jumped camera is the same at every moment: one landing with their weight, as the plugin builds it.
-				int moments = jumped ? 1 : MOMENTS;
-				for (int m = 0; m < moments; m++)
-				{
-					CameraState camera = NOW.translate(tx * 128 + m * 20, ty * 128, 0);
-					landings.add(new LandingArea.Landing(1.0 / moments,
-						List.of(new LandingArea.Candidate(Clickbox.of(camera, ALTAR), 1))));
-				}
+				CameraState first = NOW.translate(tx * 128, ty * 128, 0);
+				List<CameraState> cameras = jumped ? List.of(first)
+					: List.of(first, first.translate(20, 0, 0), first.translate(40, 0, 0));
+				Shape box = Clickbox.overlap(cameras, camera -> Clickbox.of(camera, ALTAR));
+				landings.add(new LandingArea.Landing(1,
+					box == null ? List.of() : List.of(new LandingArea.Candidate(box, 1))));
 			}
 		}
-		LandingArea.Result result = LandingArea.solve(landings);
+		return LandingArea.solve(landings);
+	}
+
+	private static Shape recompute(boolean jumped)
+	{
+		LandingArea.Result result = solve(jumped);
 		return result.safeRegion(result.getAim());
 	}
 
@@ -90,6 +90,14 @@ public class PerformanceBudgetTest
 	public void recomputeWithAJumpedCamera()
 	{
 		assertWithin(20, () -> recompute(true));
+	}
+
+	@Test
+	public void spreadDisplayWithAnEasingCamera()
+	{
+		// What a recompute adds for drawing a spread-out landing area: the stacked targets and the least-travel spot.
+		LandingArea.Result result = solve(false);
+		assertWithin(25, () -> List.of(result.copies(), result.leastTravel()));
 	}
 
 	@Test

@@ -67,6 +67,22 @@ public final class Projector
 		}
 	}
 
+	/**
+	 * Which way a point in local space is from the middle of the view, as screen x and y (not normalised), whether it's
+	 * in front of the camera or behind it.
+	 */
+	public static double[] direction(CameraState camera, float x, float y, float z)
+	{
+		double dx = x - camera.getX();
+		double dy = y - camera.getY();
+		double dz = z - camera.getZ();
+		double yawSin = Math.sin(camera.getYaw());
+		double yawCos = Math.cos(camera.getYaw());
+		double x1 = dx * yawCos + dy * yawSin;
+		double y1 = dy * yawCos - dx * yawSin;
+		return new double[]{x1, dz * Math.cos(camera.getPitch()) - y1 * Math.sin(camera.getPitch())};
+	}
+
 	/** One point in local space; null when it's behind the camera. */
 	public static int[] project(CameraState camera, float x, float y, float z)
 	{

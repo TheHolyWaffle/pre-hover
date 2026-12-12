@@ -17,8 +17,8 @@ actions to the server (see [agents/hub-restrictions.md](agents/hub-restrictions.
 - The marker **must** draw during loading screens and fades. The overlay is on
   `OverlayLayer.ALWAYS_ON_TOP`. That's confirmed visible over the house loading interface (see
   [design/observations.md](design/observations.md)) and over `FADE_OVERLAY` fades. While a fade
-  is open after arrival the scene is black, so Pre-Hover keeps drawing the live clickbox until it
-  closes.
+  is open after arrival, Pre-Hover holds the prediction until the scene becomes visible and the
+  live clickbox can take over.
 - Teleports that reset the camera are out of scope for now. Later: detect them per trigger and
   apply a known camera offset.
 - The target is the Plugin Hub.

@@ -10,3 +10,6 @@
 - What keeps it cheap: `Clickbox.strips` hands `RectangleUnion` a few strips instead of thousands of face boxes;
   `LandingArea.solve` only visits the cells a landing covers; when the camera jumps, a tile's click moments are one
   landing; each target keeps its own cache key, so one with nothing on screen doesn't redo the others.
+  Drawing a spread-out area adds the stacked copies (drawn into an image once per recompute, then only copied each
+  frame) and the least-travel spot: distances to each clickbox's
+  convex hull, worked out on a 16 px grid and then only where it can be near the least, at 6 and 3 px.

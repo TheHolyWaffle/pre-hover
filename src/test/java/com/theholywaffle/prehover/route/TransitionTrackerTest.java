@@ -166,4 +166,53 @@ public class TransitionTrackerTest
 		r.tracker.tick(107, here, here);
 		assertTrue(r.tracker.getPending().isEmpty());
 	}
+
+	@Test
+	public void aStepRightAfterAnAnimationWithoutTeleportGraphicIsAWalk()
+	{
+		Replay r = new Replay();
+		Tile patch = new Tile(1238, 3728, 0);
+		ClickKey pick = new ClickKey(ClickKey.Kind.OBJECT, 33176, "Pick", new Tile(1238, 3729, 0));
+		ClickKey next = new ClickKey(ClickKey.Kind.OBJECT, 33176, "Pick", new Tile(1240, 3729, 0));
+		r.tracker.tick(100, patch, patch);
+		r.tracker.click(pick, 100);
+		r.tracker.animationStarted(101, false);
+		r.tracker.tick(101, patch, patch);
+		r.tracker.click(next, 102);
+		r.tracker.animationEnded(103);
+		r.tracker.tick(103, new Tile(1239, 3728, 0), new Tile(1239, 3728, 0));
+		assertTrue(r.arrived.isEmpty());
+	}
+
+	@Test
+	public void aTeleportOneTileAwayArrives()
+	{
+		Replay r = new Replay();
+		Tile here = new Tile(1248, 3726, 0);
+		Tile there = new Tile(1249, 3725, 0);
+		ClickKey cape = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport Farming cape(t)", null);
+		r.tracker.tick(100, here, here);
+		r.tracker.click(cape, 100);
+		r.tracker.animationStarted(101, true);
+		r.tracker.tick(101, here, here);
+		r.tracker.animationEnded(104);
+		r.tracker.tick(104, there, there);
+		assertEquals(1, r.arrived.size());
+		assertEquals(Arrival.Reason.CAST, r.arrived.get(0).getReason());
+	}
+
+	@Test
+	public void aMenuPickMayComeAfterWalkingUpToTheMenu()
+	{
+		Replay r = new Replay();
+		ClickKey tree = new ClickKey(ClickKey.Kind.OBJECT, 30920, "Use", new Tile(3764, 3880, 1));
+		ClickKey pick = new ClickKey(ClickKey.Kind.PICK, 608, "Verdant Valley", null);
+		ClickKey late = new ClickKey(ClickKey.Kind.WIDGET, 39845896, "Continue", null);
+		r.tracker.click(tree, 100);
+		r.tracker.click(pick, 113);
+		assertEquals(List.of(tree, pick), r.tracker.getPending());
+		r.tracker.click(tree, 200);
+		r.tracker.click(late, 213);
+		assertEquals(List.of(late), r.tracker.getPending());
+	}
 }

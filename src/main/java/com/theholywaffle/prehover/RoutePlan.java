@@ -105,19 +105,6 @@ class RoutePlan
 		return start[0] != 0 || start[1] != 0;
 	}
 
-	/** Whether a snapshot can only be drawn as the hull of its points. */
-	boolean lacksModels()
-	{
-		for (Shape3d s : snapshots)
-		{
-			if (s.getModels() == null)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	private static List<float[]> points(int[][] points)
 	{
 		List<float[]> out = new ArrayList<>(points.length);

@@ -16,6 +16,7 @@ import net.runelite.api.Model;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Perspective;
 import net.runelite.api.Renderable;
+import net.runelite.api.Scene;
 import net.runelite.api.Tile;
 import net.runelite.api.TileObject;
 import net.runelite.api.WallObject;
@@ -55,7 +56,12 @@ public final class SceneReader
 		{
 			return null;
 		}
-		Tile t = worldView.getScene().getTiles()[tile.getPlane()][local.getSceneX()][local.getSceneY()];
+		Scene scene = worldView.getScene();
+		if (scene == null)
+		{
+			return null;
+		}
+		Tile t = scene.getTiles()[tile.getPlane()][local.getSceneX()][local.getSceneY()];
 		if (t == null)
 		{
 			return null;
@@ -113,31 +119,57 @@ public final class SceneReader
 	public static List<PlacedModel> models(TileObject object)
 	{
 		List<PlacedModel> out = new ArrayList<>(2);
+		renderables(object, (r, orientation, x, y, z) -> add(out, r, orientation, x, y, z));
+		return out;
+	}
+
+	/** The models an object is drawn with, as they are: to picture it. */
+	public static List<Model> rawModels(TileObject object)
+	{
+		List<Model> out = new ArrayList<>(2);
+		renderables(object, (r, orientation, x, y, z) ->
+		{
+			Model m = model(r);
+			if (m != null)
+			{
+				out.add(m);
+			}
+		});
+		return out;
+	}
+
+	private interface PlacedRenderable
+	{
+		void accept(Renderable renderable, int orientation, int x, int y, int z);
+	}
+
+	/** Each of the object's renderables, with where it's drawn; some may be null. */
+	private static void renderables(TileObject object, PlacedRenderable to)
+	{
 		int x = object.getX();
 		int y = object.getY();
 		int z = object.getZ();
 		if (object instanceof GameObject)
 		{
 			GameObject o = (GameObject) object;
-			add(out, o.getRenderable(), o.getModelOrientation(), x, y, z);
+			to.accept(o.getRenderable(), o.getModelOrientation(), x, y, z);
 		}
 		else if (object instanceof WallObject)
 		{
 			WallObject o = (WallObject) object;
-			add(out, o.getRenderable1(), 0, x, y, z);
-			add(out, o.getRenderable2(), 0, x, y, z);
+			to.accept(o.getRenderable1(), 0, x, y, z);
+			to.accept(o.getRenderable2(), 0, x, y, z);
 		}
 		else if (object instanceof DecorativeObject)
 		{
 			DecorativeObject o = (DecorativeObject) object;
-			add(out, o.getRenderable(), 0, x + o.getXOffset(), y + o.getYOffset(), z);
-			add(out, o.getRenderable2(), 0, x, y, z);
+			to.accept(o.getRenderable(), 0, x + o.getXOffset(), y + o.getYOffset(), z);
+			to.accept(o.getRenderable2(), 0, x, y, z);
 		}
 		else if (object instanceof GroundObject)
 		{
-			add(out, ((GroundObject) object).getRenderable(), 0, x, y, z);
+			to.accept(((GroundObject) object).getRenderable(), 0, x, y, z);
 		}
-		return out;
 	}
 
 	private static void add(List<PlacedModel> out, Renderable renderable, int orientation, int x, int y, int z)

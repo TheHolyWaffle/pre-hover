@@ -60,18 +60,6 @@ public interface PreHoverConfig extends Config
 		return LabelPosition.CENTER;
 	}
 
-	@ConfigItem(
-		keyName = "aimTiming",
-		name = "Aim for",
-		description = "After a short move like a ladder, the camera slides for about a second. Fast click: where"
-			+ " the object is if you click right away. After camera settles: where it ends up.",
-		position = 4
-	)
-	default AimTiming aimTiming()
-	{
-		return AimTiming.FAST_CLICK;
-	}
-
 	@Units(Units.MILLISECONDS)
 	@Range(max = 5000)
 	@ConfigItem(
@@ -79,7 +67,7 @@ public interface PreHoverConfig extends Config
 		name = "Show after arrival",
 		description = "How long to keep the highlight once you've arrived and the scene is visible. 0 hides it as"
 			+ " soon as you can see the scene.",
-		position = 5
+		position = 4
 	)
 	default int showAfterArrival()
 	{
@@ -91,7 +79,7 @@ public interface PreHoverConfig extends Config
 		name = "Learn targets automatically",
 		description = "After the same object is the first thing you click after arriving somewhere "
 			+ "3 times, show it during that transition from then on",
-		position = 6
+		position = 5
 	)
 	default boolean learnTargets()
 	{
@@ -103,7 +91,7 @@ public interface PreHoverConfig extends Config
 		keyName = "minArrivals",
 		name = "Arrivals before predicting",
 		description = "How many times a click must have led to the same place before Pre-Hover predicts it",
-		position = 7
+		position = 6
 	)
 	default int minArrivals()
 	{

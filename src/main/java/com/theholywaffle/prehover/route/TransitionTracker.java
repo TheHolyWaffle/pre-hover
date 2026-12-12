@@ -107,7 +107,10 @@ public class TransitionTracker
 			chain.clear();
 			return;
 		}
-		boolean continues = !chain.isEmpty() && tick - lastClickTick <= CHAIN_STEP_TICKS && key.continuesChain()
+		// Walking up to a menu and reading it can take longer than a step; a pick is only made from a menu the chain
+		// opened.
+		int step = key.getKind() == ClickKey.Kind.PICK ? CHAIN_TIMEOUT_TICKS : CHAIN_STEP_TICKS;
+		boolean continues = !chain.isEmpty() && tick - lastClickTick <= step && key.continuesChain()
 			&& !key.equals(chain.get(chain.size() - 1));
 		if (!continues)
 		{
@@ -177,8 +180,9 @@ public class TransitionTracker
 				: plane ? Arrival.Reason.PLANE
 				: world.chebyshev(lastWorld) > JUMP_TILES ? Arrival.Reason.JUMP
 				// A teleport moves the player as its animation ends; a step while it plays is the walk before it, and
-				// one later is a walk after an animation that wasn't a teleport.
-				: castPending && !castPlaying && tick - castEndTick <= 1 ? Arrival.Reason.CAST
+				// one later is a walk after an animation that wasn't a teleport. Without a teleport graphic, a step
+				// right after picking or composting is the walk to the next patch.
+				: castPending && !castPlaying && tick - castEndTick <= 1 && castSpotAnim ? Arrival.Reason.CAST
 				: null;
 			if (unsettled != null && !partOfArrival(tick, world))
 			{

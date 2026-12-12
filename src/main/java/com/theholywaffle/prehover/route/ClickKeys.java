@@ -39,6 +39,8 @@ public final class ClickKeys
 			case NPC_FOURTH_OPTION:
 			case NPC_FIFTH_OPTION:
 			case WIDGET_CONTINUE:
+			case WIDGET_TARGET_ON_GAME_OBJECT:
+			case WIDGET_TARGET_ON_NPC:
 				return Effect.KEY;
 			case CC_OP:
 			case CC_OP_LOW_PRIORITY:
@@ -48,8 +50,6 @@ public final class ClickKeys
 			case WIDGET_FOURTH_OPTION:
 			case WIDGET_FIFTH_OPTION:
 			case WIDGET_TYPE_1:
-			case WIDGET_TARGET_ON_GAME_OBJECT:
-			case WIDGET_TARGET_ON_NPC:
 			case ITEM_FIRST_OPTION:
 			case ITEM_SECOND_OPTION:
 			case ITEM_THIRD_OPTION:
@@ -82,6 +82,10 @@ public final class ClickKeys
 			case NPC_FOURTH_OPTION:
 			case NPC_FIFTH_OPTION:
 				return new ClickKey(ClickKey.Kind.NPC, npcId, option, null);
+			case WIDGET_TARGET_ON_GAME_OBJECT:
+				return new ClickKey(ClickKey.Kind.OBJECT, id, useOption(option, target), objectLocation);
+			case WIDGET_TARGET_ON_NPC:
+				return new ClickKey(ClickKey.Kind.NPC, npcId, useOption(option, target), null);
 			case WIDGET_CONTINUE:
 				// The child index picks the dialog option.
 				return new ClickKey(ClickKey.Kind.DIALOG, param1, option + "#" + param0, null);
@@ -94,6 +98,13 @@ public final class ClickKeys
 				return new ClickKey(isSidePanel(param1) ? ClickKey.Kind.TAB : ClickKey.Kind.WIDGET, param1,
 					target.isEmpty() ? option : option + " " + target, null);
 		}
+	}
+
+	/** "Use" with "Compost -> Herb patch" is "Use Compost": the object or NPC is the key's own. */
+	private static String useOption(String option, String target)
+	{
+		int arrow = target.indexOf(" -> ");
+		return arrow < 0 ? option : option + " " + target.substring(0, arrow);
 	}
 
 	/** Spells, worn items, inventory and prayers: clicked on their own, never as a step of a menu. */
