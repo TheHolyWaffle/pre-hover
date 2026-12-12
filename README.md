@@ -2,8 +2,7 @@
 
 See where to click before a teleport finishes.
 
-<!-- TODO: demo.gif — e.g. Teleport to House: the marker appears on the pool during the cast, the cursor
-moves onto it, and the click lands the moment the house loads. -->
+![Pre-Hover: the pool is highlighted during Teleport to House and clicked the moment the house loads](https://raw.githubusercontent.com/TheHolyWaffle/pre-hover/main/docs/demo.gif)
 
 While a teleport, loading screen or fade is still playing, Pre-Hover highlights where the
 objects you usually click first will be once you arrive. Move your cursor there during the
