@@ -6,5 +6,5 @@
   `--add-exports java.desktop/com.apple.eawt=ALL-UNNAMED`.
 - `./gradlew build` compiles and runs tests.
 - `./gradlew run` launches RuneLite in developer mode with this plugin loaded.
-- Login in the dev client: the Jagex account panel in the sidebar → select character →
-  "Play Now". Only the user does this.
+- Login in the dev client: the Jagex account panel in the sidebar (first time: "Add Jagex Account")
+  → select character → "Play Now". The first run downloads RuneLite. Only the user does this.

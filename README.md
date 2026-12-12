@@ -1,30 +1,40 @@
 # Pre-Hover
 
-A RuneLite plugin that shows where your chosen objects will be on screen while a teleport,
-loading screen or fade transition is still in progress. You can move your cursor there
-during the transition and click as soon as the scene appears, saving a few ticks.
+See where to click before a teleport finishes.
 
-Status: scaffold only. See [docs/DESIGN.md](docs/DESIGN.md) for the planned design.
+<!-- TODO: demo.gif — e.g. Teleport to House: the marker appears on the pool during the cast, the cursor
+moves onto it, and the click lands the moment the house loads. -->
 
-## Development
+While a teleport, loading screen or fade is still playing, Pre-Hover highlights where the
+objects you usually click first will be once you arrive. Move your cursor there during the
+transition and click as soon as the scene appears.
 
-Use JDK 11. Gradle 8.10 (the wrapper) can't run on JDK 25, and on macOS JDK 17+ blocks the
-`com.apple.eawt` access RuneLite needs, so the client fails to start:
+It works with spells, jewellery, cape teleports, portals, the Portal Nexus, spirit trees,
+fairy rings, ladders, stairs, doors and agility shortcuts. It only draws: it never moves your
+mouse or clicks for you.
 
-```sh
-export JAVA_HOME=$(/usr/libexec/java_home -v 11)
-./gradlew build   # compile + test
-./gradlew run     # launch RuneLite in developer mode with this plugin loaded
-```
+## How it works
 
-### Trying it out
+- **It learns as you play.** Each teleport or transition is remembered by where it took you.
+  When you click the same object first after arriving there 3 times, Pre-Hover suggests it.
+- **Add suggestions** under **New** in the Pre-Hover side panel. A chat message tells you when
+  there's one.
+- **Or add an object yourself**: shift-right-click it after arriving and pick **Pre-hover**.
+  **Pre-hover all** adds every copy nearby, such as a row of bank booths.
+- From then on, the object is highlighted from the moment you teleport there. Random landing
+  spots get the screen spot that hits the object from most of them.
 
-1. Start the client: the **Run RuneLite** action in T3, or the `./gradlew run` command above.
-   The first run downloads RuneLite, so it takes a while.
-2. Log in with your Jagex account
-   ([wiki](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts)):
-   - First time: click the Jagex account button in the sidebar, then **Add Jagex Account**, and
-     sign in in the popup.
-   - Every time: select your character, then click **Play Now**.
-3. **Pre-Hover** is already enabled in the plugin list (wrench icon). Its log lines appear in
-   the terminal running Gradle.
+## Side panel
+
+- **Shown**: your objects per destination. Turn them on or off, and give each its own colour
+  and label.
+- **New**: suggestions to add, hide or dismiss.
+- **Hidden**: objects and places you never want suggested again.
+- **Sets**: group objects ("Bossing", "Skilling") and switch them on and off together.
+
+## Good to know
+
+- A destination needs to be visited once before Pre-Hover can predict it.
+- Inside your house, rebuilding a room removes the targets in it. Add them again.
+- Teleports that reset your camera, and instances other than your house (raids, minigames),
+  aren't supported yet.
