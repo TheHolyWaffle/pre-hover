@@ -1,6 +1,8 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
+import com.theholywaffle.prehover.projection.FocalPointModel;
+import com.theholywaffle.prehover.projection.ModelGeometry;
 import com.theholywaffle.prehover.route.Arrival;
 import com.theholywaffle.prehover.route.ClickKey;
 import com.theholywaffle.prehover.route.Destination;
@@ -17,14 +19,19 @@ import net.runelite.api.Constants;
 import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
+import net.runelite.api.GroundObject;
 import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.Model;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
 import net.runelite.api.Scene;
+import net.runelite.api.SceneTileModel;
+import net.runelite.api.SceneTilePaint;
 import net.runelite.api.TextureProvider;
+import net.runelite.api.WallObject;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.gameval.ObjectID;
@@ -35,6 +42,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -105,6 +113,157 @@ public class ModelIconTest
 	public void hiddenFacesDrawNothing()
 	{
 		assertNull(ModelIcon.render(List.of(cube(true)), id -> 0));
+	}
+
+	private static final FocalPointModel.Ground FLAT = (x, y) -> 0;
+
+	/** A tile at local (64, 64) with nothing on it. */
+	private static net.runelite.api.Tile bare()
+	{
+		net.runelite.api.Tile tile = mock(net.runelite.api.Tile.class);
+		when(tile.getLocalLocation()).thenReturn(new LocalPoint(64, 64, 0));
+		when(tile.getGameObjects()).thenReturn(new GameObject[4]);
+		return tile;
+	}
+
+	private static net.runelite.api.Tile painted(int colour, int texture)
+	{
+		SceneTilePaint paint = mock(SceneTilePaint.class);
+		when(paint.getSwColor()).thenReturn(colour);
+		when(paint.getSeColor()).thenReturn(colour);
+		when(paint.getNeColor()).thenReturn(colour);
+		when(paint.getNwColor()).thenReturn(colour);
+		when(paint.getTexture()).thenReturn(texture);
+		net.runelite.api.Tile tile = bare();
+		when(tile.getSceneTilePaint()).thenReturn(paint);
+		return tile;
+	}
+
+	@Test
+	public void aPaintedTileIsDrawnInItsColour()
+	{
+		int grass = 0x2A4C;
+		BufferedImage image = ModelIcon.read(ModelIcon.png(ModelIcon.tile(painted(grass, -1), FLAT), null));
+		assertEquals(0xFF000000 | ModelIcon.rgb(grass), image.getRGB(ModelIcon.SIZE / 2, ModelIcon.SIZE / 2));
+	}
+
+	@Test
+	public void aTexturedTileIsLitByItsColoursLightness()
+	{
+		TextureProvider textures = mock(TextureProvider.class);
+		when(textures.load(0)).thenReturn(new int[]{0, 0x208030, 0x409050});
+		BufferedImage image = ModelIcon.read(ModelIcon.png(ModelIcon.tile(painted(0x5C00 | 96, 0), FLAT), textures));
+		assertEquals(0xFF246630, image.getRGB(ModelIcon.SIZE / 2, ModelIcon.SIZE / 2));
+	}
+
+	@Test
+	public void aShapedTileKeepsOnlyItsShownTriangles()
+	{
+		SceneTileModel model = mock(SceneTileModel.class);
+		// Split along its diagonal, the north-west half not drawn.
+		when(model.getVertexX()).thenReturn(new int[]{0, 128, 128, 0});
+		when(model.getVertexY()).thenReturn(new int[4]);
+		when(model.getVertexZ()).thenReturn(new int[]{0, 0, 128, 128});
+		when(model.getFaceX()).thenReturn(new int[]{0, 0});
+		when(model.getFaceY()).thenReturn(new int[]{1, 2});
+		when(model.getFaceZ()).thenReturn(new int[]{2, 3});
+		when(model.getTriangleColorA()).thenReturn(new int[]{0x1234, 12345678});
+		when(model.getTriangleColorB()).thenReturn(new int[]{0x1234, 12345678});
+		when(model.getTriangleColorC()).thenReturn(new int[]{0x1234, 12345678});
+		net.runelite.api.Tile tile = bare();
+		when(tile.getSceneTileModel()).thenReturn(model);
+		ModelIcon.Mesh floor = ModelIcon.tile(tile, FLAT).get(0);
+		assertEquals(0x1234, floor.colour3[0]);
+		assertEquals(ModelGeometry.HIDDEN_FACE, floor.colour3[1]);
+		// Around the tile's centre.
+		assertEquals(-64, floor.x[0], 0);
+		assertEquals(64, floor.z[2], 0);
+	}
+
+	@Test
+	public void aTileTheClientDrawsNothingOfHasNoPicture()
+	{
+		assertNull(ModelIcon.png(ModelIcon.tile(painted(12345678, -1), FLAT), null));
+	}
+
+	@Test
+	public void sceneryStandingOnTheTileIsDrawnWithItButNotPassersByOrBiggerObjects()
+	{
+		net.runelite.api.Tile tile = painted(0x2A4C, -1);
+		GroundObject flowers = mock(GroundObject.class);
+		Model petals = model(cube(false));
+		when(flowers.getRenderable()).thenReturn(petals);
+		when(flowers.getX()).thenReturn(64 + 20);
+		when(flowers.getY()).thenReturn(64);
+		when(tile.getGroundObject()).thenReturn(flowers);
+		WallObject fence = mock(WallObject.class);
+		Model rails = model(cube(false));
+		when(fence.getRenderable1()).thenReturn(rails);
+		when(tile.getWallObject()).thenReturn(fence);
+		GameObject player = mock(GameObject.class);
+		Player passerBy = mock(Player.class);
+		when(player.getRenderable()).thenReturn(passerBy);
+		GameObject tree = mock(GameObject.class);
+		Model trunk = model(cube(false));
+		when(tree.getRenderable()).thenReturn(trunk);
+		when(tree.getSceneMinLocation()).thenReturn(new net.runelite.api.Point(0, 0));
+		when(tree.getSceneMaxLocation()).thenReturn(new net.runelite.api.Point(1, 1));
+		when(tile.getGameObjects()).thenReturn(new GameObject[]{player, tree, null});
+
+		List<ModelIcon.Mesh> meshes = ModelIcon.tile(tile, FLAT);
+		// Floor, fence, flowers.
+		assertEquals(3, meshes.size());
+		// Placed where it stands from the tile's centre.
+		assertEquals(-32 + 20, meshes.get(2).x[0], 0);
+		assertNotNull(ModelIcon.png(meshes, null));
+	}
+
+	@Test
+	public void aTilesPictureIsRedrawnWhenWhatStandsOnItChanges()
+	{
+		Client client = mock(Client.class);
+		WorldView view = Fixtures.worldView(client, 3700, 3700, 0);
+		when(client.getWorldView(anyInt())).thenReturn(view);
+		when(view.getTileHeights()).thenReturn(new int[Constants.MAX_Z][Constants.SCENE_SIZE + 1][Constants.SCENE_SIZE + 1]);
+		when(view.getTileSettings()).thenReturn(new byte[Constants.MAX_Z][Constants.SCENE_SIZE][Constants.SCENE_SIZE]);
+		Scene scene = mock(Scene.class);
+		Player player = mock(Player.class);
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getLocalPlayer()).thenReturn(player);
+		when(view.getScene()).thenReturn(scene);
+		when(player.getWorldLocation()).thenReturn(new WorldPoint(3750, 3751, 0));
+		net.runelite.api.Tile[][][] tiles = new net.runelite.api.Tile[Constants.MAX_Z]
+			[Constants.SCENE_SIZE][Constants.SCENE_SIZE];
+		net.runelite.api.Tile tile = painted(0x2A4C, -1);
+		LocalPoint centre = new LocalPoint(50 * 128 + 64, 51 * 128 + 64, view);
+		when(tile.getLocalLocation()).thenReturn(centre);
+		tiles[0][50][51] = tile;
+		when(scene.getTiles()).thenReturn(tiles);
+		List<String> saves = new ArrayList<>();
+		Routes routes = new Routes(client, mock(PreHoverConfig.class), mock(ConfigManager.class), new Gson(), null,
+			saves::add, a -> { });
+		Tile at = new Tile(3750, 3751, 0);
+		Destination d = routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1, "Teleport", null)),
+			null, null, at, 1);
+		Target target = routes.getBook().addManual(d, "Tile 3750, 3751",
+			List.of(new ObjectSnapshot(ObjectSnapshot.TILE, at)));
+
+		routes.tick(player);
+		String grass = target.getIcon();
+		assertNotNull(ModelIcon.read(grass));
+		routes.tick(player);
+		assertEquals(1, saves.size());
+
+		GroundObject flowers = mock(GroundObject.class);
+		Model petals = model(cube(false));
+		when(flowers.getId()).thenReturn(1189);
+		when(flowers.getRenderable()).thenReturn(petals);
+		when(flowers.getX()).thenReturn(centre.getX());
+		when(flowers.getY()).thenReturn(centre.getY());
+		when(tile.getGroundObject()).thenReturn(flowers);
+		routes.tick(player);
+		assertNotEquals(grass, target.getIcon());
+		assertEquals(2, saves.size());
 	}
 
 	@Test

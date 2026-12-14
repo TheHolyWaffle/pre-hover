@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.DoubleFunction;
+import java.util.function.Function;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
 import lombok.Value;
@@ -44,7 +45,6 @@ import net.runelite.api.ObjectComposition;
 import net.runelite.api.Perspective;
 import net.runelite.api.Player;
 import net.runelite.api.SpritePixels;
-import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
@@ -302,7 +302,7 @@ public class PreHoverPlugin extends Plugin
 				usedModelIcons.add(t.getIcon());
 				icon = modelIcon(t.getIcon());
 			}
-			if (icon == null && !t.getObjects().isEmpty())
+			if (icon == null && !t.getObjects().isEmpty() && !t.isTile())
 			{
 				icon = objectIcon(t.getObjects().get(0).getObjectId());
 			}
@@ -862,8 +862,8 @@ public class PreHoverPlugin extends Plugin
 	{
 		final Target target;
 		final RoutePlan plan;
-		/** The target's objects that are in the loaded scene. */
-		List<TileObject> objects = List.of();
+		/** The target's objects or tiles that are in the loaded scene. */
+		List<InScene> objects = List.of();
 		List<LiveTile> liveTiles = List.of();
 		/** What {@link #lastShown} was worked out from. */
 		List<Object> aimKey;
@@ -935,9 +935,9 @@ public class PreHoverPlugin extends Plugin
 	{
 		WorldView worldView = client.getTopLevelWorldView();
 		List<List<PlacedModel>> models = new ArrayList<>();
-		for (TileObject o : a.objects)
+		for (InScene o : a.objects)
 		{
-			models.add(SceneReader.models(o));
+			models.add(o.models());
 		}
 		double[] start = model.focusOnArrival(now, lead.getApproach(), lead.getMsUntil());
 		List<LandingArea.Landing> landings = new ArrayList<>();
@@ -950,7 +950,7 @@ public class PreHoverPlugin extends Plugin
 			for (int j = 0; j < models.size(); j++)
 			{
 				List<PlacedModel> object = models.get(j);
-				Shape box = Clickbox.overlap(cameras, camera -> clickbox(camera, object));
+				Shape box = eased(cameras, camera -> clickbox(camera, object), a.objects.get(j).isTile());
 				if (box != null)
 				{
 					candidates.add(new LandingArea.Candidate(box, t.getUtility()[j]));
@@ -962,13 +962,13 @@ public class PreHoverPlugin extends Plugin
 	}
 
 	/** How good each live object is from a landing: the nearest is 1, farther ones need extra walking. */
-	private static double[] utilities(List<TileObject> objects, LocalPoint landing)
+	private static double[] utilities(List<InScene> objects, LocalPoint landing)
 	{
 		double[] tiles = new double[objects.size()];
 		double nearest = Double.MAX_VALUE;
 		for (int j = 0; j < tiles.length; j++)
 		{
-			LocalPoint o = objects.get(j).getLocalLocation();
+			LocalPoint o = objects.get(j).getLocation();
 			tiles[j] = Math.max(Math.abs(o.getX() - landing.getX()), Math.abs(o.getY() - landing.getY()))
 				/ (double) Perspective.LOCAL_TILE_SIZE;
 			nearest = Math.min(nearest, tiles[j]);
@@ -985,9 +985,9 @@ public class PreHoverPlugin extends Plugin
 	private Shape liveClickbox(Aimed a)
 	{
 		List<Shape> boxes = new ArrayList<>();
-		for (TileObject o : a.objects)
+		for (InScene o : a.objects)
 		{
-			boxes.add(o.getClickbox());
+			boxes.add(o.clickbox());
 		}
 		Shape on = Clickbox.union(boxes);
 		if (on != null || a.objects.isEmpty())
@@ -995,9 +995,9 @@ public class PreHoverPlugin extends Plugin
 			return on;
 		}
 		List<PlacedModel> models = new ArrayList<>();
-		for (TileObject o : a.objects)
+		for (InScene o : a.objects)
 		{
-			models.addAll(SceneReader.models(o));
+			models.addAll(o.models());
 		}
 		return clickbox(SceneReader.camera(client), models);
 	}
@@ -1029,8 +1029,8 @@ public class PreHoverPlugin extends Plugin
 							y + standIn[1] * Perspective.LOCAL_TILE_SIZE, x, y, ms);
 						return Snapshot.viewedFrom(now, model, focus[0], focus[1], l.getGround());
 					});
-				Shape box = Clickbox.overlap(cameras, camera -> s.getModels() != null ? clickbox(camera, s.getModels())
-					: Snapshot.hull(camera, s.getPoints()));
+				Shape box = eased(cameras, camera -> s.getModels() != null ? clickbox(camera, s.getModels())
+					: Snapshot.hull(camera, s.getPoints()), s.isTile());
 				if (box != null)
 				{
 					candidates.add(new LandingArea.Candidate(box, l.getUtility()[j]));
@@ -1039,6 +1039,15 @@ public class PreHoverPlugin extends Plugin
 			landings.add(new LandingArea.Landing(l.getWeight(), candidates));
 		}
 		return landings;
+	}
+
+	/**
+	 * Where it stays clickable through the camera's ease. A tile is too small to stay put while the camera moves a
+	 * tile or so, so it's shown where it settles.
+	 */
+	static Shape eased(List<CameraState> cameras, Function<CameraState, Shape> project, boolean tile)
+	{
+		return tile ? project.apply(cameras.get(cameras.size() - 1)) : Clickbox.overlap(cameras, project);
 	}
 
 	private static List<CameraState> easeCameras(DoubleFunction<CameraState> cameraAt)

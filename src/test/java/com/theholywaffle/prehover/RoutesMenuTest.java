@@ -16,14 +16,19 @@ import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
+import net.runelite.api.Point;
 import net.runelite.api.Scene;
+import net.runelite.api.SceneTilePaint;
 import net.runelite.api.Tile;
 import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.Test;
@@ -153,6 +158,7 @@ public class RoutesMenuTest
 		click(created.get(0));
 		Target t = routes.getBook().getTargets().get(0);
 		assertEquals("Altar of the Occult", t.getName());
+		assertNull(t.getStyle().getShowLabel());
 		assertEquals(BASE, t.getObjects().get(0).getObjectId());
 
 		created.clear();
@@ -188,7 +194,7 @@ public class RoutesMenuTest
 	}
 
 	@Test
-	public void learningSuggestsInChatTwiceAndTheMenuTakesItUpOrHidesIt()
+	public void learningSuggestsInChatOnceAndTheMenuTakesItUpOrHidesIt()
 	{
 		PreHoverConfig config = mock(PreHoverConfig.class);
 		when(config.learning()).thenReturn(LearnMode.SUGGEST);
@@ -204,10 +210,9 @@ public class RoutesMenuTest
 		assertEquals(Target.State.SUGGESTED, t.getState());
 		assertEquals(BASE, t.getObjects().get(0).getObjectId());
 		verify(chat, times(1)).queue(any());
-		// Once more on the next arrival, then never again.
 		arriveAndVenerate();
 		arriveAndVenerate();
-		verify(chat, times(2)).queue(any());
+		verify(chat, times(1)).queue(any());
 
 		examine(10, 20);
 		routes.menuOpened();
@@ -276,5 +281,153 @@ public class RoutesMenuTest
 		examine(10, 20);
 		routes.menuOpened();
 		assertEquals(List.of(), created);
+	}
+
+	private void flatGround()
+	{
+		when(client.getWorldView(anyInt())).thenReturn(worldView);
+		when(worldView.getTileHeights()).thenReturn(new int[Constants.MAX_Z][Constants.SCENE_SIZE + 1][Constants.SCENE_SIZE + 1]);
+		when(worldView.getTileSettings()).thenReturn(new byte[Constants.MAX_Z][Constants.SCENE_SIZE][Constants.SCENE_SIZE]);
+	}
+
+	/** Right-clicks the ground at a scene tile: Walk here is the only entry the game gives. */
+	private void walkHere(int sceneX, int sceneY)
+	{
+		Tile hovered = tiles[PLANE][sceneX][sceneY];
+		if (hovered == null)
+		{
+			hovered = mock(Tile.class);
+			when(hovered.getGameObjects()).thenReturn(new GameObject[0]);
+		}
+		when(hovered.getSceneLocation()).thenReturn(new Point(sceneX, sceneY));
+		LocalPoint local = new LocalPoint(sceneX * 128 + 64, sceneY * 128 + 64, worldView);
+		when(hovered.getLocalLocation()).thenReturn(local);
+		when(worldView.getSelectedSceneTile()).thenReturn(hovered);
+		MenuEntry walk = mock(MenuEntry.class);
+		when(walk.getType()).thenReturn(MenuAction.WALK);
+		menu.add(mock(MenuEntry.class));
+		menu.add(walk);
+	}
+
+	@Test
+	public void preHoverATileNamesItByItsCoordinatesAndTogglesIt()
+	{
+		flatGround();
+		SceneTilePaint grass = mock(SceneTilePaint.class);
+		when(grass.getNeColor()).thenReturn(0x2A4C);
+		when(grass.getTexture()).thenReturn(-1);
+		Tile floor = mock(Tile.class);
+		when(floor.getSceneTilePaint()).thenReturn(grass);
+		LocalPoint floorCentre = new LocalPoint(5 * 128 + 64, 6 * 128 + 64, worldView);
+		when(floor.getLocalLocation()).thenReturn(floorCentre);
+		when(floor.getGameObjects()).thenReturn(new GameObject[0]);
+		tiles[PLANE][5][6] = floor;
+		LocalPoint standing = new LocalPoint(12 * 128 + 64, 20 * 128 + 64, worldView);
+		Player player = client.getLocalPlayer();
+		when(player.getLocalLocation()).thenReturn(standing);
+		walkHere(5, 6);
+		routes.menuOpened();
+		assertEquals(1, created.size());
+		// Right below Walk here.
+		assertEquals(List.of(1), createdAt);
+		assertEquals("Pre-hover", option(created.get(0)));
+		assertEquals("<col=00ffff>Tile</col><col=a0a0a0> (via Weiss)", target(created.get(0)));
+
+		click(created.get(0));
+		Target t = routes.getBook().getTargets().get(0);
+		assertEquals("Tile 3205, 3206", t.getName());
+		assertTrue(t.getObjects().get(0).isTile());
+		assertEquals(Boolean.FALSE, t.getStyle().getShowLabel());
+		// Its floor, for the side panel.
+		assertNotNull(ModelIcon.read(t.getIcon()));
+		assertEquals(new com.theholywaffle.prehover.route.Tile(BASE_X + 5, BASE_Y + 6, PLANE),
+			t.getObjects().get(0).getLocation());
+		// Its outline is kept for predicting while the scene isn't loaded.
+		assertEquals(4, t.getObjects().get(0).getPoints().length);
+
+		created.clear();
+		routes.menuOpened();
+		assertEquals("Pre-hover off", option(created.get(0)));
+		click(created.get(0));
+		assertEquals(Target.State.OFF, t.getState());
+
+		created.clear();
+		walkHere(7, 6);
+		routes.menuOpened();
+		assertEquals("Pre-hover", option(created.get(0)));
+		click(created.get(0));
+		assertEquals(2, routes.getBook().getTargets().size());
+		assertEquals("Tile 3207, 3206", routes.getBook().getTargets().get(1).getName());
+	}
+
+	@Test
+	public void walkingOnATileAfterArrivingLearnsNothing()
+	{
+		PreHoverConfig config = mock(PreHoverConfig.class);
+		when(config.learning()).thenReturn(LearnMode.SHOW);
+		routes = new Routes(client, config, mock(ConfigManager.class), new Gson(), null, json -> { }, a -> { });
+		ClickKey cast = new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null);
+		com.theholywaffle.prehover.route.Tile landing =
+			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE);
+		for (int i = 0; i < 5; i++)
+		{
+			routes.landed(new Arrival(List.of(cast), null, landing, 0, Arrival.Reason.JUMP, 3, null));
+			MenuEntry walk = mock(MenuEntry.class);
+			when(walk.getType()).thenReturn(MenuAction.WALK);
+			when(walk.getOption()).thenReturn("Walk here");
+			when(walk.getTarget()).thenReturn("");
+			when(walk.getParam0()).thenReturn(5);
+			when(walk.getParam1()).thenReturn(6);
+			routes.clicked(new MenuOptionClicked(walk));
+		}
+		assertTrue(routes.getBook().getTargets().isEmpty());
+	}
+
+	/** Template chunk data as {@code WorldView.getInstanceTemplateChunks} holds it. */
+	private static int chunk(int templateX, int templateY, int plane)
+	{
+		return plane << 24 | (templateX / 8) << 14 | (templateY / 8) << 3;
+	}
+
+	@Test
+	public void inAnInstanceTheMarkedTileWinsOverCopiesOfItsRoom()
+	{
+		// A house: the landing room, with a room built alike on either side and one on the floor below.
+		int room = chunk(1928, 7040, 2);
+		int[][][] chunks = new int[Constants.MAX_Z][Constants.SCENE_SIZE / 8][Constants.SCENE_SIZE / 8];
+		chunks[PLANE][0][0] = room;
+		chunks[PLANE][1][0] = chunk(1944, 7040, 2);
+		chunks[PLANE][2][0] = room;
+		chunks[0][0][0] = room;
+		when(worldView.isInstance()).thenReturn(true);
+		when(worldView.getInstanceTemplateChunks()).thenReturn(chunks);
+		when(worldView.contains(any(WorldPoint.class))).thenReturn(true);
+		flatGround();
+		Player player = client.getLocalPlayer();
+		when(player.getWorldLocation()).thenReturn(new WorldPoint(BASE_X + 12, BASE_Y + 4, PLANE));
+		LocalPoint standing = new LocalPoint(12 * 128 + 64, 4 * 128 + 64, worldView);
+		when(player.getLocalLocation()).thenReturn(standing);
+		routes = new Routes(client, null, mock(ConfigManager.class), new Gson(), null, json -> { }, a -> { });
+		routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null)), null, null,
+			new com.theholywaffle.prehover.route.Tile(1948, 7044, 2), 3).setName("Teleport to House");
+
+		// The room to the west; its copy to the east is nearer.
+		walkHere(2, 3);
+		LocalPoint marked = worldView.getSelectedSceneTile().getLocalLocation();
+		routes.menuOpened();
+		assertEquals("<col=00ffff>Tile</col><col=a0a0a0> (via Teleport to House)", target(created.get(0)));
+		click(created.get(0));
+
+		Target t = routes.getBook().getTargets().get(0);
+		List<InScene> found = routes.find(t);
+		assertEquals(1, found.size());
+		assertEquals(marked, found.get(0).getLocation());
+		int[][] corners = t.getObjects().get(0).getPoints();
+		assertEquals(4, corners.length);
+		for (int[] c : corners)
+		{
+			assertEquals(marked.getX() - standing.getX(), c[0], 64);
+			assertEquals(marked.getY() - standing.getY(), c[1], 64);
+		}
 	}
 }

@@ -31,6 +31,8 @@ class RoutePlan
 		List<float[]> points;
 		/** The whole models in the same frame, when seen this session; null otherwise. */
 		List<PlacedModel> models;
+		/** A marked tile rather than an object. */
+		boolean tile;
 	}
 
 	@Value
@@ -66,7 +68,7 @@ class RoutePlan
 			if (o.hasShape())
 			{
 				objects.add(o);
-				snapshots.add(new Shape3d(o.getRef(), points(o.getPoints()), models.apply(o)));
+				snapshots.add(new Shape3d(o.getRef(), points(o.getPoints()), models.apply(o), o.isTile()));
 			}
 		}
 		Tile mostLanded = Destination.mostLanded(landings);

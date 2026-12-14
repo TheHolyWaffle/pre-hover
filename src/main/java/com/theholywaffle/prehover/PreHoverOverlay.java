@@ -28,7 +28,7 @@ import net.runelite.client.util.ColorUtil;
 class PreHoverOverlay extends Overlay
 {
 	private static final BasicStroke OUTLINE = new BasicStroke(2f);
-	private static final BasicStroke AIMED_OUTLINE = new BasicStroke(3f);
+	private static final BasicStroke AIMED_OUTLINE = new BasicStroke(2.5f);
 	/** Gap between a highlight's edge and its label, in px. */
 	private static final int LABEL_GAP = 4;
 	/** A label kept in view this far from its edge, with its arrow this far beyond the text, in px. */

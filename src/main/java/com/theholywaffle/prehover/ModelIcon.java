@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover;
 
+import com.theholywaffle.prehover.projection.FocalPointModel;
 import com.theholywaffle.prehover.projection.ModelGeometry;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -21,8 +22,16 @@ import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import lombok.AllArgsConstructor;
+import net.runelite.api.Actor;
+import net.runelite.api.GameObject;
 import net.runelite.api.Model;
+import net.runelite.api.Perspective;
+import net.runelite.api.SceneTileModel;
+import net.runelite.api.SceneTilePaint;
 import net.runelite.api.TextureProvider;
+import net.runelite.api.Tile;
+import net.runelite.api.TileObject;
+import net.runelite.api.coords.LocalPoint;
 
 /**
  * A small picture of an object, drawn from its models the way item sprites look: seen from above at an angle, each
@@ -34,6 +43,8 @@ final class ModelIcon
 	private static final double YAW = Math.PI / 4;
 	private static final double PITCH = Math.toRadians(25);
 	private static final Color OUTLINE = new Color(0, 0, 0, 200);
+	/** A floor colour the client doesn't draw. */
+	private static final int HIDDEN_FLOOR = 12345678;
 
 	private ModelIcon()
 	{
@@ -61,6 +72,26 @@ final class ModelIcon
 			return new Mesh(m.getVerticesX(), m.getVerticesY(), m.getVerticesZ(), m.getFaceIndices1(),
 				m.getFaceIndices2(), m.getFaceIndices3(), m.getFaceColors1(), m.getFaceColors2(), m.getFaceColors3(),
 				m.getFaceTransparencies(), m.getFaceTextures(), m.getFaceCount());
+		}
+
+		/**
+		 * Turned by {@code orientation} (0-2047) as the scene turns a model, then moved; with vertices of its own.
+		 * {@code dy} is height.
+		 */
+		Mesh moved(int orientation, float dx, float dy, float dz)
+		{
+			float sin = Perspective.SINE[orientation] / 65536.0f;
+			float cos = Perspective.COSINE[orientation] / 65536.0f;
+			float[] mx = new float[x.length];
+			float[] my = new float[y.length];
+			float[] mz = new float[z.length];
+			for (int v = 0; v < x.length; v++)
+			{
+				mx[v] = x[v] * cos + z[v] * sin + dx;
+				my[v] = y[v] + dy;
+				mz[v] = z[v] * cos - x[v] * sin + dz;
+			}
+			return new Mesh(mx, my, mz, a, b, c, colour1, colour2, colour3, transparency, textures, faceCount);
 		}
 
 		Mesh copy()
@@ -94,6 +125,102 @@ final class ModelIcon
 			}
 		}
 		return meshes;
+	}
+
+	/**
+	 * A tile as it's drawn: its floor and the scenery standing on it alone, around its centre. Empty when it has
+	 * neither. {@code ground}: absolute heights, as the scene's.
+	 */
+	static List<Mesh> tile(Tile tile, FocalPointModel.Ground ground)
+	{
+		LocalPoint centre = tile.getLocalLocation();
+		int cx = centre.getX();
+		int cy = centre.getY();
+		int cz = (int) ground.at(cx, cy);
+		List<Mesh> out = new ArrayList<>();
+		SceneTileModel model = tile.getSceneTileModel();
+		SceneTilePaint paint = tile.getSceneTilePaint();
+		if (model != null)
+		{
+			out.add(floor(model).moved(0, -cx, -cz, -cy));
+		}
+		else if (paint != null && paint.getNeColor() != HIDDEN_FLOOR)
+		{
+			out.add(floor(paint, ground, cx, cy, cz));
+		}
+		for (TileObject o : scenery(tile))
+		{
+			for (SceneReader.RawPlaced m : SceneReader.rawPlacedModels(o))
+			{
+				if (m.getModel().getFaceCount() > 0)
+				{
+					out.add(Mesh.of(m.getModel()).moved(m.getOrientation(), m.getX() - cx, m.getZ() - cz,
+						m.getY() - cy));
+				}
+			}
+		}
+		return out;
+	}
+
+	/** What stands on the tile alone: bigger objects would dwarf it, and players and NPCs only pass by. */
+	static List<TileObject> scenery(Tile tile)
+	{
+		List<TileObject> out = SceneReader.objectsOn(tile);
+		out.removeIf(o -> o instanceof GameObject && (((GameObject) o).getRenderable() instanceof Actor
+			|| !((GameObject) o).getSceneMinLocation().equals(((GameObject) o).getSceneMaxLocation())));
+		return out;
+	}
+
+	/** Two triangles over the tile, as the client splits it, with each corner's colour and height. */
+	private static Mesh floor(SceneTilePaint paint, FocalPointModel.Ground ground, int cx, int cy, int cz)
+	{
+		// SW, SE, NE, NW, as the corners.
+		int[] colours = {paint.getSwColor(), paint.getSeColor(), paint.getNeColor(), paint.getNwColor()};
+		boolean textured = paint.getTexture() != -1;
+		for (int v = 0; textured && v < 4; v++)
+		{
+			// A texture is lit by the colour's lightness alone.
+			colours[v] &= 0x7F;
+		}
+		short texture = (short) paint.getTexture();
+		// Triangles NE-NW-SE and SW-SE-NW.
+		return new Mesh(SceneReader.CORNER_X, SceneReader.cornerHeights(ground, cx, cy, cz), SceneReader.CORNER_Y,
+			new int[]{2, 0}, new int[]{3, 1}, new int[]{1, 3}, new int[]{colours[2], colours[0]},
+			new int[]{colours[3], colours[1]}, new int[]{colours[1], colours[3]}, null,
+			textured ? new short[]{texture, texture} : null, 2);
+	}
+
+	/** In the scene's local units, as the scene places it. */
+	private static Mesh floor(SceneTileModel model)
+	{
+		int faces = model.getFaceX().length;
+		int[] colour3 = model.getTriangleColorC().clone();
+		int[] textureIds = model.getTriangleTextureId();
+		short[] textures = textureIds == null ? null : new short[faces];
+		for (int f = 0; f < faces; f++)
+		{
+			if (model.getTriangleColorA()[f] == HIDDEN_FLOOR)
+			{
+				colour3[f] = ModelGeometry.HIDDEN_FACE;
+			}
+			if (textures != null)
+			{
+				textures[f] = (short) textureIds[f];
+			}
+		}
+		return new Mesh(floats(model.getVertexX()), floats(model.getVertexY()), floats(model.getVertexZ()),
+			model.getFaceX(), model.getFaceY(), model.getFaceZ(), model.getTriangleColorA(), model.getTriangleColorB(),
+			colour3, null, textures, faces);
+	}
+
+	private static float[] floats(int[] values)
+	{
+		float[] out = new float[values.length];
+		for (int i = 0; i < values.length; i++)
+		{
+			out[i] = values[i];
+		}
+		return out;
 	}
 
 	static String png(List<Mesh> meshes, TextureProvider textures)

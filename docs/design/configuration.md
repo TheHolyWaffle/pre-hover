@@ -14,7 +14,8 @@ counts for that destination. It must be an object, not walking, an NPC or an ite
   - Clicks on an object that's already a target, in any state, don't count. A deleted target needs 3 fresh ones.
 - One chat line when it's made, while the player is at the object: "you usually click *X* first here. Add it under New
   in the Pre-Hover side panel." The panel is the main way to take suggestions up; shift-right-click → Pre-hover works
-  too. It's repeated once on the next arrival there, then never again. Setting: `Suggestions in chat`.
+  too. It's said once per suggestion: going back and forth (house portal in, exit portal out) makes one at each end.
+  Setting: `Suggestions in chat`.
 - A suggestion left alone for 10 more arrivals there, or 14 days, is dropped quietly, with its counts. It can come back.
 - Target states: `SUGGESTED` → `ON` ⇄ `OFF`, and `HIDDEN`. Hidden targets are kept, so learning never suggests them
   again; restoring one turns it on. Dismissing a suggestion forgets it instead: the same clicks can suggest it again.
@@ -34,6 +35,12 @@ These entries are client-only, like Object Markers, and never sent to the server
 - `Pre-hover all <name>`: adds every object with the same ID within ~15 tiles as **one** target
   group. Use it for rows of bank booths or several altars. See
   [landing-area.md](landing-area.md) for why groups matter.
+- `Pre-hover` on the ground (below Walk here): adds the tile under the cursor as a target. The menu just says
+  "Tile"; the target is named by its coordinates ("Tile 3213, 3424") so the panel tells several tiles at one
+  destination apart. It draws the tile's outline, with its label off (Style turns it on), and its picture is the
+  tile as the game draws it, with the scenery on it: decorations, walls and fences, and one-tile objects (not
+  players, NPCs or bigger objects), redrawn when what stands on it changes. Tiles are never learned: walking isn't
+  an object click.
 - `Pre-hover off`: turns the target off, as unticking it in the side panel does. Its entry then reads `Pre-hover`
   again, which turns it back on with its style.
 - On a suggestion: `Pre-hover` takes it up (on) and `Pre-hover: hide` hides it. On a hidden target, `Pre-hover`
@@ -101,6 +108,7 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
   right away), or until the next click. The timer starts when the scene is visible and the highlight follows
   the live clickbox as the camera moves. While the scene is hidden, the prediction uses the region shared
   by the first, midpoint and settled camera views. The prediction stays hidden when those views don't overlap.
+  A tile, too small to stay put while the camera eases, is shown where it settles.
 - Minimum arrivals before predicting a destination (default 1).
 - `Highlight color`, `Show labels` (on), `Label color` (white) and `Label position` (center by default, top,
   bottom, left or right): defaults for every target, each overridable per target in the panel. Built.

@@ -50,8 +50,6 @@ public class Target
 	int suggestedAfter;
 	/** For a suggestion: whether the player has had the side panel's list of them open since it was made. */
 	boolean seen;
-	/** For a suggestion: how often chat has mentioned it. */
-	int mentions;
 
 	public Target(int id, int destinationId, String name, String option, Source source, State state,
 		List<ObjectSnapshot> objects)
@@ -63,6 +61,12 @@ public class Target
 		this.source = source;
 		this.state = state;
 		this.objects = objects;
+	}
+
+	/** A tile the player marked rather than an object. */
+	public boolean isTile()
+	{
+		return !objects.isEmpty() && objects.get(0).isTile();
 	}
 
 	public boolean contains(int objectId, Tile location)

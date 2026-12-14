@@ -5,7 +5,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * One object of a target, with its shape kept for when its scene isn't loaded. Stored as JSON.
+ * One object of a target, or a tile ({@link #TILE}), with its shape kept for when its scene isn't loaded. Stored as
+ * JSON.
  * <p>
  * {@code points} are {@code [x, y, z]} in local units: x and y from the centre of {@code ref}, a landing tile at the
  * time of the snapshot, so they hold in any instance copy; z is the absolute height (negative up).
@@ -15,6 +16,9 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ObjectSnapshot
 {
+	/** The {@code objectId} of a tile the player marked rather than an object on it. */
+	public static final int TILE = -1;
+
 	int objectId;
 	/** Template tile in instances. */
 	Tile location;
@@ -30,6 +34,11 @@ public class ObjectSnapshot
 	public boolean hasShape()
 	{
 		return ref != null && points != null && points.length > 0;
+	}
+
+	public boolean isTile()
+	{
+		return objectId == TILE;
 	}
 
 	public boolean isAt(int id, Tile tile)

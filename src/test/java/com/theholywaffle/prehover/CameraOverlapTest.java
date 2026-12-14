@@ -5,6 +5,7 @@ import com.theholywaffle.prehover.projection.Clickbox;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.util.List;
+import java.util.function.Function;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import org.junit.Test;
@@ -35,5 +36,14 @@ public class CameraOverlapTest
 	{
 		assertNull(Clickbox.overlap(List.of(start, partway, settled),
 			c -> c.equals(partway) ? null : new Rectangle(0, 0, 20, 20)));
+	}
+
+	@Test
+	public void aTileShowsWhereItSettles()
+	{
+		List<CameraState> ease = List.of(start, partway, settled);
+		Function<CameraState, Shape> small = c -> new Rectangle((int) c.getX(), 0, 5, 5);
+		assertNull(PreHoverPlugin.eased(ease, small, false));
+		assertEquals(new Rectangle(10, 0, 5, 5), PreHoverPlugin.eased(ease, small, true).getBounds());
 	}
 }

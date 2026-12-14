@@ -73,9 +73,13 @@ Destination { id, name, iconItemId, iconSpriteId, plane, landingTiles: {WorldPoi
               triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}}} }
 Destination { ..., firstClickArrivals: {click: [arrival]}, muted }
 Target      { id, destinationId, name, objects: [ObjectSnapshot], option, style, sets: [setId],
-              state: SUGGESTED|ON|OFF|HIDDEN, source: MANUAL|LEARNED, suggestedMs, suggestedAfter, seen, mentions }
+              state: SUGGESTED|ON|OFF|HIDDEN, source: MANUAL|LEARNED, suggestedMs, suggestedAfter, seen }
 TargetSet   { id, name, on }
 ObjectSnapshot { objectId, worldPoint, orientation, hull: [[dx, dy, dz]...] }
 ```
+
+A tile target is an `ObjectSnapshot` with `objectId` -1 (`ObjectSnapshot.TILE`). It's projected as a flat,
+bounding-box-only model on the tile's corners, so its hull is the tile's four corners and it goes through the same
+landing-area solve as an object.
 
 Keep the payload small (hull points, not full models) and cap how many destinations are stored.

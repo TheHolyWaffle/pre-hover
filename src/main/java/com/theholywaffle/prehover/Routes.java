@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import lombok.Getter;
 import lombok.Value;
@@ -38,6 +39,8 @@ import net.runelite.api.MenuEntry;
 import net.runelite.api.NPC;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
+import net.runelite.api.Point;
+import net.runelite.api.Scene;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
@@ -78,6 +81,8 @@ public class Routes implements TransitionTracker.Listener
 	private static final int FIRST_CLICK_TICKS = 10;
 	private static final int MAX_LABELS = 32;
 	private static final Color WAY_IN_COLOR = new Color(0xa0a0a0);
+	/** As the game colours an object's name in a menu. */
+	private static final Color TILE_COLOR = new Color(0x00ffff);
 	/** Options that say no more than the item or spell they're on. */
 	private static final Set<String> PLAIN_OPTIONS = Set.of("Cast", "Teleport", "Break", "Rub", "Use", "Enter",
 		"Travel");
@@ -97,8 +102,10 @@ public class Routes implements TransitionTracker.Listener
 	/** Per {@link #modelKey}. */
 	private final Map<String, List<PlacedModel>> models = new HashMap<>();
 	private final Map<Integer, IconSource> iconSources = new HashMap<>();
-	/** Per target ID, the form its picture was drawn from this session. Kept across scene loads. */
-	private final Map<Integer, Integer> picturedForms = new HashMap<>();
+	/** Per target ID, what its picture shows, as {@link IconSource#shown()} was when drawn. Kept across scene loads. */
+	private final Map<Integer, Object> pictured = new HashMap<>();
+	/** The player's plane when pictures were last looked for. */
+	private int iconPlane = -1;
 	private boolean findIconSources = true;
 	/** What recent clicks were on, to name and picture destinations. */
 	private final Map<ClickKey, Label> labels = new LinkedHashMap<ClickKey, Label>()
@@ -140,16 +147,73 @@ public class Routes implements TransitionTracker.Listener
 		List<ModelIcon.Mesh> iconModels;
 	}
 
-	private static final class IconSource
+	/** What a target's picture is drawn from: one of its objects, or its tile. */
+	private abstract static class IconSource
+	{
+		/** Changes when the picture would; null while it can't be told. */
+		abstract Object shown();
+
+		/** The picture as a PNG in Base64; null when nothing of it is drawn. */
+		abstract String png();
+	}
+
+	private final class ObjectIcon extends IconSource
 	{
 		final TileObject object;
 		/** A multiloc's base definition, whose current form may change in place. */
 		final ObjectComposition multiloc;
 
-		IconSource(TileObject object, ObjectComposition definition)
+		ObjectIcon(TileObject object)
 		{
 			this.object = object;
+			ObjectComposition definition = client.getObjectDefinition(object.getId());
 			multiloc = definition != null && definition.getImpostorIds() != null ? definition : null;
+		}
+
+		@Override
+		Object shown()
+		{
+			if (multiloc == null)
+			{
+				return object.getId();
+			}
+			ObjectComposition form = multiloc.getImpostor();
+			return form == null ? null : form.getId();
+		}
+
+		@Override
+		String png()
+		{
+			return ModelIcon.pngOfModels(SceneReader.rawModels(object), client.getTextureProvider());
+		}
+	}
+
+	private final class TileIcon extends IconSource
+	{
+		final net.runelite.api.Tile tile;
+
+		TileIcon(net.runelite.api.Tile tile)
+		{
+			this.tile = tile;
+		}
+
+		@Override
+		Object shown()
+		{
+			List<Integer> ids = new ArrayList<>();
+			for (TileObject o : ModelIcon.scenery(tile))
+			{
+				ids.add(o.getId());
+			}
+			return ids;
+		}
+
+		@Override
+		String png()
+		{
+			WorldView worldView = client.getTopLevelWorldView();
+			return ModelIcon.png(ModelIcon.tile(tile, SceneReader.ground(client, worldView, worldView.getPlane())),
+				client.getTextureProvider());
 		}
 	}
 
@@ -498,14 +562,13 @@ public class Routes implements TransitionTracker.Listener
 		save();
 	}
 
-	/** Tells the player, who is at its destination, how to take up a suggestion. */
+	/** Tells the player, who is at its destination, how to take up a suggestion. Once: it's listed under New. */
 	private void mention(Target suggestion)
 	{
 		if (!config.suggestInChat())
 		{
 			return;
 		}
-		suggestion.setMentions(suggestion.getMentions() + 1);
 		say("Pre-Hover: you usually click " + suggestion.getName() + " first here. Add it under New in the"
 			+ " Pre-Hover side panel.");
 	}
@@ -568,11 +631,6 @@ public class Routes implements TransitionTracker.Listener
 			{
 				snapshot(t, arrival.getLanding());
 			}
-			else if (t.getState() == Target.State.SUGGESTED && t.getMentions() == 1)
-			{
-				// Once more, the first time back.
-				mention(t);
-			}
 		}
 		save();
 		landedAt = d;
@@ -622,28 +680,36 @@ public class Routes implements TransitionTracker.Listener
 
 	void sceneLoading()
 	{
-		iconSources.clear();
 		scriptedRows.clear();
+		findIconsAgain();
+	}
+
+	private void findIconsAgain()
+	{
+		iconSources.clear();
 		findIconSources = true;
 	}
 
-	/** Find representative objects once per scene, then check the current form of the ones that can morph. */
+	/** Finds what each target is pictured from once per scene, then redraws a picture when what it shows changes. */
 	private boolean refreshIcons()
 	{
 		boolean changed = false;
+		// Arriving in a house, the player stands on the plane below for a tick first.
+		int plane = client.getTopLevelWorldView().getPlane();
+		if (plane != iconPlane)
+		{
+			iconPlane = plane;
+			findIconsAgain();
+		}
 		for (Target target : book.getTargets())
 		{
 			IconSource source = iconSources.get(target.getId());
 			if (source == null && findIconSources)
 			{
-				for (ObjectSnapshot snapshot : target.getObjects())
+				source = findIconSource(target);
+				if (source != null)
 				{
-					TileObject object = find(snapshot);
-					if (object != null)
-					{
-						source = iconSource(target, object);
-						break;
-					}
+					iconSources.put(target.getId(), source);
 				}
 			}
 			if (source != null)
@@ -655,12 +721,38 @@ public class Routes implements TransitionTracker.Listener
 		return changed;
 	}
 
+	private IconSource findIconSource(Target target)
+	{
+		WorldView worldView = client.getTopLevelWorldView();
+		for (ObjectSnapshot snapshot : target.getObjects())
+		{
+			if (snapshot.isTile())
+			{
+				LocalPoint local = tileLocal(snapshot);
+				net.runelite.api.Tile tile = local == null ? null
+					: SceneReader.sceneTile(worldView, local, worldView.getPlane());
+				if (tile != null)
+				{
+					return new TileIcon(tile);
+				}
+				continue;
+			}
+			TileObject object = find(snapshot);
+			if (object != null)
+			{
+				return new ObjectIcon(object);
+			}
+		}
+		return null;
+	}
+
+	/** Pictures the target from {@code object} from now on. */
 	private IconSource iconSource(Target target, TileObject object)
 	{
 		IconSource source = iconSources.get(target.getId());
-		if (source == null || source.object != object)
+		if (!(source instanceof ObjectIcon) || ((ObjectIcon) source).object != object)
 		{
-			source = new IconSource(object, client.getObjectDefinition(object.getId()));
+			source = new ObjectIcon(object);
 			iconSources.put(target.getId(), source);
 		}
 		return source;
@@ -668,18 +760,17 @@ public class Routes implements TransitionTracker.Listener
 
 	private boolean refreshIcon(Target target, IconSource source)
 	{
-		ObjectComposition form = source.multiloc == null ? null : source.multiloc.getImpostor();
-		int id = source.multiloc == null ? source.object.getId() : form == null ? -1 : form.getId();
-		if (id < 0 || target.getIcon() != null && Integer.valueOf(id).equals(picturedForms.get(target.getId())))
+		Object shown = source.shown();
+		if (shown == null || target.getIcon() != null && shown.equals(pictured.get(target.getId())))
 		{
 			return false;
 		}
-		String png = ModelIcon.pngOfModels(SceneReader.rawModels(source.object), client.getTextureProvider());
+		String png = source.png();
 		if (png == null)
 		{
 			return false;
 		}
-		picturedForms.put(target.getId(), id);
+		pictured.put(target.getId(), shown);
 		if (png.equals(target.getIcon()))
 		{
 			return false;
@@ -713,25 +804,90 @@ public class Routes implements TransitionTracker.Listener
 		return lastLanded == null ? null : RouteBook.chainKey(lastLanded.getTrigger());
 	}
 
-	/** The live objects of {@code target} that are in the loaded scene. */
-	List<TileObject> find(Target target)
+	/** The live objects or tiles of {@code target} that are in the loaded scene. */
+	List<InScene> find(Target target)
 	{
-		List<TileObject> out = new ArrayList<>();
+		List<InScene> out = new ArrayList<>();
 		for (ObjectSnapshot s : target.getObjects())
 		{
-			TileObject o = find(s);
-			if (o != null)
+			InScene found = inScene(s);
+			if (found != null)
 			{
-				out.add(o);
+				out.add(found);
 			}
 		}
 		return out;
 	}
 
+	private InScene inScene(ObjectSnapshot snapshot)
+	{
+		if (!snapshot.isTile())
+		{
+			TileObject o = find(snapshot);
+			return o == null ? null : InScene.object(o);
+		}
+		LocalPoint local = tileLocal(snapshot);
+		return local == null ? null : InScene.tile(client, client.getTopLevelWorldView(), local);
+	}
+
+	/** Where a tile target is today, on the player's plane; null when it isn't in the scene. */
+	private LocalPoint tileLocal(ObjectSnapshot snapshot)
+	{
+		WorldView worldView = client.getTopLevelWorldView();
+		for (WorldPoint p : copies(snapshot))
+		{
+			LocalPoint local = p.getPlane() == worldView.getPlane() ? SceneReader.local(worldView, p) : null;
+			if (local != null)
+			{
+				return local;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * The world tiles a snapshot's object or tile may be on today, likeliest first. Rooms built alike in an instance
+	 * share template tiles, so with a shape, the copy where it sits from its landing tile comes first.
+	 */
+	private List<WorldPoint> copies(ObjectSnapshot s)
+	{
+		List<WorldPoint> copies = worldTiles(s.getLocation());
+		LocalPoint origin = copies.size() > 1 && s.hasShape() ? local(s.getRef()) : null;
+		if (origin == null)
+		{
+			return copies;
+		}
+		double[] expected = centre(s.getPoints(), origin);
+		WorldView worldView = client.getTopLevelWorldView();
+		Map<WorldPoint, Double> distance = new HashMap<>();
+		for (WorldPoint p : copies)
+		{
+			LocalPoint local = SceneReader.local(worldView, p);
+			distance.put(p, local == null ? Double.MAX_VALUE
+				: Math.hypot(local.getX() - expected[0], local.getY() - expected[1]));
+		}
+		List<WorldPoint> sorted = new ArrayList<>(copies);
+		// Stable: at the same distance, the player's plane stays first.
+		sorted.sort(Comparator.comparingDouble(distance::get));
+		return sorted;
+	}
+
+	private static double[] centre(int[][] points, LocalPoint origin)
+	{
+		double x = 0;
+		double y = 0;
+		for (int[] p : points)
+		{
+			x += p[0];
+			y += p[1];
+		}
+		return new double[]{origin.getX() + x / points.length, origin.getY() + y / points.length};
+	}
+
 	private TileObject find(ObjectSnapshot snapshot)
 	{
 		WorldView worldView = client.getTopLevelWorldView();
-		for (WorldPoint p : worldTiles(snapshot.getLocation()))
+		for (WorldPoint p : copies(snapshot))
 		{
 			TileObject o = SceneReader.object(client, worldView, p, snapshot.getObjectId());
 			if (o != null)
@@ -748,7 +904,14 @@ public class Routes implements TransitionTracker.Listener
 	 */
 	void snapshot(Target target, Tile ref)
 	{
-		LocalPoint origin = ref == null ? null : standingOn(ref) ? client.getLocalPlayer().getLocalLocation() : local(ref);
+		snapshot(target, ref, this::inScene);
+	}
+
+	/** {@code lookup}: where each of the target's objects or tiles is in the scene, or null. */
+	private void snapshot(Target target, Tile ref, Function<ObjectSnapshot, InScene> lookup)
+	{
+		LocalPoint origin = ref == null ? null
+			: standingOn(ref) ? client.getLocalPlayer().getLocalLocation() : local(ref);
 		if (origin == null)
 		{
 			return;
@@ -756,13 +919,13 @@ public class Routes implements TransitionTracker.Listener
 		boolean first = true;
 		for (ObjectSnapshot s : target.getObjects())
 		{
-			TileObject o = find(s);
-			if (o == null)
+			InScene found = lookup.apply(s);
+			if (found == null)
 			{
 				continue;
 			}
-			List<float[]> points = Snapshot.extremePoints(Snapshot.localPoints(SceneReader.models(o)),
-				Snapshot.DIRECTIONS);
+			List<PlacedModel> models = found.models();
+			List<float[]> points = Snapshot.extremePoints(Snapshot.localPoints(models), Snapshot.DIRECTIONS);
 			int[][] relative = new int[points.size()][];
 			for (int i = 0; i < relative.length; i++)
 			{
@@ -770,23 +933,27 @@ public class Routes implements TransitionTracker.Listener
 				relative[i] = new int[]{Math.round(p[0] - origin.getX()), Math.round(p[1] - origin.getY()),
 					Math.round(p[2])};
 			}
-			if (first)
+			TileObject o = found.getObject();
+			if (o != null)
 			{
-				refreshIcon(target, iconSource(target, o));
-				first = false;
+				if (first)
+				{
+					refreshIcon(target, iconSource(target, o));
+					first = false;
+				}
+				// Older stores may hold the ID of a form a multiloc showed.
+				s.setObjectId(o.getId());
 			}
-			// Older stores may hold the ID of a form a multiloc showed.
-			s.setObjectId(o.getId());
 			s.setRef(ref);
 			s.setPoints(relative);
-			keep(s, o, origin);
+			keep(s, models, origin);
 		}
 	}
 
-	private void keep(ObjectSnapshot s, TileObject o, LocalPoint origin)
+	private void keep(ObjectSnapshot s, List<PlacedModel> placed, LocalPoint origin)
 	{
 		List<PlacedModel> kept = new ArrayList<>();
-		for (PlacedModel m : SceneReader.models(o))
+		for (PlacedModel m : placed)
 		{
 			kept.add(new PlacedModel(m.getGeometry().copy(), m.getOrientation(), m.getAabbCenter(),
 				m.getAabbExtreme(), m.getX() - origin.getX(), m.getY() - origin.getY(), m.getZ()));
@@ -892,7 +1059,8 @@ public class Routes implements TransitionTracker.Listener
 
 	/**
 	 * Shift-right-click on an object: client-only entries above its Examine to pre-hover it (or every object like it
-	 * nearby) when arriving here, or to stop. Nothing is sent to the server.
+	 * nearby) when arriving here, or to stop. On the ground, the same for the tile, below Walk here. Nothing is sent
+	 * to the server.
 	 */
 	void menuOpened()
 	{
@@ -914,6 +1082,15 @@ public class Routes implements TransitionTracker.Listener
 				addEntries(d, entries[i], i + 1);
 			}
 		}
+		entries = client.getMenu().getMenuEntries();
+		for (int i = entries.length - 1; i >= 0; i--)
+		{
+			if (entries[i].getType() == MenuAction.WALK)
+			{
+				addTileEntries(d, i);
+				return;
+			}
+		}
 	}
 
 	/** Inserts the entries for the object {@code examine} is for at {@code index}; the last inserted shows on top. */
@@ -923,20 +1100,9 @@ public class Routes implements TransitionTracker.Listener
 		// Examine carries the ID of the form a multiloc shows.
 		int id = baseId(examine.getIdentifier(), location);
 		String name = Text.removeTags(examine.getTarget());
-		// Which way in it's for: where several land here, each has its own targets.
-		String target = d.getName() == null ? examine.getTarget()
-			: examine.getTarget() + ColorUtil.prependColorTag(" (via " + RouteBook.shortName(d.getName()) + ")",
-				WAY_IN_COLOR);
-		Target existing = book.targetWith(d, id, location);
-		if (existing != null)
+		String target = viaWayIn(d, examine.getTarget());
+		if (addStateEntries(d, id, location, target, index))
 		{
-			if (existing.getState() == Target.State.SUGGESTED)
-			{
-				addEntry(index, "Pre-hover: hide", target, e -> setState(existing, Target.State.HIDDEN));
-			}
-			boolean on = existing.getState() == Target.State.ON;
-			addEntry(index, on ? "Pre-hover off" : "Pre-hover", target,
-				e -> setState(existing, on ? Target.State.OFF : Target.State.ON));
 			return;
 		}
 		addEntry(index, "Pre-hover", target, e -> addManual(d, name, id, List.of(location)));
@@ -945,6 +1111,70 @@ public class Routes implements TransitionTracker.Listener
 		{
 			addEntry(index, "Pre-hover all", target, e -> addManual(d, name, id, alike));
 		}
+	}
+
+	/** Inserts the entries for the tile under the cursor at {@code index}. Never learned: only added here. */
+	private void addTileEntries(Destination d, int index)
+	{
+		net.runelite.api.Tile selected = client.getTopLevelWorldView().getSelectedSceneTile();
+		if (selected == null)
+		{
+			return;
+		}
+		Point scene = selected.getSceneLocation();
+		Tile location = objectTile(scene.getX(), scene.getY());
+		String name = tileName(location);
+		String target = viaWayIn(d, ColorUtil.wrapWithColorTag("Tile", TILE_COLOR));
+		if (!addStateEntries(d, ObjectSnapshot.TILE, location, target, index))
+		{
+			addEntry(index, "Pre-hover", target, e -> addTile(d, name, location, selected));
+		}
+	}
+
+	private void addTile(Destination d, String name, Tile location, net.runelite.api.Tile selected)
+	{
+		Target target = book.addManual(d, name, List.of(new ObjectSnapshot(ObjectSnapshot.TILE, location)));
+		// The outline says which tile; a label would cover the tiles around it.
+		target.getStyle().setShowLabel(false);
+		TileIcon icon = new TileIcon(selected);
+		iconSources.put(target.getId(), icon);
+		refreshIcon(target, icon);
+		// The clicked one, not another built alike.
+		InScene clicked = InScene.tile(client, client.getTopLevelWorldView(), selected.getLocalLocation());
+		snapshot(target, d.mostLanded(), s -> clicked);
+		save();
+		log.debug("Manual target {} at {}", target, d.getName());
+	}
+
+	/** Coordinates tell one tile's target from another's. */
+	private static String tileName(Tile tile)
+	{
+		return "Tile " + tile.getX() + ", " + tile.getY();
+	}
+
+	/** Which way in it's for: where several land here, each has its own targets. */
+	private static String viaWayIn(Destination d, String target)
+	{
+		return d.getName() == null ? target
+			: target + ColorUtil.prependColorTag(" (via " + RouteBook.shortName(d.getName()) + ")", WAY_IN_COLOR);
+	}
+
+	/** For something that's a target at {@code d} already, the entries that change its state; else false. */
+	private boolean addStateEntries(Destination d, int id, Tile location, String target, int index)
+	{
+		Target existing = book.targetWith(d, id, location);
+		if (existing == null)
+		{
+			return false;
+		}
+		if (existing.getState() == Target.State.SUGGESTED)
+		{
+			addEntry(index, "Pre-hover: hide", target, e -> setState(existing, Target.State.HIDDEN));
+		}
+		boolean on = existing.getState() == Target.State.ON;
+		addEntry(index, on ? "Pre-hover off" : "Pre-hover", target,
+			e -> setState(existing, on ? Target.State.OFF : Target.State.ON));
+		return true;
 	}
 
 	private void addEntry(int index, String option, String target, Consumer<MenuEntry> onClick)
@@ -1024,8 +1254,9 @@ public class Routes implements TransitionTracker.Listener
 	}
 
 	/**
-	 * The world tiles a stored tile stands for: itself, or its copies in the current instance, nearest to the player
-	 * first. A POH can use the same template chunk for more than one room.
+	 * The world tiles a stored tile stands for: itself, or its copies in the current instance, those on the player's
+	 * plane and nearest first. A POH can use the same template chunk for more than one room, and on more than one
+	 * plane.
 	 */
 	List<WorldPoint> worldTiles(Tile tile)
 	{
@@ -1040,7 +1271,8 @@ public class Routes implements TransitionTracker.Listener
 		if (player != null)
 		{
 			WorldPoint at = player.getWorldLocation();
-			copies.sort(Comparator.comparingInt(at::distanceTo2D));
+			copies.sort(Comparator.comparing((WorldPoint c) -> c.getPlane() != at.getPlane())
+				.thenComparingInt(at::distanceTo2D));
 		}
 		return copies;
 	}

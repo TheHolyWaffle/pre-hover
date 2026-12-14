@@ -6,6 +6,7 @@ import com.theholywaffle.prehover.projection.ModelGeometry;
 import com.theholywaffle.prehover.projection.PlacedModel;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.Value;
 import net.runelite.api.AABB;
 import net.runelite.api.Client;
 import net.runelite.api.Constants;
@@ -27,6 +28,12 @@ import net.runelite.api.coords.WorldPoint;
 /** Turns live client state into the plain data the projection works on. Client thread only. */
 public final class SceneReader
 {
+	/** A tile's corners from its centre in local units, SW, SE, NE, NW. Never write to them. */
+	static final float[] CORNER_X = {-Perspective.LOCAL_HALF_TILE_SIZE, Perspective.LOCAL_HALF_TILE_SIZE,
+		Perspective.LOCAL_HALF_TILE_SIZE, -Perspective.LOCAL_HALF_TILE_SIZE};
+	static final float[] CORNER_Y = {-Perspective.LOCAL_HALF_TILE_SIZE, -Perspective.LOCAL_HALF_TILE_SIZE,
+		Perspective.LOCAL_HALF_TILE_SIZE, Perspective.LOCAL_HALF_TILE_SIZE};
+
 	private SceneReader()
 	{
 	}
@@ -52,35 +59,48 @@ public final class SceneReader
 	public static TileObject object(Client client, WorldView worldView, WorldPoint tile, int id)
 	{
 		LocalPoint local = local(worldView, tile);
-		if (local == null || tile.getPlane() < 0 || tile.getPlane() >= Constants.MAX_Z)
-		{
-			return null;
-		}
-		Scene scene = worldView.getScene();
-		if (scene == null)
-		{
-			return null;
-		}
-		Tile t = scene.getTiles()[tile.getPlane()][local.getSceneX()][local.getSceneY()];
+		Tile t = local == null ? null : sceneTile(worldView, local, tile.getPlane());
 		if (t == null)
 		{
 			return null;
 		}
-		for (GameObject o : t.getGameObjects())
+		for (TileObject o : objectsOn(t))
 		{
-			if (o != null && is(client, o, id))
-			{
-				return o;
-			}
-		}
-		for (TileObject o : new TileObject[]{t.getWallObject(), t.getDecorativeObject(), t.getGroundObject()})
-		{
-			if (o != null && is(client, o, id))
+			if (is(client, o, id))
 			{
 				return o;
 			}
 		}
 		return null;
+	}
+
+	/** The scene's tile at {@code local} on {@code plane}; null when there's none. */
+	public static Tile sceneTile(WorldView worldView, LocalPoint local, int plane)
+	{
+		Scene scene = worldView.getScene();
+		return scene == null || plane < 0 || plane >= Constants.MAX_Z ? null
+			: scene.getTiles()[plane][local.getSceneX()][local.getSceneY()];
+	}
+
+	/** Every object on the tile, game objects first. */
+	public static List<TileObject> objectsOn(Tile tile)
+	{
+		List<TileObject> out = new ArrayList<>();
+		for (GameObject o : tile.getGameObjects())
+		{
+			if (o != null)
+			{
+				out.add(o);
+			}
+		}
+		for (TileObject o : new TileObject[]{tile.getWallObject(), tile.getDecorativeObject(), tile.getGroundObject()})
+		{
+			if (o != null)
+			{
+				out.add(o);
+			}
+		}
+		return out;
 	}
 
 	private static boolean is(Client client, TileObject o, int id)
@@ -115,6 +135,40 @@ public final class SceneReader
 		return (x, y) -> ground(client, new LocalPoint((int) x, (int) y, worldView), plane);
 	}
 
+	/**
+	 * A tile as a flat model on the ground, so it projects like an object's models. Bounding box only: its clickbox is
+	 * the tile's outline.
+	 */
+	public static PlacedModel tile(Client client, WorldView worldView, LocalPoint centre)
+	{
+		FocalPointModel.Ground ground = ground(client, worldView, worldView.getPlane());
+		int z = (int) ground.at(centre.getX(), centre.getY());
+		float[] heights = cornerHeights(ground, centre.getX(), centre.getY(), z);
+		int low = Integer.MAX_VALUE;
+		int high = Integer.MIN_VALUE;
+		for (float h : heights)
+		{
+			low = Math.min(low, (int) h);
+			high = Math.max(high, (int) h);
+		}
+		ModelGeometry geometry = new ModelGeometry(4, CORNER_X, heights, CORNER_Y, 2, new int[]{0, 0},
+			new int[]{1, 2}, new int[]{2, 3}, new int[]{0, 0}, true);
+		int half = Perspective.LOCAL_HALF_TILE_SIZE;
+		return new PlacedModel(geometry, 0, new int[]{0, (low + high) / 2, 0},
+			new int[]{half, (high - low + 1) / 2, half}, centre.getX(), centre.getY(), z);
+	}
+
+	/** The ground height at each of {@link #CORNER_X} / {@link #CORNER_Y}, less {@code z}. */
+	static float[] cornerHeights(FocalPointModel.Ground ground, int x, int y, int z)
+	{
+		float[] heights = new float[4];
+		for (int i = 0; i < 4; i++)
+		{
+			heights[i] = (float) ground.at(x + CORNER_X[i], y + CORNER_Y[i]) - z;
+		}
+		return heights;
+	}
+
 	/** The models {@code TileObject.getClickbox()} is made of, as {@code Perspective.getClickbox} is called with. */
 	public static List<PlacedModel> models(TileObject object)
 	{
@@ -127,12 +181,35 @@ public final class SceneReader
 	public static List<Model> rawModels(TileObject object)
 	{
 		List<Model> out = new ArrayList<>(2);
+		for (RawPlaced p : rawPlacedModels(object))
+		{
+			out.add(p.getModel());
+		}
+		return out;
+	}
+
+	/** A model as it is, with where it's drawn and how it's turned. */
+	@Value
+	public static class RawPlaced
+	{
+		Model model;
+		/** 0-2047. */
+		int orientation;
+		int x;
+		int y;
+		int z;
+	}
+
+	/** The models an object is drawn with, as they are, placed: to picture it with what's around it. */
+	public static List<RawPlaced> rawPlacedModels(TileObject object)
+	{
+		List<RawPlaced> out = new ArrayList<>(2);
 		renderables(object, (r, orientation, x, y, z) ->
 		{
 			Model m = model(r);
 			if (m != null)
 			{
-				out.add(m);
+				out.add(new RawPlaced(m, orientation, x, y, z));
 			}
 		});
 		return out;
