@@ -4,8 +4,11 @@ import java.awt.Canvas;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Rectangle;
+import java.awt.geom.Point2D;
 import net.runelite.api.Point;
+import com.theholywaffle.prehover.projection.CameraState;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
@@ -67,5 +70,17 @@ public class PreHoverOverlayTest
 		PreHoverOverlay.Placement p = PreHoverOverlay.place(metrics, "Portal", big, LabelPosition.TOP, view);
 		assertEquals(PreHoverOverlay.labelAt(metrics, "Portal", big, LabelPosition.TOP), p.text);
 		assertTrue(Double.isNaN(p.arrow));
+	}
+
+	@Test
+	public void theCursorOnThePredictionCountsAsAimedOnlyBeforeArrival()
+	{
+		CameraState camera = new CameraState(0, 0, 0, 0, 0, 512, 0, 0, 800, 600);
+		Prediction before = new Prediction(null, camera, box, new Point2D.Double(130, 220), 1, null, null);
+		Prediction after = new Prediction(null, null, box, null, 1, null, null);
+		assertTrue(PreHoverOverlay.aimed(before, new Point(130, 220)));
+		assertFalse(PreHoverOverlay.aimed(before, new Point(10, 10)));
+		assertFalse(PreHoverOverlay.aimed(before, null));
+		assertFalse(PreHoverOverlay.aimed(after, new Point(130, 220)));
 	}
 }

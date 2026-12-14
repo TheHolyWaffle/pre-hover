@@ -28,6 +28,7 @@ import net.runelite.client.util.ColorUtil;
 class PreHoverOverlay extends Overlay
 {
 	private static final BasicStroke OUTLINE = new BasicStroke(2f);
+	private static final BasicStroke AIMED_OUTLINE = new BasicStroke(3f);
 	/** Gap between a highlight's edge and its label, in px. */
 	private static final int LABEL_GAP = 4;
 	/** A label kept in view this far from its edge, with its arrow this far beyond the text, in px. */
@@ -69,9 +70,10 @@ class PreHoverOverlay extends Overlay
 			return null;
 		}
 		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		Point mouse = client.getMouseCanvasPosition();
 		for (Prediction p : predictions)
 		{
-			draw(graphics, p);
+			draw(graphics, p, aimed(p, mouse));
 		}
 		// Labels last, so no highlight covers one.
 		for (Prediction p : predictions)
@@ -84,9 +86,9 @@ class PreHoverOverlay extends Overlay
 	/**
 	 * Before arrival with landings spread out: the object as seen from every landing, stacked and translucent, and solid
 	 * on top the spot the mouse has the least far to go from on average. Otherwise, and after arrival,
-	 * the object itself.
+	 * the object itself. Denser, with a bolder edge, while the cursor is already on it before arrival.
 	 */
-	private void draw(Graphics2D graphics, Prediction prediction)
+	private void draw(Graphics2D graphics, Prediction prediction, boolean aimed)
 	{
 		Style style = prediction.getTarget().getStyle();
 		Color color = or(style.getHighlightColor(), config.highlightColor());
@@ -95,11 +97,17 @@ class PreHoverOverlay extends Overlay
 			stack(graphics, prediction.getCopies(), color);
 		}
 		Shape shape = shown(prediction);
-		graphics.setColor(ColorUtil.colorWithAlpha(color, color.getAlpha() / 3));
+		graphics.setColor(ColorUtil.colorWithAlpha(color, color.getAlpha() * (aimed ? 2 : 1) / 3));
 		graphics.fill(shape);
-		graphics.setColor(color);
-		graphics.setStroke(OUTLINE);
+		graphics.setColor(aimed ? ColorUtil.colorWithAlpha(color, 255) : color);
+		graphics.setStroke(aimed ? AIMED_OUTLINE : OUTLINE);
 		graphics.draw(shape);
+	}
+
+	/** The cursor is on the predicted spot and the player hasn't arrived yet. */
+	static boolean aimed(Prediction prediction, Point mouse)
+	{
+		return !prediction.isLive() && mouse != null && shown(prediction).contains(mouse.getX(), mouse.getY());
 	}
 
 	private Rectangle viewport()
