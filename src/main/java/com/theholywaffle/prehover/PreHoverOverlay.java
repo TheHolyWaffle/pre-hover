@@ -124,7 +124,7 @@ class PreHoverOverlay extends Overlay
 	private void label(Graphics2D graphics, Prediction prediction)
 	{
 		Style style = prediction.getTarget().getStyle();
-		String name = prediction.getTarget().getName();
+		String name = prediction.getTarget().label();
 		if (!or(style.getShowLabel(), config.showLabels()) || name == null || name.isEmpty())
 		{
 			return;

@@ -12,17 +12,17 @@ counts for that destination. It must be an object, not walking, an NPC or an ite
   - The window is a recency check, not a share: replaying the dev sessions showed a share rule (e.g. 60% of the last 5)
     drops real targets at hubs like the POH, where the Nexus, a pendant and the exit portal are all regular first clicks.
   - Clicks on an object that's already a target, in any state, don't count. A deleted target needs 3 fresh ones.
-- One chat line when it's made, while the player is at the object: "you usually click *X* first here. Add it under New
-  in the Pre-Hover side panel." The panel is the main way to take suggestions up; shift-right-click → Pre-hover works
+- One chat line when it's made, while the player is at the object: "you usually click *X* first here. Add it under
+  Suggested in the Pre-Hover side panel." The panel is the main way to take suggestions up; shift-right-click → Pre-hover works
   too. It's said once per suggestion: going back and forth (house portal in, exit portal out) makes one at each end.
   Setting: `Suggestions in chat`.
 - A suggestion left alone for 10 more arrivals there, or 14 days, is dropped quietly, with its counts. It can come back.
 - Target states: `SUGGESTED` → `ON` ⇄ `OFF`, and `HIDDEN`. Hidden targets are kept, so learning never suggests them
   again; restoring one turns it on. Dismissing a suggestion forgets it instead: the same clicks can suggest it again.
 - A destination can be muted ("Suggest objects here" off): no suggestions there, its objects still draw.
-- A destination can be hidden (its "⋯" → Hide): nothing is drawn or suggested there, its suggestions leave New and the
+- A destination can be hidden (its "⋯" → Hide): nothing is drawn or suggested there, its suggestions leave Suggested and the
   side panel button's dot, and shift-right-click offers nothing there. Arrivals are still learned, so it's recognised.
-  It's listed under Hidden with "Show here again".
+  It's listed in the Hidden section with "Show here again".
 - Setting `Learn targets`: `Off` / `Suggest` (default) / `Show right away`, which skips the suggestion and draws the
   target at once with a chat line.
 
@@ -57,9 +57,10 @@ Adding a target also takes its geometry snapshot (case B in [projection.md](proj
 
 The panel is narrow (~225 px), so every row keeps one control beside its name and moves the rest into a "⋯" menu.
 
-- Three tabs: **Shown** (targets that are on or off), **New (n)** (suggestions) and **Hidden** (hidden targets and muted
-  destinations). New and Hidden open with a one-line note on what they hold; Hidden's says its objects are never drawn
-  and never suggested again. Every button and menu entry whose effect isn't obvious from its name says it in a tooltip,
+- Two tabs: **Shown** (targets that are on or off) and **Suggested (n)** (suggestions). Below the suggestions, a
+  **Hidden (n)** section, folded whenever the panel or the tab opens (kept open across refreshes), holds hidden targets and muted and hidden
+  destinations. The suggestions and the open Hidden section each start with a one-line note on what they hold;
+  Hidden's says its objects are never drawn and never suggested again. Every button and menu entry whose effect isn't obvious from its name says it in a tooltip,
   above all how Hide (never suggested again) differs from Dismiss and Delete (can be suggested again).
 - Destinations listed by name, with the item or spell of their way in, or a picture of the object that starts the
   route. Object pictures are learned when the route is used. Auto-named from the clicks
@@ -68,23 +69,32 @@ The panel is narrow (~225 px), so every row keeps one control beside its name an
 - Two destinations with the same name (one Mushtree pick from two Mushtrees) get a small "from *place*" line: the name
   of the destination landed on most near the object their way in starts at, after its last pick. One named by a pick
   wins, since that names the place ("House on the Hill" over "Digsite Pendant (Fossil Island)").
+- A search box tops Shown (while it has anything). Each word typed must fit in one word of a destination's name, origin
+  or way in, or of an object's name: at its start, anywhere in it, or with its letters in order but others between
+  ("frm gld" finds Farming Guild), best in that order. A matching destination shows all its objects; otherwise only its
+  matching ones show. Results go best match first, then most arrived at, with the matched letters of their names in
+  orange. Folding is off while searching.
+- Shown lists destinations by how often they've been arrived at, most first.
+- The destination arrived at last this session has an orange border titled "Last used", so it's clear which way in was used.
 - A click on a destination's header folds it to one line with its target count, kept across refreshes. Its "⋯" menu
   renames it, turns suggestions there off or on, hides it, resets its landings or deletes it. Resetting and deleting require
   confirmation. No landing stats.
 - Per target on Shown: picture, a checkbox (on/off) with the wrapped name, and a "⋯" menu: Style, Sets, Hide, Delete.
   Delete forgets it (it can be suggested again); Hide keeps it under Hidden.
-- New: suggestions per destination, most arrived at first, each with Add, Hide (never suggest
+- Suggested: suggestions per destination, most arrived at first, each with Add, Hide (never suggest
   again, kept under Hidden) and Dismiss (forget it; it can come back); "Dismiss all" above them.
-  Opening the panel while there are unseen suggestions selects New and marks them seen.
+  Opening the panel while there are unseen suggestions selects Suggested and marks them seen.
 - The side panel button gets an orange dot while there are unseen suggestions. Changing the button closes its panel, so
   the dot only changes while the panel is closed.
-- Hidden: hidden targets with Restore, muted destinations with "Suggest here again", and hidden destinations with
+- The Hidden section: hidden targets with Restore, muted destinations with "Suggest here again", and hidden destinations with
   "Show here again".
-- Per target, under Style: highlight colour, label on/off, label colour and label position. Each starts at
+- Per target, under Style: label text, then highlight colour, label on/off, label colour and label position. Each starts at
   the default, which follows the global setting and shows its value ("Default (Show)", a button in the default
-  colour). The label colour and position are hidden while the label is. Stored in the target (`Style`), so it travels
+  colour). The label text starts as the target's name; changed, it replaces the name in the game and in the panel
+  (the original stays in the row's tooltip), and an × beside it, or clearing it, goes back to the name. The label
+  colour and position are hidden while the label is. Stored in the target (`Style`), so it travels
   with the routes in the RuneLite profile (synced across machines like any config).
-- A "Getting started" card tops Shown on first launch: three short lines (what lands in New; add there or
+- A "Getting started" card tops Shown on first launch: three short lines (what lands in Suggested; add there or
   shift-right-click → Pre-hover; Hide = never suggested again). Its × turns off the `Show getting started` setting, which brings it back. It replaces
   Shown's empty-state text while it's there.
 - No import/export for now.

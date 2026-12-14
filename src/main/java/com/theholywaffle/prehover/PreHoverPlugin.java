@@ -417,7 +417,7 @@ public class PreHoverPlugin extends Plugin
 	private Style defaultStyle()
 	{
 		return new Style(config.highlightColor().getRGB(), config.showLabels(), config.labelColor().getRGB(),
-			config.labelPosition());
+			config.labelPosition(), null);
 	}
 
 	@Subscribe

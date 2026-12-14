@@ -56,9 +56,10 @@ final class PanelActions implements PreHoverPanel.Actions
 		RouteBook copy = gson.fromJson(routesJson, RouteBook.class);
 		Map<String, Image> pictures = icons.apply(copy);
 		boolean unseen = copy.hasUnseenSuggestions();
+		Integer last = routes.lastDestinationId();
 		swing.execute(() ->
 		{
-			panel.show(copy, pictures);
+			panel.show(copy, pictures, last);
 			unseenSuggestions.accept(unseen);
 		});
 	}
@@ -70,10 +71,10 @@ final class PanelActions implements PreHoverPanel.Actions
 	}
 
 	@Override
-	public void setStyle(int targetId, Style style)
+	public void restyle(int targetId, Consumer<Style> change)
 	{
 		// Drawn from the routes' own target, so the route being shown can stay.
-		change(() -> routes.getBook().target(targetId), t -> t.setStyle(style.copy()), false);
+		change(() -> routes.getBook().target(targetId), t -> change.accept(t.getStyle()), false);
 	}
 
 	@Override

@@ -18,6 +18,8 @@ import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -26,8 +28,10 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -48,17 +52,24 @@ import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
+import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import javax.swing.border.TitledBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.Value;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.ColorJButton;
+import net.runelite.client.ui.components.IconTextField;
 import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.components.colorpicker.RuneliteColorPicker;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
@@ -67,8 +78,8 @@ import net.runelite.client.util.AsyncBufferedImage;
 import net.runelite.client.util.ColorUtil;
 
 /**
- * The player's targets per destination, the suggestions learning made, and what they hid, on three tabs, with
- * the sets above them. Runs on the Swing thread; it shows a copy of the routes and hands every change to
+ * The player's targets per destination on one tab; the suggestions learning made, with what they hid folded below,
+ * on the other; the sets above them. Runs on the Swing thread; it shows a copy of the routes and hands every change to
  * {@link Actions}.
  */
 class PreHoverPanel extends PluginPanel
@@ -86,23 +97,30 @@ class PreHoverPanel extends PluginPanel
 	private static final Image TRASH = trash();
 	private static final Image MORE = more();
 	private static final Image CROSS = cross();
+	private static final Image FOLDED = chevron(false);
+	private static final Image UNFOLDED = chevron(true);
 	private static final List<String> GUIDE = List.of(
-		"1. Objects you click first after arriving land in New.",
+		"1. Objects you click first after arriving are Suggested.",
 		"2. Add them there, or shift-right-click: Pre-hover.",
 		"3. Hide: never suggested again.");
 	private static final Map<Tab, String> TAB_TIPS = Map.of(
 		Tab.SHOWN, "Your objects. Ticked ones are drawn",
-		Tab.NEW, "Suggestions. Nothing is drawn until added",
-		Tab.HIDDEN, "Never drawn or suggested");
+		Tab.SUGGESTED, "Suggestions, and what you hid. Nothing here is drawn");
 	private static final Image CHECK = check();
+	/** Letters a search matched. */
+	private static final String MATCH = ColorUtil.toHexColor(ColorScheme.BRAND_ORANGE);
+	/** Marks the destination arrived at last, titled in its top edge; as wide at the sides as the others' padding. */
+	private static final Border LAST = BorderFactory.createCompoundBorder(
+		BorderFactory.createTitledBorder(BorderFactory.createLineBorder(ColorScheme.BRAND_ORANGE), "Last used",
+			TitledBorder.RIGHT, TitledBorder.TOP, FontManager.getRunescapeSmallFont(), ColorScheme.BRAND_ORANGE),
+		new EmptyBorder(0, 1, 1, 1));
 	/** Keeps the text of items without an icon in line with those with one. */
 	private static final Image BLANK = glyph(g -> { });
 
 	enum Tab
 	{
 		SHOWN,
-		NEW,
-		HIDDEN
+		SUGGESTED
 	}
 
 	/** Changes to the routes, carried out on the client thread. */
@@ -110,7 +128,8 @@ class PreHoverPanel extends PluginPanel
 	{
 		void setState(int targetId, Target.State state);
 
-		void setStyle(int targetId, Style style);
+		/** Changes the target's current style, so changes made before the panel caught up aren't undone. */
+		void restyle(int targetId, Consumer<Style> change);
 
 		void removeTarget(int targetId);
 
@@ -199,10 +218,14 @@ class PreHoverPanel extends PluginPanel
 	private final MaterialTabGroup tabGroup = new MaterialTabGroup();
 	private final Map<Tab, MaterialTab> tabs = new HashMap<>();
 	private final JPanel content = new JPanel();
+	/** Filters the Shown tab; kept out of {@link #content} so it keeps its focus while the list redraws. */
+	private final IconTextField search = new IconTextField();
 	/** Targets whose style settings are open, kept across refreshes. */
 	private final Set<Integer> styling = new HashSet<>();
 	/** Destinations folded to their header, kept across refreshes. */
 	private final Set<Integer> folded = new HashSet<>();
+	/** Whether the hidden section under the suggestions is open; it folds again when the tab is opened. */
+	private boolean hiddenOpen;
 	private Tab tab = Tab.SHOWN;
 	@Getter
 	private boolean open;
@@ -210,16 +233,15 @@ class PreHoverPanel extends PluginPanel
 	@Setter
 	private Runnable onClose = () -> { };
 	/** What the panel shows now. */
-	private View view = new View(List.of(), List.of(), List.of());
+	private View view = new View(List.of(), List.of());
 
 	/** Everything the panel shows: equal views draw the same. */
 	@Value
 	private static class View
 	{
 		List<SetRow> sets;
+		/** Most arrived at first. */
 		List<DestinationRow> destinations;
-		/** Destinations with suggestions, most arrived at first. */
-		List<Integer> bySuggestionRank;
 	}
 
 	@Value
@@ -242,6 +264,8 @@ class PreHoverPanel extends PluginPanel
 		Picture icon;
 		boolean muted;
 		boolean hidden;
+		/** The destination arrived at last. */
+		boolean last;
 		List<TargetRow> targets;
 	}
 
@@ -250,8 +274,10 @@ class PreHoverPanel extends PluginPanel
 	private static class TargetRow
 	{
 		int id;
-		/** With how many objects it has, when more than one. */
+		/** Its label, or else its name, with how many objects it has when more than one. */
 		String name;
+		/** The name it was given, which its label replaces. */
+		String original;
 		Target.State state;
 		Target.Source source;
 		Style style;
@@ -306,13 +332,13 @@ class PreHoverPanel extends PluginPanel
 		top.add(sets);
 		for (Tab t : Tab.values())
 		{
-			MaterialTab material = new MaterialTab(t == Tab.SHOWN ? "Shown" : t == Tab.NEW ? "New" : "Hidden",
-				tabGroup, null);
+			MaterialTab material = new MaterialTab(t == Tab.SHOWN ? "Shown" : "Suggested", tabGroup, null);
 			material.setName("tab:" + t.name().toLowerCase());
 			material.setToolTipText(TAB_TIPS.get(t));
 			material.setOnSelectEvent(() ->
 			{
 				tab = t;
+				hiddenOpen = false;
 				draw();
 				return true;
 			});
@@ -321,6 +347,36 @@ class PreHoverPanel extends PluginPanel
 		}
 		tabGroup.setAlignmentX(Component.LEFT_ALIGNMENT);
 		top.add(tabGroup);
+		search.setName("search");
+		search.setIcon(IconTextField.Icon.SEARCH);
+		search.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		search.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
+		search.setPreferredSize(new Dimension(PluginPanel.PANEL_WIDTH - 2 * 10, 30));
+		search.setMaximumSize(search.getPreferredSize());
+		search.setAlignmentX(Component.LEFT_ALIGNMENT);
+		search.setToolTipText("Find a place or object; letters may be skipped, e.g. \"frm gld\"");
+		search.getDocument().addDocumentListener(new DocumentListener()
+		{
+			@Override
+			public void insertUpdate(DocumentEvent e)
+			{
+				draw();
+			}
+
+			@Override
+			public void removeUpdate(DocumentEvent e)
+			{
+				draw();
+			}
+
+			@Override
+			public void changedUpdate(DocumentEvent e)
+			{
+				draw();
+			}
+		});
+		top.add(Box.createVerticalStrut(6));
+		top.add(search);
 		add(top, BorderLayout.NORTH);
 
 		content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
@@ -343,9 +399,15 @@ class PreHoverPanel extends PluginPanel
 	public void onActivate()
 	{
 		open = true;
+		hiddenOpen = false;
+		Tab before = tab;
 		if (unseen() > 0)
 		{
-			select(Tab.NEW);
+			select(Tab.SUGGESTED);
+		}
+		if (tab == before)
+		{
+			draw();
 		}
 		seeSuggestions();
 	}
@@ -369,11 +431,12 @@ class PreHoverPanel extends PluginPanel
 	}
 
 	/**
-	 * Shows {@code book}, a copy the panel may keep, with pictures by {@link #iconKey}. Swing thread only.
+	 * Shows {@code book}, a copy the panel may keep, with pictures by {@link #iconKey}, marking the destination
+	 * {@code last} arrived at (null for none). Swing thread only.
 	 */
-	void show(RouteBook book, Map<String, Image> icons)
+	void show(RouteBook book, Map<String, Image> icons, Integer last)
 	{
-		View next = view(book, icons);
+		View next = view(book, icons, last);
 		if (!next.equals(view))
 		{
 			view = next;
@@ -384,7 +447,7 @@ class PreHoverPanel extends PluginPanel
 
 	private void seeSuggestions()
 	{
-		if (open && tab == Tab.NEW && unseen() > 0)
+		if (open && tab == Tab.SUGGESTED && unseen() > 0)
 		{
 			actions.suggestionsSeen();
 		}
@@ -409,7 +472,7 @@ class PreHoverPanel extends PluginPanel
 		return n;
 	}
 
-	private static View view(RouteBook book, Map<String, Image> icons)
+	private static View view(RouteBook book, Map<String, Image> icons, Integer last)
 	{
 		List<SetRow> sets = new ArrayList<>();
 		for (TargetSet s : book.getSets())
@@ -421,7 +484,7 @@ class PreHoverPanel extends PluginPanel
 		{
 			String objects = t.getObjects().size() > 1 ? " (" + t.getObjects().size() + ")" : "";
 			byDestination.computeIfAbsent(t.getDestinationId(), id -> new ArrayList<>()).add(new TargetRow(t.getId(),
-				t.getName() + objects, t.getState(), t.getSource(), t.getStyle().copy(),
+				t.label() + objects, t.getName(), t.getState(), t.getSource(), t.getStyle().copy(),
 				picture(icons.get(iconKey(t))), new HashSet<>(t.getSets()),
 				t.getState() == Target.State.ON && !book.shown(t), t.isSeen()));
 		}
@@ -433,9 +496,10 @@ class PreHoverPanel extends PluginPanel
 				names.merge(d.getName(), 1, Integer::sum);
 			}
 		}
+		List<Destination> mostArrivedFirst = new ArrayList<>(book.getDestinations());
+		mostArrivedFirst.sort(Comparator.comparingInt(Destination::arrivals).reversed());
 		List<DestinationRow> out = new ArrayList<>();
-		List<Destination> suggesting = new ArrayList<>();
-		for (Destination d : book.getDestinations())
+		for (Destination d : mostArrivedFirst)
 		{
 			List<TargetRow> targets = byDestination.getOrDefault(d.getId(), List.of());
 			if (targets.isEmpty() && !d.isMuted() && !d.isHidden())
@@ -446,16 +510,9 @@ class PreHoverPanel extends PluginPanel
 			String via = wayIn == null ? null : "via " + RouteBook.describe(wayIn);
 			String origin = names.getOrDefault(d.getName(), 0) > 1 ? book.origin(d) : null;
 			out.add(new DestinationRow(d.getId(), d.getName(), origin, via, picture(icons.get(iconKey(d))),
-				d.isMuted(), d.isHidden(), targets));
-			if (!d.isHidden() && targets.stream().anyMatch(t -> t.getState() == Target.State.SUGGESTED))
-			{
-				suggesting.add(d);
-			}
+				d.isMuted(), d.isHidden(), last != null && last == d.getId(), targets));
 		}
-		suggesting.sort(Comparator.comparingInt(Destination::arrivals).reversed());
-		List<Integer> ranked = new ArrayList<>();
-		suggesting.forEach(d -> ranked.add(d.getId()));
-		return new View(sets, out, ranked);
+		return new View(sets, out);
 	}
 
 	private static Picture picture(Image image)
@@ -467,19 +524,17 @@ class PreHoverPanel extends PluginPanel
 	{
 		drawSets();
 		int suggestions = count(t -> t.getState() == Target.State.SUGGESTED);
-		tabs.get(Tab.NEW).setText(suggestions == 0 ? "New" : "New (" + suggestions + ")");
+		tabs.get(Tab.SUGGESTED).setText(suggestions == 0 ? "Suggested" : "Suggested (" + suggestions + ")");
 		content.removeAll();
-		switch (tab)
+		search.setVisible(tab == Tab.SHOWN && count(TargetRow::isKept) > 0);
+		if (tab == Tab.SHOWN)
 		{
-			case SHOWN:
-				drawShown();
-				break;
-			case NEW:
-				drawNew();
-				break;
-			default:
-				drawHidden();
-				break;
+			drawShown();
+		}
+		else
+		{
+			drawSuggested();
+			drawHidden();
 		}
 		revalidate();
 		repaint();
@@ -529,12 +584,14 @@ class PreHoverPanel extends PluginPanel
 
 	private void drawShown()
 	{
-		boolean guide = showGuide.getAsBoolean();
+		String query = search.isVisible() ? search.getText().trim() : "";
+		boolean searching = !query.isEmpty();
+		boolean guide = !searching && showGuide.getAsBoolean();
 		if (guide)
 		{
 			addBox(guide());
 		}
-		boolean any = false;
+		List<Found> found = new ArrayList<>();
 		for (DestinationRow d : view.getDestinations())
 		{
 			List<TargetRow> kept = filter(d, TargetRow::isKept);
@@ -542,25 +599,76 @@ class PreHoverPanel extends PluginPanel
 			{
 				continue;
 			}
-			any = true;
-			JPanel box = destination(d, kept.size());
-			if (!folded.contains(d.getId()))
+			Found f = new Found(d, kept);
+			found.add(f);
+			if (!searching)
 			{
-				boolean hasPictures = kept.stream().anyMatch(t -> t.getIcon() != null);
-				for (TargetRow t : kept)
+				continue;
+			}
+			int own = FuzzyMatch.score(query, d.getName() + " " + Objects.toString(d.getOrigin(), "") + " "
+				+ Objects.toString(d.getWayIn(), ""));
+			FuzzyMatch name = FuzzyMatch.of(query, d.getName());
+			f.nameMarks = name == null ? null : name.getMarks();
+			f.score = own;
+			for (TargetRow t : kept)
+			{
+				FuzzyMatch m = FuzzyMatch.of(query, t.getName());
+				if (m != null)
 				{
-					box.add(target(t, hasPictures));
+					f.score = Math.max(f.score, m.getScore());
+					f.targetMarks.put(t, m.getMarks());
+				}
+			}
+			if (own == 0)
+			{
+				// A destination that matches shows all its targets; else only those that match.
+				kept.removeIf(t -> !f.targetMarks.containsKey(t));
+			}
+			if (kept.isEmpty())
+			{
+				found.remove(f);
+			}
+		}
+		// Stable: equally good matches stay most arrived at first.
+		found.sort(Comparator.comparingInt((Found f) -> f.score).reversed());
+		for (Found f : found)
+		{
+			// Folding is off while searching: a match must show.
+			JPanel box = destination(f.row, searching ? -1 : f.kept.size(), f.nameMarks);
+			if (searching || !folded.contains(f.row.getId()))
+			{
+				boolean hasPictures = f.kept.stream().anyMatch(t -> t.getIcon() != null);
+				for (TargetRow t : f.kept)
+				{
+					box.add(target(t, hasPictures, f.targetMarks.get(t)));
 				}
 			}
 			addBox(box);
 		}
-		if (!any && !guide)
+		if (found.isEmpty() && searching)
+		{
+			hint("Nothing matches " + query + ".");
+		}
+		else if (found.isEmpty() && !guide)
 		{
 			hint(count(t -> t.getState() == Target.State.SUGGESTED) > 0
-				? "Nothing shown yet. Add objects from New."
-				: "Nothing shown yet. Objects you click first after arriving show up under New. You can also"
+				? "Nothing shown yet. Add objects from Suggested."
+				: "Nothing shown yet. Objects you click first after arriving show up under Suggested. You can also"
 				+ " shift-right-click one and pick Pre-hover.");
 		}
+	}
+
+	/** A destination on the Shown tab with the targets it shows, and while searching how well they match. */
+	@RequiredArgsConstructor
+	private static final class Found
+	{
+		final DestinationRow row;
+		final List<TargetRow> kept;
+		int score;
+		/** The search's letters in the destination's name; null for none. */
+		boolean[] nameMarks;
+		/** By identity: rows compare by value. */
+		final Map<TargetRow, boolean[]> targetMarks = new IdentityHashMap<>();
 	}
 
 	/** Three short lines for a new player; × turns it off in the settings, which can turn it back on. */
@@ -593,23 +701,21 @@ class PreHoverPanel extends PluginPanel
 		return box;
 	}
 
-	private void drawNew()
+	private void drawSuggested()
 	{
 		List<DestinationRow> withSuggestions = new ArrayList<>();
-		for (int id : view.getBySuggestionRank())
+		for (DestinationRow d : view.getDestinations())
 		{
-			for (DestinationRow d : view.getDestinations())
+			if (!d.isHidden() && d.getTargets().stream().anyMatch(t -> t.getState() == Target.State.SUGGESTED))
 			{
-				if (d.getId() == id)
-				{
-					withSuggestions.add(d);
-				}
+				withSuggestions.add(d);
 			}
 		}
 		if (withSuggestions.isEmpty())
 		{
 			hint("No suggestions. When you click the same object first after arriving somewhere 3 times, it shows"
 				+ " up here.");
+			content.add(Box.createVerticalStrut(8));
 			return;
 		}
 		intro("Nothing is drawn until you add it.");
@@ -631,10 +737,36 @@ class PreHoverPanel extends PluginPanel
 		}
 	}
 
+	/** What the player hid or muted, folded below the suggestions; left out while there's none. */
 	private void drawHidden()
 	{
+		int count = 0;
+		for (DestinationRow d : view.getDestinations())
+		{
+			count += filter(d, t -> t.getState() == Target.State.HIDDEN).size() + (d.isMuted() ? 1 : 0)
+				+ (d.isHidden() ? 1 : 0);
+		}
+		if (count == 0)
+		{
+			return;
+		}
+		JButton toggle = new JButton("Hidden (" + count + ")", new ImageIcon(hiddenOpen ? UNFOLDED : FOLDED));
+		toggle.setName("hiddenSection");
+		toggle.setHorizontalAlignment(JButton.LEFT);
+		toggle.setIconTextGap(6);
+		toggle.setFocusPainted(false);
+		toggle.setToolTipText("Never drawn or suggested again. Click to " + (hiddenOpen ? "fold" : "unfold"));
+		toggle.addActionListener(e ->
+		{
+			hiddenOpen = !hiddenOpen;
+			draw();
+		});
+		addBox(fill(toggle));
+		if (!hiddenOpen)
+		{
+			return;
+		}
 		intro("Never drawn or suggested again.");
-		boolean any = false;
 		for (DestinationRow d : view.getDestinations())
 		{
 			List<TargetRow> hidden = filter(d, t -> t.getState() == Target.State.HIDDEN);
@@ -642,7 +774,6 @@ class PreHoverPanel extends PluginPanel
 			{
 				continue;
 			}
-			any = true;
 			JPanel box = destination(d, -1);
 			if (d.isHidden())
 			{
@@ -665,10 +796,6 @@ class PreHoverPanel extends PluginPanel
 				box.add(hidden(t));
 			}
 			addBox(box);
-		}
-		if (!any)
-		{
-			hint("Nothing hidden. Objects you hide, and places you stop suggestions for, show up here.");
 		}
 	}
 
@@ -748,21 +875,31 @@ class PreHoverPanel extends PluginPanel
 	 */
 	private JPanel destination(DestinationRow d, int kept)
 	{
+		return destination(d, kept, null);
+	}
+
+	/** With the letters {@code nameMarks} sets highlighted in its name. */
+	private JPanel destination(DestinationRow d, int kept, boolean[] nameMarks)
+	{
 		boolean foldable = kept >= 0;
 		JPanel box = new JPanel();
 		box.setName("destination:" + d.getId());
 		box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
 		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		box.setBorder(new EmptyBorder(6, 6, 6, 6));
+		box.setBorder(d.isLast() ? LAST : new EmptyBorder(6, 6, 6, 6));
 
 		boolean fold = foldable && folded.contains(d.getId());
 		JLabel icon = icon(d.getIcon());
 		int width = icon == null ? NAME_WIDTH + ICON + 4 : NAME_WIDTH;
 		String shown = fold ? d.getName() + " (" + kept + ")" : d.getName();
-		JLabel name = new JLabel(wrap(shown, width));
+		JLabel name = new JLabel(wrap(shown, width, nameMarks));
 		name.setName("name");
 		name.setFont(FontManager.getRunescapeBoldFont());
 		String tip = d.getWayIn() == null ? "" : escape(d.getWayIn());
+		if (d.isLast())
+		{
+			tip += (tip.isEmpty() ? "" : "<br>") + "Last used: you arrived here last";
+		}
 		if (foldable)
 		{
 			tip += (tip.isEmpty() ? "" : "<br>") + (fold ? "Click to unfold" : "Click to fold");
@@ -868,13 +1005,15 @@ class PreHoverPanel extends PluginPanel
 		return more;
 	}
 
-	private JPanel target(TargetRow t, boolean hasPictures)
+	/** {@code marks}: the search's letters in its name; null for none. */
+	private JPanel target(TargetRow t, boolean hasPictures, boolean[] marks)
 	{
 		JPanel box = new JPanel(new BorderLayout());
 		box.setName("target:" + t.getId());
 		box.setBackground(ColorScheme.DARKER_GRAY_COLOR);
 		String name = t.getName();
-		JCheckBox enabled = new JCheckBox(wrap(name, hasPictures ? TARGET_NAME_WIDTH : TARGET_NAME_WIDTH + ICON + 4),
+		JCheckBox enabled = new JCheckBox(wrap(name, hasPictures ? TARGET_NAME_WIDTH : TARGET_NAME_WIDTH + ICON + 4,
+			marks),
 			t.getState() == Target.State.ON);
 		enabled.setName("enabled");
 		enabled.getAccessibleContext().setAccessibleName(name);
@@ -883,6 +1022,10 @@ class PreHoverPanel extends PluginPanel
 		enabled.setVerticalTextPosition(JCheckBox.CENTER);
 		StringBuilder tip = new StringBuilder("<html>").append(escape(name)).append(" (")
 			.append(t.getSource() == Target.Source.LEARNED ? "learned" : "added by hand").append(')');
+		if (t.getStyle().getLabel() != null)
+		{
+			tip.append("<br>Was ").append(escape(t.getOriginal()));
+		}
 		List<String> in = new ArrayList<>();
 		for (SetRow s : view.getSets())
 		{
@@ -904,7 +1047,7 @@ class PreHoverPanel extends PluginPanel
 		enabled.setToolTipText(tip.append("</html>").toString());
 		enabled.addActionListener(e -> actions.setState(t.getId(),
 			enabled.isSelected() ? Target.State.ON : Target.State.OFF));
-		JButton menu = menuButton("targetMenu", "Style, sets, hide or delete", targetMenu(t));
+		JButton menu = menuButton("targetMenu", "Label, style, sets, hide or delete", targetMenu(t));
 		box.add(line(icon(t.getIcon()), hasPictures, enabled, menu), BorderLayout.NORTH);
 		if (styling.contains(t.getId()))
 		{
@@ -919,7 +1062,7 @@ class PreHoverPanel extends PluginPanel
 		boolean open = styling.contains(t.getId());
 		JMenuItem style = item(open ? "Hide style" : "Style", null);
 		style.setName("style");
-		style.setToolTipText("How this is drawn");
+		style.setToolTipText("Its label and how it's drawn");
 		style.addActionListener(e ->
 		{
 			if (!styling.remove(t.getId()))
@@ -1069,10 +1212,17 @@ class PreHoverPanel extends PluginPanel
 	{
 		Style s = t.getStyle();
 		Style d = defaults.get();
+		JPanel out = new JPanel();
+		out.setName("styleSettings");
+		out.setLayout(new BoxLayout(out, BoxLayout.Y_AXIS));
+		out.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		out.setBorder(new EmptyBorder(2, 20, 4, 0));
+		out.add(row(small("Label text")));
+		out.add(row(labelText(t)));
 		JPanel grid = new JPanel(new GridLayout(0, 2, 4, 2));
-		grid.setName("styleSettings");
 		grid.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-		grid.setBorder(new EmptyBorder(2, 20, 4, 0));
+		grid.setBorder(new EmptyBorder(2, 0, 0, 0));
+		out.add(grid);
 
 		grid.add(small("Highlight color"));
 		grid.add(colorChooser(t, "highlightColor", "Highlight color", true, s.getHighlightColor(),
@@ -1089,7 +1239,7 @@ class PreHoverPanel extends PluginPanel
 
 		if (s.getShowLabel() == null ? !d.getShowLabel() : !s.getShowLabel())
 		{
-			return grid;
+			return out;
 		}
 
 		grid.add(small("Label color"));
@@ -1115,7 +1265,46 @@ class PreHoverPanel extends PluginPanel
 			position.getSelectedItem() instanceof LabelPosition ? (LabelPosition) position.getSelectedItem() : null)));
 		grid.add(small("Label position"));
 		grid.add(position);
-		return grid;
+		return out;
+	}
+
+	/**
+	 * The label's text, stored on Enter or leaving the field; blank or the original name stores none. Right of it,
+	 * while there's one, a button back to the original name.
+	 */
+	private JPanel labelText(TargetRow t)
+	{
+		String own = t.getStyle().getLabel();
+		JTextField field = new JTextField(own == null ? t.getOriginal() : own, 1);
+		field.setName("labelText");
+		field.setToolTipText("Shown in the game and here. Blank: " + t.getOriginal());
+		Runnable store = () ->
+		{
+			String typed = field.getText().trim();
+			String label = typed.isEmpty() || typed.equals(t.getOriginal()) ? null : typed;
+			if (!Objects.equals(label, own))
+			{
+				restyle(t, style -> style.setLabel(label));
+			}
+		};
+		field.addActionListener(e -> store.run());
+		field.addFocusListener(new FocusAdapter()
+		{
+			@Override
+			public void focusLost(FocusEvent e)
+			{
+				store.run();
+			}
+		});
+		JPanel out = new JPanel(new BorderLayout(2, 0));
+		out.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		out.add(field, BorderLayout.CENTER);
+		if (own != null)
+		{
+			out.add(reset(t, "labelTextReset", "Back to " + t.getOriginal(), style -> style.setLabel(null)),
+				BorderLayout.EAST);
+		}
+		return out;
 	}
 
 	private static String byDefault(String value)
@@ -1141,21 +1330,26 @@ class PreHoverPanel extends PluginPanel
 		out.add(pick, BorderLayout.CENTER);
 		if (argb != null)
 		{
-			JButton reset = new JButton("x");
-			reset.setName(name + "Reset");
-			reset.setToolTipText("Back to the settings' color");
-			reset.setPreferredSize(new Dimension(24, 20));
-			reset.addActionListener(e -> restyle(t, style -> setter.accept(style, null)));
-			out.add(reset, BorderLayout.EAST);
+			out.add(reset(t, name + "Reset", "Back to the settings' color", style -> setter.accept(style, null)),
+				BorderLayout.EAST);
 		}
 		return out;
 	}
 
+	/** A small "x" that undoes one of the target's own style settings. */
+	private JButton reset(TargetRow t, String name, String tooltip, Consumer<Style> clear)
+	{
+		JButton reset = new JButton("x");
+		reset.setName(name);
+		reset.setToolTipText(tooltip);
+		reset.setPreferredSize(new Dimension(24, 20));
+		reset.addActionListener(e -> restyle(t, clear));
+		return reset;
+	}
+
 	private void restyle(TargetRow t, Consumer<Style> change)
 	{
-		Style style = t.getStyle().copy();
-		change.accept(style);
-		actions.setStyle(t.getId(), style);
+		actions.restyle(t.getId(), change);
 	}
 
 	private static JPanel row(Component c)
@@ -1241,6 +1435,23 @@ class PreHoverPanel extends PluginPanel
 		});
 	}
 
+	/** A small triangle pointing right, or down when {@code open}. */
+	private static Image chevron(boolean open)
+	{
+		return glyph(g ->
+		{
+			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			if (open)
+			{
+				g.fillPolygon(new int[]{2, 10, 6}, new int[]{4, 4, 9}, 3);
+			}
+			else
+			{
+				g.fillPolygon(new int[]{4, 9, 4}, new int[]{2, 6, 10}, 3);
+			}
+		});
+	}
+
 	/** Three dots. */
 	private static Image more()
 	{
@@ -1302,7 +1513,27 @@ class PreHoverPanel extends PluginPanel
 
 	private static String wrap(String text, int width)
 	{
-		return "<html><div style='width:" + cssWidth(width) + "px'>" + escape(text) + "</div></html>";
+		return wrap(text, width, null);
+	}
+
+	/** With the letters {@code marks} sets in the highlight colour. */
+	private static String wrap(String text, int width, boolean[] marks)
+	{
+		StringBuilder out = new StringBuilder("<html><div style='width:").append(cssWidth(width)).append("px'>");
+		for (int i = 0; i < text.length(); i++)
+		{
+			boolean marked = marks != null && marks[i];
+			if (marked && (i == 0 || !marks[i - 1]))
+			{
+				out.append("<span style='color:").append(MATCH).append("'>");
+			}
+			out.append(escape(text.substring(i, i + 1)));
+			if (marked && (i + 1 == text.length() || !marks[i + 1]))
+			{
+				out.append("</span>");
+			}
+		}
+		return out.append("</div></html>").toString();
 	}
 
 	private static String escape(String text)

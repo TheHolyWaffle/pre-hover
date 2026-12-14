@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
+import com.theholywaffle.prehover.route.Arrival;
 import com.theholywaffle.prehover.route.ClickKey;
 import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
@@ -28,12 +29,18 @@ import javax.swing.AbstractButton;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
+import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
+import javax.swing.border.CompoundBorder;
+import net.runelite.api.Client;
+import net.runelite.api.WorldView;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.ui.components.IconTextField;
 import net.runelite.client.util.Text;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -61,7 +68,8 @@ public class PreHoverPanelTest
 	private final Gson gson = new Gson();
 	private final Map<String, String> config = new HashMap<>();
 	private final FakeUi ui = new FakeUi();
-	private final Style defaults = new Style(Color.CYAN.getRGB(), true, Color.WHITE.getRGB(), LabelPosition.CENTER);
+	private final Style defaults = new Style(Color.CYAN.getRGB(), true, Color.WHITE.getRGB(), LabelPosition.CENTER,
+		null);
 	private final Map<String, Image> pictures = new HashMap<>();
 	private int routesChanged;
 	private boolean unseen;
@@ -140,7 +148,9 @@ public class PreHoverPanelTest
 				config.put(PreHoverConfig.GUIDE_KEY, "false");
 				panel.redraw();
 			});
-		routes = new Routes(null, null, configManager, gson, null, actions::refresh, a -> { });
+		Client client = mock(Client.class);
+		when(client.getTopLevelWorldView()).thenReturn(mock(WorldView.class));
+		routes = new Routes(client, null, configManager, gson, null, actions::refresh, a -> { });
 		actions.attach(routes, panel);
 		actions.refresh();
 	}
@@ -192,6 +202,79 @@ public class PreHoverPanelTest
 		targetMenuItem(guild, 0, "remove").doClick();
 		assertNull(destination(guild));
 		assertEquals(2, stored().getDestinations().size());
+	}
+
+	@Test
+	public void destinationsArrivedAtMostComeFirst()
+	{
+		assertEquals(List.of("Farming Guild", "House"), shownNames());
+		for (int tick = 5; tick < 7; tick++)
+		{
+			routes.landed(new Arrival(List.of(HOUSE), null, new Tile(1922, 7051, 2), tick, Arrival.Reason.LOADING, 4,
+				null));
+		}
+		assertEquals(List.of("House", "Farming Guild"), shownNames());
+	}
+
+	private List<String> shownNames()
+	{
+		return named(panel, "name").stream().map(c -> text((JLabel) c)).collect(Collectors.toList());
+	}
+
+	@Test
+	public void searchFiltersPlacesAndObjectsByLettersInOrder() throws Exception
+	{
+		IconTextField search = (IconTextField) named(panel, "search").get(0);
+		assertTrue(search.isVisible());
+		type(search, "frm gld");
+		assertEquals(List.of("Farming Guild"), shownNames());
+		assertEquals(List.of("Shelves", "Bank booth (2)"), targetNames(guild));
+
+		type(search, "BNK bth");
+		assertEquals(List.of("Farming Guild"), shownNames());
+		assertTrue(checkbox(guild, "Bank booth (2)").getText().contains(">B</span>a<span"));
+		assertEquals(List.of("Bank booth (2)"), targetNames(guild));
+		assertTrue(named(panel, "guide").isEmpty());
+
+		type(search, "pendant");
+		assertEquals(List.of("House"), shownNames());
+
+		// Better matches first, before more arrivals.
+		type(search, "d");
+		assertEquals(List.of("House", "Farming Guild"), shownNames());
+
+		type(search, "zzz");
+		assertTrue(shownNames().isEmpty());
+		assertEquals(1, named(panel, "hint").size());
+
+		type(search, "");
+		assertEquals(List.of("Farming Guild", "House"), shownNames());
+		tab("suggested");
+		assertFalse(search.isVisible());
+	}
+
+	/** The field insists on the Swing thread. */
+	private static void type(IconTextField field, String text) throws Exception
+	{
+		SwingUtilities.invokeAndWait(() -> field.setText(text));
+	}
+
+	@Test
+	public void theLastArrivalIsMarked()
+	{
+		assertFalse(isLast(guild) || isLast(house));
+		routes.landed(new Arrival(List.of(HOUSE), null, new Tile(1922, 7051, 2), 5, Arrival.Reason.LOADING, 4, null));
+		assertTrue(isLast(house));
+		assertFalse(isLast(guild));
+		routes.landed(new Arrival(List.of(CAPE), null, new Tile(1248, 3726, 0), 6, Arrival.Reason.LOADING, 3, null));
+		assertTrue(isLast(guild));
+		assertFalse(isLast(house));
+		assertTrue(((JLabel) named(destination(guild), "name").get(0)).getToolTipText().contains("Last used"));
+	}
+
+	private boolean isLast(int destination)
+	{
+		return ((JComponent) destination(destination)).getBorder() instanceof CompoundBorder;
 	}
 
 	@Test
@@ -417,6 +500,35 @@ public class PreHoverPanelTest
 	}
 
 	@Test
+	public void aLabelReplacesTheNameUntilReset()
+	{
+		openStyle(guild, 1);
+		JTextField field = (JTextField) named(destination(guild), "labelText").get(0);
+		assertEquals("Bank booth", field.getText());
+		assertTrue(named(destination(guild), "labelTextReset").isEmpty());
+		field.setText("  Bank  ");
+		field.postActionEvent();
+
+		assertEquals("Bank", stored().getTargets().get(1).getStyle().getLabel());
+		assertEquals("Bank booth", stored().getTargets().get(1).getName());
+		assertEquals(List.of("Shelves", "Bank (2)"), targetNames(guild));
+		assertEquals(0, routesChanged);
+
+		button(destination(guild), "labelTextReset", 0).doClick();
+		assertNull(stored().getTargets().get(1).getStyle().getLabel());
+		assertEquals(List.of("Shelves", "Bank booth (2)"), targetNames(guild));
+
+		field = (JTextField) named(destination(guild), "labelText").get(0);
+		field.setText("Bank");
+		field.postActionEvent();
+		field = (JTextField) named(destination(guild), "labelText").get(0);
+		field.setText(" ");
+		field.postActionEvent();
+		assertEquals(new Style(), stored().getTargets().get(1).getStyle());
+		assertEquals("Bank booth", ((JTextField) named(destination(guild), "labelText").get(0)).getText());
+	}
+
+	@Test
 	public void storesWithoutAStyleStillLoad()
 	{
 		config.put(Routes.CONFIG_KEY, config.get(Routes.CONFIG_KEY).replaceAll(",\\\"style\\\":\\{}", ""));
@@ -433,14 +545,14 @@ public class PreHoverPanelTest
 		button(panel, "hideGuide", 0).doClick();
 		assertEquals("false", config.get(PreHoverConfig.GUIDE_KEY));
 		assertTrue(named(panel, "guide").isEmpty());
-		tab("new");
+		tab("suggested");
 		tab("shown");
 		assertTrue(named(panel, "guide").isEmpty());
 
 		config.put(PreHoverConfig.GUIDE_KEY, "true");
 		panel.redraw();
 		assertEquals(1, named(panel, "guide").size());
-		tab("new");
+		tab("suggested");
 		assertTrue(named(panel, "guide").isEmpty());
 	}
 
@@ -470,13 +582,22 @@ public class PreHoverPanelTest
 		}
 	}
 
+	/** Opens the hidden section folded below the suggestions. */
+	private void openHidden()
+	{
+		tab("suggested");
+		assertTrue(named(panel, "hidden").isEmpty() && named(panel, "unmute").isEmpty()
+			&& named(panel, "unhide").isEmpty());
+		button(panel, "hiddenSection", 0).doClick();
+	}
+
 	private String tabText(String name)
 	{
 		return ((JLabel) named(panel, "tab:" + name).get(0)).getText();
 	}
 
 	@Test
-	public void suggestionsWaitUnderNewUntilAddedOrDismissed()
+	public void suggestionsWaitUnderSuggestedUntilAddedOrDismissed()
 	{
 		int shelves = targetId(0);
 		int booth = targetId(1);
@@ -485,16 +606,16 @@ public class PreHoverPanelTest
 		assertEquals(List.of("Digsite pendant"), named(panel, "enabled").stream()
 			.map(c -> c.getAccessibleContext().getAccessibleName()).collect(Collectors.toList()));
 		assertNull(destination(guild));
-		assertEquals("New (2)", tabText("new"));
+		assertEquals("Suggested (2)", tabText("suggested"));
 
-		tab("new");
+		tab("suggested");
 		assertEquals(2, named(destination(guild), "suggestion").size());
 		button(destination(guild), "add", 0).doClick();
 		assertEquals(Target.State.ON, stored().target(shelves).getState());
-		assertEquals("New (1)", tabText("new"));
+		assertEquals("Suggested (1)", tabText("suggested"));
 		button(destination(guild), "hide", 0).doClick();
 		assertEquals(Target.State.HIDDEN, stored().target(booth).getState());
-		assertEquals("New", tabText("new"));
+		assertEquals("Suggested", tabText("suggested"));
 		assertEquals(1, named(panel, "hint").size());
 
 		tab("shown");
@@ -505,7 +626,7 @@ public class PreHoverPanelTest
 	public void theTabNoteLinesUpWithTheBoxesBelowIt()
 	{
 		suggest(targetId(0), true);
-		tab("new");
+		tab("suggested");
 		panel.setSize(new Dimension(PluginPanel.PANEL_WIDTH, panel.getPreferredSize().height));
 		layout(panel);
 		Component intro = named(panel, "intro").get(0);
@@ -519,12 +640,11 @@ public class PreHoverPanelTest
 	{
 		int shelves = targetId(0);
 		suggest(shelves, true);
-		tab("new");
+		tab("suggested");
 		button(destination(guild), "dismiss", 0).doClick();
 		assertNull(stored().target(shelves));
 		assertEquals(1, named(panel, "hint").size());
-		tab("hidden");
-		assertTrue(named(panel, "hidden").isEmpty());
+		assertTrue(named(panel, "hiddenSection").isEmpty());
 	}
 
 	@Test
@@ -532,7 +652,7 @@ public class PreHoverPanelTest
 	{
 		suggest(targetId(0), true);
 		suggest(targetId(2), true);
-		tab("new");
+		tab("suggested");
 		button(panel, "dismissAll", 0).doClick();
 		assertEquals(List.of("Bank booth"), storedTargetNames());
 	}
@@ -561,12 +681,43 @@ public class PreHoverPanelTest
 		assertEquals(Target.State.HIDDEN, stored().target(shelves).getState());
 		assertEquals(List.of("Bank booth (2)"), targetNames(guild));
 
-		tab("hidden");
+		openHidden();
 		assertTrue(text((JLabel) named(panel, "intro").get(0)).contains("suggested again"));
 		assertEquals(1, named(panel, "hidden").size());
 		button(destination(guild), "restore", 0).doClick();
 		assertEquals(Target.State.ON, stored().target(shelves).getState());
 		assertEquals(1, named(panel, "hint").size());
+	}
+
+	@Test
+	public void hiddenIsFoldedBelowTheSuggestionsAndStaysOpen()
+	{
+		targetMenuItem(guild, 0, "hide").doClick();
+		menuItem(house, "mute").doClick();
+		tab("suggested");
+		assertEquals(1, named(panel, "hint").size());
+		AbstractButton section = button(panel, "hiddenSection", 0);
+		assertEquals("Hidden (2)", section.getText());
+		assertNull(destination(guild));
+
+		section.doClick();
+		assertEquals(1, named(panel, "hidden").size());
+		assertEquals(1, named(panel, "unmute").size());
+		routes.save();
+		assertEquals(1, named(panel, "hidden").size());
+
+		button(panel, "hiddenSection", 0).doClick();
+		assertTrue(named(panel, "hidden").isEmpty());
+		assertTrue(named(panel, "tab:hidden").isEmpty());
+
+		button(panel, "hiddenSection", 0).doClick();
+		tab("shown");
+		tab("suggested");
+		assertTrue(named(panel, "hidden").isEmpty());
+		button(panel, "hiddenSection", 0).doClick();
+		panel.onDeactivate();
+		panel.onActivate();
+		assertTrue(named(panel, "hidden").isEmpty());
 	}
 
 	@Test
@@ -578,7 +729,7 @@ public class PreHoverPanelTest
 		assertTrue(stored().destination(guild).isMuted());
 		assertFalse(menuItem(guild, "mute").isSelected());
 
-		tab("hidden");
+		openHidden();
 		button(destination(guild), "unmute", 0).doClick();
 		assertFalse(stored().destination(guild).isMuted());
 		assertNull(destination(guild));
@@ -595,7 +746,7 @@ public class PreHoverPanelTest
 		assertEquals(1, routesChanged);
 		assertNull(destination(guild));
 
-		tab("hidden");
+		openHidden();
 		assertEquals("Show again", menuItem(guild, "hideDestination").getText());
 		button(destination(guild), "unhide", 0).doClick();
 		assertFalse(stored().destination(guild).isHidden());
@@ -612,7 +763,7 @@ public class PreHoverPanelTest
 		book.destination(guild).setHidden(true);
 		config.put(Routes.CONFIG_KEY, gson.toJson(book));
 		start();
-		assertEquals("New", tabText("new"));
+		assertEquals("Suggested", tabText("suggested"));
 		assertFalse(unseen);
 	}
 

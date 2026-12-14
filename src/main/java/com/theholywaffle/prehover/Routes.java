@@ -562,14 +562,14 @@ public class Routes implements TransitionTracker.Listener
 		save();
 	}
 
-	/** Tells the player, who is at its destination, how to take up a suggestion. Once: it's listed under New. */
+	/** Tells the player, who is at its destination, how to take up a suggestion. Once: it's listed under Suggested. */
 	private void mention(Target suggestion)
 	{
 		if (!config.suggestInChat())
 		{
 			return;
 		}
-		say("Pre-Hover: you usually click " + suggestion.getName() + " first here. Add it under New in the"
+		say("Pre-Hover: you usually click " + suggestion.getName() + " first here. Add it under Suggested in the"
 			+ " Pre-Hover side panel.");
 	}
 
@@ -632,9 +632,10 @@ public class Routes implements TransitionTracker.Listener
 				snapshot(t, arrival.getLanding());
 			}
 		}
-		save();
+		// Before saving: the panel marks it as last used.
 		landedAt = d;
 		landedMs = System.currentTimeMillis();
+		save();
 		firstClickTaken = false;
 		if (heldLearn != null)
 		{
@@ -796,6 +797,12 @@ public class Routes implements TransitionTracker.Listener
 	{
 		List<ClickKey> pending = tracker.getPending();
 		return pending.isEmpty() ? null : book.predict(pending, cameFrom(), config.minArrivals());
+	}
+
+	/** The destination arrived at last this session; null before the first. */
+	Integer lastDestinationId()
+	{
+		return landedAt == null ? null : landedAt.getId();
 	}
 
 	/** The chain key of the last arrival: how the player got to where the next transition starts. */

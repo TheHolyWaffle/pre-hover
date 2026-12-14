@@ -17,9 +17,11 @@ public class Style
 	/** ARGB. */
 	Integer labelColor;
 	LabelPosition labelPosition;
+	/** The label's text in place of the target's name. */
+	String label;
 
 	public Style copy()
 	{
-		return new Style(highlightColor, showLabel, labelColor, labelPosition);
+		return new Style(highlightColor, showLabel, labelColor, labelPosition, label);
 	}
 }

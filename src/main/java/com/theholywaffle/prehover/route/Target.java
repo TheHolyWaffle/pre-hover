@@ -63,6 +63,12 @@ public class Target
 		this.objects = objects;
 	}
 
+	/** What it's called in the game and the panel: its style's label, or else its name. */
+	public String label()
+	{
+		return style.getLabel() == null ? name : style.getLabel();
+	}
+
 	/** A tile the player marked rather than an object. */
 	public boolean isTile()
 	{

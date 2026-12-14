@@ -16,7 +16,7 @@ mouse or clicks for you.
 
 - **It learns as you play.** Each teleport or transition is remembered by where it took you.
   When you click the same object first after arriving there 3 times, Pre-Hover suggests it.
-- **Add suggestions** under **New** in the Pre-Hover side panel. A chat message tells you when
+- **Add suggestions** under **Suggested** in the Pre-Hover side panel. A chat message tells you when
   there's one.
 - **Or add an object yourself**: shift-right-click it after arriving and pick **Pre-hover**.
   **Pre-hover all** adds every copy nearby, such as a row of bank booths.
@@ -25,10 +25,10 @@ mouse or clicks for you.
 
 ## Side panel
 
-- **Shown**: your objects per destination. Turn them on or off, and give each its own colour
-  and label.
-- **New**: suggestions to add, hide or dismiss.
-- **Hidden**: objects and places you never want suggested again.
+- **Shown**: your objects per destination, with a search box to find one quickly. Turn them on or off, and give each its own colour
+  and label text.
+- **Suggested**: suggestions to add, hide or dismiss. Below them, a folded **Hidden** section
+  lists objects and places you never want suggested again.
 - **Sets**: group objects ("Bossing", "Skilling") and switch them on and off together.
 
 ## Good to know
