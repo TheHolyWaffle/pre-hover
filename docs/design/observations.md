@@ -185,6 +185,18 @@ RuneLite or the game changes.
   every frame while hovering). `RoutesMenuTest` covers them on a mocked scene. Still to check live: they show right
   above Examine, and "Pre-hover off" shows on the altar after the next arrival in the house.
 
+## 2026-12-14
+
+**Nothing before the move reveals a random landing tile** (Farming cape(t), 26 casts, 7 tiles)
+
+- Recorded from each click to its arrival: var/varp and client var changes (plus a full diff), every client script
+  with its arguments, graphics objects, sounds and area sounds, chat and hint arrows.
+- No signal predicted the tile: the best did 32% against 23% for always guessing the commonest tile, the
+  expected maximum over ~450 noisy signals. The only one carrying a tile, area sound 200, plays at the departure tile.
+  Numbers equal to the landing's x, y or packed coord came up 15 times, against 17.2 for the area's other tiles.
+- The server picks the tile and the client first learns it with the move. The best pre-arrival aim is the
+  landing-area solve; don't look for an earlier signal again unless the game changes.
+
 ## Live scenarios still to run
 
 Steps 6 and 7 (side panel, suggestions, sets) and the aim margin are built and unit-tested but not yet confirmed in
