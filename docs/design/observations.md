@@ -197,6 +197,25 @@ RuneLite or the game changes.
 - The server picks the tile and the client first learns it with the move. The best pre-arrival aim is the
   landing-area solve; don't look for an earlier signal again unless the game changes.
 
+## 2026-12-15
+
+**When clicks work again after a transition** (Seers' rooftop, 13 transitions, ~170 spam clicks)
+
+- A click made before GameTick T runs on the server tick GameTick T reports, so a walk shows its first step at T;
+  39 of 41 clicks made at rest did. The other 2, both clicked more than 500 ms after the previous GameTick, came a
+  tick later.
+- Clicks during a transition are dropped, not queued: of a spam of clicks, the first that moved the player was the
+  first made after the GameTick on which the transition's animation ended (the same tick as the XP drop). Every one
+  before it was ignored, including clicks 540 ms into the tick before.
+- How long that takes differs per obstacle: landing + 1 (Edge jumps), + 2 (wall climb, on the tick of its second
+  plane change), + 3 (gap jumps, after their slide). A tightrope plays no animation; it frees the player on the
+  tick of its last step, onto walkable ground, while the player is still drawn on the way.
+- Off the tightrope the camera is still about 340 local units short of the landing then: the player is drawn
+  ~275 behind their tile (steady through the crossing) and the camera follows ~64 behind that, as the focal-point
+  ease predicts at walking speed. It settles about 3 ticks later; a click on the live box at once worked.
+- At the lowest pitch the game raised the camera on landing by higher roof (to 1308/8 off the gap jump down to the
+  tightrope roof), and falls back over ~10 ticks: predictions 10–14 px off until modelled (see projection.md).
+
 ## Live scenarios still to run
 
 Steps 6 and 7 (side panel, suggestions, sets) and the aim margin are built and unit-tested but not yet confirmed in

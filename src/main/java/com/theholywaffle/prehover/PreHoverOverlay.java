@@ -27,8 +27,13 @@ import net.runelite.client.util.ColorUtil;
 
 class PreHoverOverlay extends Overlay
 {
-	private static final BasicStroke OUTLINE = new BasicStroke(2f);
-	private static final BasicStroke AIMED_OUTLINE = new BasicStroke(2.5f);
+	private static final float[] DASHES = {6f, 4f};
+	private static final BasicStroke OUTLINE = outline(2f, null);
+	private static final BasicStroke AIMED_OUTLINE = outline(2.5f, null);
+	private static final BasicStroke FLEETING_OUTLINE = outline(2f, DASHES);
+	private static final BasicStroke AIMED_FLEETING_OUTLINE = outline(2.5f, DASHES);
+	private static final BasicStroke READY_GLOW = new BasicStroke(7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+	private static final Color READY_GLOW_COLOR = new Color(255, 255, 255, 110);
 	/** Gap between a highlight's edge and its label, in px. */
 	private static final int LABEL_GAP = 4;
 	/** A label kept in view this far from its edge, with its arrow this far beyond the text, in px. */
@@ -86,7 +91,7 @@ class PreHoverOverlay extends Overlay
 	/**
 	 * Before arrival with landings spread out: the object as seen from every landing, stacked and translucent, and solid
 	 * on top the spot the mouse has the least far to go from on average. Otherwise, and after arrival,
-	 * the object itself. Denser, with a bolder edge, while the cursor is already on it before arrival.
+	 * the object itself.
 	 */
 	private void draw(Graphics2D graphics, Prediction prediction, boolean aimed)
 	{
@@ -96,12 +101,35 @@ class PreHoverOverlay extends Overlay
 		{
 			stack(graphics, prediction.getCopies(), color);
 		}
-		Shape shape = shown(prediction);
+		highlight(graphics, shown(prediction), color, aimed, prediction.isClickable(), prediction.isFleeting());
+	}
+
+	/**
+	 * Denser, with a bolder edge, while the cursor is already on it before arrival ({@code aimed}). With a glow round
+	 * it once a click on it would work ({@code ready}), aimed or not. A dashed edge when it's only right for a moment
+	 * ({@code fleeting}).
+	 */
+	static void highlight(Graphics2D graphics, Shape shape, Color color, boolean aimed, boolean ready,
+		boolean fleeting)
+	{
+		if (ready)
+		{
+			graphics.setColor(READY_GLOW_COLOR);
+			graphics.setStroke(READY_GLOW);
+			graphics.draw(shape);
+		}
 		graphics.setColor(ColorUtil.colorWithAlpha(color, color.getAlpha() * (aimed ? 2 : 1) / 3));
 		graphics.fill(shape);
 		graphics.setColor(aimed ? ColorUtil.colorWithAlpha(color, 255) : color);
-		graphics.setStroke(aimed ? AIMED_OUTLINE : OUTLINE);
+		graphics.setStroke(fleeting ? aimed ? AIMED_FLEETING_OUTLINE : FLEETING_OUTLINE
+			: aimed ? AIMED_OUTLINE : OUTLINE);
 		graphics.draw(shape);
+	}
+
+	/** Round joins: a mitred sharp corner of a narrow clickbox pokes a spike out past it. */
+	private static BasicStroke outline(float width, float[] dashes)
+	{
+		return new BasicStroke(width, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, dashes, 0f);
 	}
 
 	/** The cursor is on the predicted spot and the player hasn't arrived yet. */

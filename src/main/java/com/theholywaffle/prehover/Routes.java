@@ -40,6 +40,7 @@ import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.NPC;
 import net.runelite.api.ObjectComposition;
+import net.runelite.api.Perspective;
 import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.Scene;
@@ -108,6 +109,9 @@ public class Routes implements TransitionTracker.Listener
 	private final Map<Integer, Object> pictured = new HashMap<>();
 	/** The player's plane when pictures were last looked for. */
 	private int iconPlane = -1;
+	/** As {@link #freed}, until the arrival lands; null otherwise. */
+	private int[] freeFocus;
+	private Tile freeTile;
 	private boolean findIconSources = true;
 	/** What recent clicks were on, to name and picture destinations. */
 	private final Map<ClickKey, Label> labels = new LinkedHashMap<ClickKey, Label>()
@@ -274,6 +278,16 @@ public class Routes implements TransitionTracker.Listener
 			configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, current);
 		}
 		return loaded;
+	}
+
+	/**
+	 * The player became free after the arrival on {@code at}, the camera as {@link Destination#getFreeFocus()} has it
+	 * from there. Stored once it lands: rocks free the player a step before the landing.
+	 */
+	void freed(int[] focus, WorldPoint at)
+	{
+		freeFocus = focus;
+		freeTile = keyTile(at);
 	}
 
 	void save()
@@ -609,6 +623,7 @@ public class Routes implements TransitionTracker.Listener
 	public void arrived(Arrival arrival)
 	{
 		log.debug("Arrived: {}", arrival);
+		freeFocus = null;
 		learner.arrived(arrival);
 		onArrival.accept(arrival);
 	}
@@ -645,6 +660,13 @@ public class Routes implements TransitionTracker.Listener
 		{
 			d.setStandIn(arrival.getStandIn());
 		}
+		Tile landing = arrival.getLanding();
+		if (freeFocus != null && freeTile.getPlane() == landing.getPlane())
+		{
+			d.setFreeFocus(new int[]{freeFocus[0] + (freeTile.getX() - landing.getX()) * Perspective.LOCAL_TILE_SIZE,
+				freeFocus[1] + (freeTile.getY() - landing.getY()) * Perspective.LOCAL_TILE_SIZE, freeFocus[2]});
+		}
+		freeFocus = null;
 		survey(d, arrival.getLanding());
 		book.expireSuggestions(System.currentTimeMillis());
 		for (Target t : book.targetsOf(d))

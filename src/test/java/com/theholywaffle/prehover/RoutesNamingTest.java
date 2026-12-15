@@ -19,6 +19,7 @@ import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.config.ConfigManager;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -248,5 +249,26 @@ public class RoutesNamingTest
 		Destination farm = teleportTo(new WorldPoint(2673, 3375, 0));
 		assertEquals("Ardougne cloak 4 (Farm Teleport)", farm.getName());
 		assertEquals(9811, farm.getIconItemId());
+	}
+
+	@Test
+	public void theCameraAsThePlayerBecameFreeIsStoredFromTheTileTheyLandOn()
+	{
+		click(MenuAction.GAME_OBJECT_FIRST_OPTION, 16464, -1, "Climb", "Rocks", 59, null);
+		tick++;
+		routes.getTracker().animationEnded(tick);
+		routes.getTracker().loading();
+		standOn(new WorldPoint(2839, 3693, 0));
+		routes.tick(player);
+		// Rocks free the player a step before they land: the camera then is from that step's tile.
+		routes.freed(new int[]{99, -1, 203}, new WorldPoint(2839, 3693, 0));
+		tick++;
+		standOn(new WorldPoint(2838, 3693, 0));
+		routes.tick(player);
+		tick++;
+		routes.tick(player);
+		Destination d = routes.getBook().getDestinations().get(routes.getBook().getDestinations().size() - 1);
+		assertEquals(new Tile(2838, 3693, 0), Destination.mostLanded(d.getLandings()));
+		assertArrayEquals(new int[]{99 + 128, -1, 203}, d.getFreeFocus());
 	}
 }

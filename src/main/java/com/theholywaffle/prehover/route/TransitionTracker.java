@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.runelite.api.Constants;
 
 /**
  * Turns clicks, animations, scene loads and the player's tile per tick into arrivals. No client: the plugin feeds it.
@@ -24,6 +25,8 @@ public class TransitionTracker
 
 	/** The most a walk or run moves the player in a tick. */
 	static final int JUMP_TILES = 2;
+	/** How far from the object clicked its transition can start: large objects are located by a corner. */
+	private static final int MAX_DEPARTURE_TILES = 3;
 	/** A safety net: stop following an arrival that has neither landed nor been clicked away from in a minute. */
 	static final int MAX_SETTLE_TICKS = 100;
 	/** An animation this soon after a click, or after the player stopped walking up to its object, belongs to it. */
@@ -93,14 +96,24 @@ public class TransitionTracker
 	private int unsettledMoveTick;
 	/** {dx, dy} of {@link #unsettled}'s last move when it was a 1-tile step walking can't make; else null. */
 	private int[] balanceStep;
+	/** The last tick the player stood still on a balance's end before stepping off it. */
+	private int balancePauseTick = -1000;
 	/** The world tile {@link #unsettled} first put the player on. */
 	private Tile appeared;
 	/** A click came while {@link #unsettled} could still be moved by its load, so the player may walk off instead. */
 	private boolean clickedWhileSettling;
+	private int arrivalTick = -1;
+	private int freeTick = -1;
 
 	public TransitionTracker(Listener listener)
 	{
 		this.listener = listener;
+	}
+
+	/** The first tick after the last arrival on which the game takes clicks again; -1 until then. */
+	public int getFreeTick()
+	{
+		return freeTick;
 	}
 
 	/** The clicks of the transition that may be under way, oldest first; empty when none. */
@@ -134,9 +147,10 @@ public class TransitionTracker
 			// The game may still move the player onto the landing (the POH a tick after its load); that move decides.
 			clickedWhileSettling = true;
 		}
-		else if (unsettled != null && key != null && !onBalance(tick))
+		else if (unsettled != null && key != null && balanceStep == null)
 		{
-			// A walk lands it only with a move walking can make: the game finishes a climb or balance first.
+			// A walk lands it only with a move walking can make: the game finishes a climb or balance first, up to its
+			// step off.
 			land();
 		}
 		if (key != null && key.getKind() == ClickKey.Kind.OBJECT && tick == lastClickTick && chain.size() == 1
@@ -240,6 +254,22 @@ public class TransitionTracker
 			.anyMatch(t -> t >= chainStartTick && t <= lastStep + CHAIN_STEP_TICKS);
 	}
 
+	/**
+	 * The player is too far from the object clicked for its transition to start here: a lag spike moves them several
+	 * tiles a tick on foot (seen at 1.3–2.5 s ticks, 15 tiles short of the Seers' wall).
+	 */
+	private boolean farFromClickedObject()
+	{
+		List<ClickKey> clicks = flight != null ? flight : chain;
+		if (clicks.isEmpty())
+		{
+			return false;
+		}
+		int distance = distanceToChainObject(clicks.get(0), lastKey);
+		// Further than the loaded scene, the click's location is no world tile (recordings from before 2026-12-14).
+		return distance > MAX_DEPARTURE_TILES && distance <= Constants.SCENE_SIZE;
+	}
+
 	/** Tiles from {@code at} to the object the chain starting with {@code first} was clicked on; none for other clicks. */
 	private static int distanceToChainObject(ClickKey first, Tile at)
 	{
@@ -258,6 +288,12 @@ public class TransitionTracker
 	public void tick(int tick, Tile world, Tile key, TickSignals signals)
 	{
 		boolean moved = lastWorld != null && !world.equals(lastWorld);
+		// A step over a tightrope or rocks, or a slide; not a climb's last change of plane. Also the step off rocks
+		// after a still tick on the last one: the game holds the player through it.
+		boolean forcedStep = moved && world.getPlane() == lastWorld.getPlane()
+			&& (world.chebyshev(lastWorld) > JUMP_TILES || !signals.isWalkable()
+			|| tick == balancePauseTick + 1 && stepsOffBalance(world));
+		balancePauseTick = !moved && balanceStep != null && unsettled != null ? tick : balancePauseTick;
 		if (moved)
 		{
 			boolean plane = world.getPlane() != lastWorld.getPlane();
@@ -279,8 +315,8 @@ public class TransitionTracker
 				// A run moves 2 tiles too; one that walking can't make went over an obstacle. So did a blocked
 				// 1-tile step while the click's animation plays (a stile); before it, the step is walking into the
 				// object clicked (a fairy ring), before its own teleport.
-				: tiles > JUMP_TILES || !signals.isWalkable() && (tiles == JUMP_TILES || castPlaying)
-					|| blockedRun ? Arrival.Reason.JUMP
+				: (tiles > JUMP_TILES || !signals.isWalkable() && (tiles == JUMP_TILES || castPlaying)
+					|| blockedRun) && !farFromClickedObject() ? Arrival.Reason.JUMP
 				// A teleport moves the player as its animation ends; a step while it plays is the walk before it, and
 				// one later is a walk after an animation that wasn't a teleport. Without a teleport graphic, a step
 				// right after picking or composting is the walk to the next patch.
@@ -290,8 +326,9 @@ public class TransitionTracker
 			boolean walked = unsettled != null && walkClickTick >= unsettled.getTick() && !inLoadSettle(tick)
 				&& walk && !stepsOffBalance(world);
 			// The click queued behind it crosses back; one moving on the same way is the same crossing (a tightrope
-			// clicked again while walking up to it).
-			boolean queuedStarts = fromQueue && !continuesArrival(key);
+			// clicked again while walking up to it). Not while the animation plays, nor on the tick it ends: the
+			// game still moves the player for the transition then (a wall's second floor).
+			boolean queuedStarts = fromQueue && !animating && tick > animationEndTick && !continuesArrival(key);
 			if (unsettled != null && (queuedStarts || walked || !partOfArrival(tick, world, signals)))
 			{
 				// Walking off: minimap clicks send no menu event, so this is the first sign of them.
@@ -334,6 +371,13 @@ public class TransitionTracker
 				approachDistance = distance;
 			}
 		}
+		// The game ignores clicks until the transition's animation and forced steps are over, including the step off
+		// a balance's end that may follow a still tick (climbing down the Troll Stronghold rocks).
+		if (freeTick < 0 && arrivalTick >= 0 && tick > arrivalTick && !animating && !forcedStep
+			&& (balanceStep == null || unsettled == null))
+		{
+			freeTick = tick;
+		}
 		loading = false;
 		lastWorld = world;
 		lastKey = key;
@@ -371,12 +415,6 @@ public class TransitionTracker
 		return from != null && to != null && lastKey != null
 			&& Integer.signum(key.getX() - lastKey.getX()) == Integer.signum(to.getX() - from.getX())
 			&& Integer.signum(key.getY() - lastKey.getY()) == Integer.signum(to.getY() - from.getY());
-	}
-
-	/** On a tightrope: the game moves the player on whatever they click, so a click doesn't end its arrival. */
-	private boolean onBalance(int tick)
-	{
-		return balanceStep != null && tick <= unsettledMoveTick + 1;
 	}
 
 	/**
@@ -476,6 +514,8 @@ public class TransitionTracker
 		balanceStep = null;
 		appeared = world;
 		clickedWhileSettling = false;
+		arrivalTick = tick;
+		freeTick = -1;
 		listener.arrived(unsettled);
 	}
 

@@ -2,6 +2,7 @@ package com.theholywaffle.prehover.projection;
 
 import com.theholywaffle.prehover.projection.Cameras.StillSample;
 import java.util.List;
+import net.runelite.api.Perspective;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -104,6 +105,61 @@ public class FocalPointModelTest
 		assertEquals(expected.getX(), settled.getX(), 0.01);
 		assertEquals(expected.getY(), settled.getY(), 0.01);
 		assertEquals(expected.getZ(), settled.getZ(), 0.01);
+	}
+
+	@Test
+	public void whileTheFocusTrailsItsHeightIsTheGroundUnderThePlayer()
+	{
+		FocalPointModel model = new FocalPointModel(1.25, -164);
+		CameraState now = Cameras.settledOn(model, 7104, 6848, -160, 1.0f, 0.5f, 500);
+		// A roof sloping up towards the landing, as after the Seers' gap jump.
+		FocalPointModel.Ground roof = (x, y) -> y >= 6848 + 128 ? -800 : -936;
+		CameraState trailing = model.cameraAfterArrival(now, new double[]{7104, 6848 + 168}, 7104, 6848, roof, 0);
+		CameraState settled = model.cameraAt(now, 7104, 6848, -936);
+		assertEquals(settled.getZ(), trailing.getZ(), 0.01);
+		assertEquals(settled.getY() + 168, trailing.getY(), 0.01);
+	}
+
+	@Test
+	public void aLowCameraIsHeldUpToLookOverHigherGroundWithinFourTiles()
+	{
+		// The Seers' roof by the wall: corners 3 tiles off rise 192 above the ground under the focal point.
+		FocalPointModel.Ground roof = (x, y) -> x >= 7104 + 3 * 128 ? -864 - 192 : -864;
+		assertEquals(144 * Perspective.UNIT, FocalPointModel.pitchFloor(7104 + 64, 6848 + 64, roof), 1e-6);
+		// Five tiles off is out of reach; level ground holds no camera up.
+		FocalPointModel.Ground farther = (x, y) -> x >= 7104 + 5 * 128 ? -864 - 192 : -864;
+		assertEquals(128 * Perspective.UNIT, FocalPointModel.pitchFloor(7104 + 64, 6848 + 64, farther), 1e-6);
+	}
+
+	@Test
+	public void arrivingByHigherGroundRaisesALowCameraAboutTheSameFocalPoint()
+	{
+		FocalPointModel model = new FocalPointModel(1.25, -164);
+		CameraState now = Cameras.settledOn(model, 7104, 6848, -864, (float) (128 * Perspective.UNIT), 0.5f, 500);
+		FocalPointModel.Ground roof = (x, y) -> x >= 7104 + 3 * 128 ? -864 - 192 : -864;
+		CameraState there = model.cameraAfterArrival(now, 7104 + 64, 6848 + 64, roof, Double.POSITIVE_INFINITY);
+		assertEquals(144 * Perspective.UNIT, there.getPitch(), 1e-6);
+		double[] focus = model.focus(there);
+		assertEquals(7104 + 64, focus[0], 0.5);
+		assertEquals(6848 + 64, focus[1], 0.5);
+		// A camera set higher than the floor stays as it is.
+		CameraState high = Cameras.settledOn(model, 7104, 6848, -864, 1.0f, 0.5f, 500);
+		assertEquals(1.0f, model.cameraAfterArrival(high, 7104 + 64, 6848 + 64, roof, Double.POSITIVE_INFINITY)
+			.getPitch(), 1e-6);
+	}
+
+	@Test
+	public void aPitchHeldUpAsThePlayerBecomesFreeFallsBackSlowly()
+	{
+		// Off the Seers' gap jump: held at 1256/8 as clicks start to work, over level roof.
+		FocalPointModel.Ground level = (x, y) -> -936;
+		double[] at = {7104, 6848};
+		float held = (float) (157 * Perspective.UNIT);
+		// One tick in: 31% of the way back.
+		assertEquals(128 + 29 * Math.pow(79.0 / 80, 30), FocalPointModel.heldPitch(held, at, 7104, 6848, level, 600)
+			/ Perspective.UNIT, 0.01);
+		assertEquals(128, FocalPointModel.heldPitch(held, at, 7104, 6848, level, Double.POSITIVE_INFINITY)
+			/ Perspective.UNIT, 0.01);
 	}
 
 	@Test

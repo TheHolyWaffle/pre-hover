@@ -17,6 +17,9 @@ account banned.
   Every `transition-*` fixture is also checked against general rules
   (`everyRecordedLandingIsWhereThePlayerFirstComesToRest`), so a rule fitted to one course or teleport fails on the
   recordings of others.
+- Any change to how the camera is modelled (`FocalPointModel`: the focal point's trail and height, the pitch the game
+  holds a low camera at) needs the same: a `camera-*` fixture of the camera per tick and per client cycle, replayed
+  by `CameraReplayTest` against the model's own functions, with thresholds set from what the recording gives.
 - The side panel has integration tests (`PreHoverPanelTest`): the real panel, `PanelActions` and `Routes`, with
   the config in memory (Mockito), dialogs and clipboard faked, and both threads run in place. Tests run headless.
   Drive it by component name: tabs `tab:shown`, `tab:suggested`; set chips `set:<id>` (popup `renameSet`,

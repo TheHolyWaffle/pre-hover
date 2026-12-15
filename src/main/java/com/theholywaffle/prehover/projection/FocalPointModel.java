@@ -13,7 +13,13 @@ import net.runelite.api.Perspective;
  * <p>
  * The focal point doesn't jump with the player. Horizontally it closes 1/16 of the gap every 20 ms client cycle
  * (~86% per tick), unless the gap is over {@link #SNAP_DISTANCE} on an axis. Its height is always the ground under
- * it, so a plane change moves it up or down at once.
+ * where the player is drawn, so a plane change moves it up or down at once, as does the landing of a jump while the
+ * focal point still trails behind.
+ * <p>
+ * The game holds a low camera's pitch above a floor so it looks over nearby higher ground: 0.75 pitch units per unit
+ * the highest tile corner within 4 tiles of the focal point's tile rises above the ground under it, between the
+ * lowest and highest pitch. The pitch rises 1/24 of the way to the floor every client cycle and falls back 1/80
+ * (about 70% and 31% per tick); never below the player's own. Measured on the Seers' rooftop, 2026-12-15.
  */
 @Value
 public class FocalPointModel
@@ -26,6 +32,15 @@ public class FocalPointModel
 	static final double EASE_PER_CYCLE = 15.0 / 16;
 	static final double CYCLE_MS = 20;
 	static final double SNAP_DISTANCE = 500;
+	/** The lowest and highest pitch, in 2048ths of a turn. */
+	private static final int MIN_PITCH = 128;
+	/** The lowest pitch, in radians: where the game's floor starts. */
+	public static final double LOWEST_PITCH = MIN_PITCH * Perspective.UNIT;
+	private static final int MAX_PITCH = 383;
+	private static final double FLOOR_PER_RISE = 0.75;
+	private static final int FLOOR_RADIUS = 4;
+	private static final double PITCH_RISE_CYCLES = 24;
+	private static final double PITCH_FALL_CYCLES = 80;
 	/** Ten seconds: by then the camera has caught up anyway. */
 	private static final int MAX_FOLLOW_CYCLES = 500;
 
@@ -77,7 +92,7 @@ public class FocalPointModel
 	/** Horizontal focal point {@code ms} after the player appeared at ({@code x}, {@code y}). */
 	public static double[] easedFocus(double fromX, double fromY, double x, double y, double ms)
 	{
-		if (Math.abs(fromX - x) > SNAP_DISTANCE || Math.abs(fromY - y) > SNAP_DISTANCE)
+		if (!eases(fromX - x, fromY - y))
 		{
 			return new double[]{x, y};
 		}
@@ -117,7 +132,7 @@ public class FocalPointModel
 		for (int i = 1; i <= cycles; i++)
 		{
 			double[] p = approach.at(i * CYCLE_MS);
-			if (Math.abs(x - p[0]) > SNAP_DISTANCE || Math.abs(y - p[1]) > SNAP_DISTANCE)
+			if (!eases(x - p[0], y - p[1]))
 			{
 				x = p[0];
 				y = p[1];
@@ -137,7 +152,7 @@ public class FocalPointModel
 	 */
 	public CameraState cameraAfterArrival(CameraState now, double x, double y, Ground ground, double ms)
 	{
-		return cameraAfterArrival(now, null, 0, x, y, ground, ms);
+		return cameraAfterArrival(now, (Approach) null, 0, x, y, ground, ms);
 	}
 
 	/**
@@ -161,10 +176,116 @@ public class FocalPointModel
 	public CameraState cameraAfterArrival(CameraState now, double[] start, double x, double y, Ground ground,
 		double msAfter)
 	{
+		return cameraAfterArrival(now, start, now.getPitch(), x, y, ground, msAfter);
+	}
+
+	/**
+	 * As {@link #cameraAfterArrival(CameraState, double[], double, double, Ground, double)}, with the game holding the
+	 * camera's pitch at {@code held} radians as the ease starts; {@code now} is at the player's own pitch.
+	 */
+	public CameraState cameraAfterArrival(CameraState now, double[] start, float held, double x, double y,
+		Ground ground, double msAfter)
+	{
 		double[] from = focus(now);
 		double[] xy = easedFocus(start[0], start[1], x, y, msAfter);
-		double z = ground.at(xy[0], xy[1]) - followHeight(now.getScale());
-		return now.translate(xy[0] - from[0], xy[1] - from[1], z - from[2]);
+		double z = ground.at(x, y) - followHeight(now.getScale());
+		CameraState moved = now.translate(xy[0] - from[0], xy[1] - from[1], z - from[2]);
+		float pitch = Math.max(now.getPitch(), heldPitch(held, start, x, y, ground, msAfter));
+		return pitch > now.getPitch() ? withPitch(moved, pitch) : moved;
+	}
+
+	/**
+	 * The pitch the game holds the camera at {@code ms} into the focal point's ease from {@code start} to ({@code x},
+	 * {@code y}), from {@code held} as it starts: it follows the floor under the eased focal point every cycle.
+	 */
+	static float heldPitch(float held, double[] start, double x, double y, Ground ground, double ms)
+	{
+		if (Double.isInfinite(ms))
+		{
+			return pitchFloor(x, y, ground);
+		}
+		double pitch = held;
+		int cycles = (int) Math.min(MAX_FOLLOW_CYCLES, Math.max(0, ms) / CYCLE_MS);
+		int tileX = Integer.MIN_VALUE;
+		int tileY = Integer.MIN_VALUE;
+		double top = 0;
+		for (int i = 1; i <= cycles; i++)
+		{
+			double[] xy = easedFocus(start[0], start[1], x, y, i * CYCLE_MS);
+			if (tile(xy[0]) != tileX || tile(xy[1]) != tileY)
+			{
+				tileX = tile(xy[0]);
+				tileY = tile(xy[1]);
+				top = topCorner(tileX, tileY, ground);
+			}
+			pitch = pitchStep(pitch, pitchFloor(ground.at(xy[0], xy[1]), top));
+		}
+		return (float) pitch;
+	}
+
+	/** The pitch the game holds the camera at one client cycle on from {@code pitch}, towards {@code floor}. */
+	public static double pitchStep(double pitch, double floor)
+	{
+		return pitch + (floor - pitch) / (floor > pitch ? PITCH_RISE_CYCLES : PITCH_FALL_CYCLES);
+	}
+
+	/**
+	 * The pitch, in radians, the game holds a camera looking at local ({@code x}, {@code y}) at least at once it has
+	 * caught up: the lowest pitch unless higher ground is near.
+	 */
+	public static float pitchFloor(double x, double y, Ground ground)
+	{
+		return pitchFloor(ground.at(x, y), topCorner(tile(x), tile(y), ground));
+	}
+
+	/**
+	 * As {@link #pitchFloor(double, double, Ground)}, from the ground under the focal point and the
+	 * {@link #topCorner} around its tile, which only changes with the tile.
+	 */
+	public static float pitchFloor(double under, double topCorner)
+	{
+		double rise = Math.max(0, under - topCorner);
+		return (float) (Math.max(MIN_PITCH, Math.min(MAX_PITCH, rise * FLOOR_PER_RISE)) * Perspective.UNIT);
+	}
+
+	/**
+	 * The height of the highest tile corner (negative is up) within 4 tiles of scene tile ({@code tileX},
+	 * {@code tileY}).
+	 */
+	public static double topCorner(int tileX, int tileY, Ground ground)
+	{
+		double top = Double.MAX_VALUE;
+		for (int cx = tileX - FLOOR_RADIUS; cx <= tileX + FLOOR_RADIUS; cx++)
+		{
+			for (int cy = tileY - FLOOR_RADIUS; cy <= tileY + FLOOR_RADIUS; cy++)
+			{
+				top = Math.min(top, ground.at(cx * Perspective.LOCAL_TILE_SIZE, cy * Perspective.LOCAL_TILE_SIZE));
+			}
+		}
+		return top;
+	}
+
+	/** The scene tile a local coordinate is in. */
+	public static int tile(double local)
+	{
+		return (int) local / Perspective.LOCAL_TILE_SIZE;
+	}
+
+	/** Whether the focal point eases over a gap of ({@code dx}, {@code dy}) local units rather than snapping. */
+	public static boolean eases(double dx, double dy)
+	{
+		return Math.abs(dx) <= SNAP_DISTANCE && Math.abs(dy) <= SNAP_DISTANCE;
+	}
+
+	/** {@code camera} turned to {@code pitch} radians about the same focal point. */
+	public CameraState withPitch(CameraState camera, float pitch)
+	{
+		double[] focus = focus(camera);
+		CameraState turned = new CameraState(0, 0, 0, pitch, camera.getYaw(), camera.getScale(), camera.getViewportX(),
+			camera.getViewportY(), camera.getViewportWidth(), camera.getViewportHeight());
+		double d = distance(pitch);
+		double[] f = turned.forward();
+		return turned.translate(focus[0] - d * f[0], focus[1] - d * f[1], focus[2] - d * f[2]);
 	}
 
 	/**

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -408,10 +409,15 @@ public class TransitionTrackerTest
 		assertTrue("checked " + checked, checked >= 12);
 	}
 
-	/** The key tile of the first tick in ({@code after}, {@code before}) drawn on its tile with no animation. */
+	/**
+	 * The key tile of the first tick in ({@code after}, {@code before}) drawn on its tile with no animation; null when a
+	 * walk clicked on that tick moves the player first, before they're drawn at rest.
+	 */
 	private static Tile restAfter(JsonArray events, int after, int before)
 	{
 		boolean animating = false;
+		int walkClickTick = -1;
+		JsonArray last = null;
 		for (JsonElement el : events)
 		{
 			JsonObject e = el.getAsJsonObject();
@@ -420,14 +426,29 @@ public class TransitionTrackerTest
 			{
 				animating = e.get("id").getAsInt() != -1;
 			}
+			if (type.equals("click") && e.get("action").getAsString().equals("WALK"))
+			{
+				walkClickTick = e.get("tick").getAsInt();
+			}
 			if (!type.equals("tick") || !e.has("drawn"))
 			{
 				continue;
 			}
 			int tick = e.get("tick").getAsInt();
+			JsonArray world = e.getAsJsonArray("world");
+			boolean walkedOff = tick == walkClickTick && last != null && !world.equals(last)
+				&& e.get("walkable").getAsBoolean();
+			last = world;
+			if (tick <= after || tick >= before)
+			{
+				continue;
+			}
+			if (walkedOff)
+			{
+				return null;
+			}
 			JsonArray drawn = e.getAsJsonArray("drawn");
-			if (tick > after && tick < before && !animating && drawn.get(0).getAsInt() == 0
-				&& drawn.get(1).getAsInt() == 0)
+			if (!animating && drawn.get(0).getAsInt() == 0 && drawn.get(1).getAsInt() == 0)
 			{
 				JsonArray key = e.getAsJsonArray("key");
 				return new Tile(key.get(0).getAsInt(), key.get(1).getAsInt(), key.get(2).getAsInt());
@@ -477,6 +498,76 @@ public class TransitionTrackerTest
 		Replay r = Replay.of("transition-seers-wall-walk-clicks.json");
 		assertEquals(1, r.landed.size());
 		assertEquals(new Tile(2729, 3491, 3), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void clicksWorkAgainOnceTheTransitionsAnimationAndForcedMovesAreOver() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-laps-click-spam.json");
+		// Each the tick before the first click the game took: spam clicks before it were ignored. The fixture starts
+		// mid-tightrope, too far from it for a crossing; the jump at 345 isn't seen: a walk clicked as it started
+		// drops it.
+		assertEquals(List.of(175, 184, 190, 217, 228, 241, 248, 257, 264, 291, 306, 322, 334, 356), r.freedOn);
+	}
+
+	@Test
+	public void aGapClickedTwiceInATickIsOneJumpThroughItsPlaneChange() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-laps-click-spam.json");
+		for (Arrival a : r.landed)
+		{
+			assertNotEquals("landed mid-jump at " + a.getTick(), new Tile(2710, 3474, 2), a.getLanding());
+		}
+	}
+
+	@Test
+	public void aWallClickedTwiceInATickIsOneClimbThroughBothPlaneChanges() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-wall-double-click.json");
+		assertEquals(1, r.landed.size());
+		assertEquals(new Tile(2729, 3489, 0), r.landed.get(0).getFrom());
+		assertEquals(new Tile(2729, 3491, 3), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void runningThroughALagSpikeFarFromTheObjectClickedIsNoTransition() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-wall-lag-spike.json");
+		assertEquals(1, r.landed.size());
+		assertEquals(new Tile(2729, 3489, 0), r.landed.get(0).getFrom());
+		assertEquals(new Tile(2729, 3491, 3), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void clicksOnlyWorkAfterTheStepOffTheLastRock() throws Exception
+	{
+		Replay r = Replay.of("transition-troll-rocks-down-step-off.json");
+		assertEquals(new Tile(2838, 3693, 0), r.landed.get(0).getLanding());
+		// Still on the last rock at 865, off it at 866 and held through that: clicks before 867 do nothing.
+		assertEquals(List.of(867), r.freedOn);
+	}
+
+	@Test
+	public void theRocksClickedTheTickAfterTheStepOffDoNothing() throws Exception
+	{
+		Replay r = Replay.of("transition-troll-rocks-down-click-after-step-off.json");
+		assertEquals(new Tile(2838, 3693, 0), r.landed.get(0).getLanding());
+		// Off the last rock at 101: the click before 102 did nothing, so the player was still held then.
+		assertEquals(List.of(102), r.freedOn);
+	}
+
+	@Test
+	public void rocksClimbedBackAndForthAreFreeWhenTheClickRightAfterWorks() throws Exception
+	{
+		Replay r = Replay.of("transition-troll-rocks-laps.json");
+		assertEquals(10, r.landed.size());
+		for (int i = 0; i < r.landed.size(); i++)
+		{
+			assertEquals(new Tile(i % 2 == 0 ? 2844 : 2838, 3693, 0), r.landed.get(i).getLanding());
+		}
+		// Up: as the climbing animation ends. Down: the tick after the step off the last rock. Each next climb was
+		// clicked on the tick after, and every one worked.
+		assertEquals(List.of(18, 27, 36, 45, 54, 63, 72, 81, 90, 100), r.freedOn);
 	}
 
 	@Test

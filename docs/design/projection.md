@@ -27,7 +27,20 @@ live model, or `Perspective.localToCanvas` per vertex for a stored snapshot.
 - Zoom changes only `client.getScale()`, never the camera distance.
 - The focal point trails the player: horizontally it closes 1/16 of the gap every 20 ms client
   cycle (~86% per tick), unless the gap is over 500 units on an axis, then it jumps. Its height is
-  the ground under it, so a plane change moves it up or down at once. So `focus(now)` must come
+  the ground under where the player is drawn, so a plane change moves it up or down at once. Measured off the
+  Seers' gap jump (2026-12-15): the camera rose by the roof's 136-unit step the tick the player was drawn on the
+  landing, while the focal point still trailed 168 units behind over lower roof.
+- **The game holds a low camera up near higher ground.** Its pitch floor is 0.75 pitch units (2048ths of a turn)
+  per unit the highest tile corner within 4 tiles of the focal point's tile (a 9×9 of corners) rises above the ground
+  under the focal point, between the lowest and highest pitch (128–383). The pitch rises 1/24 of the way to the floor
+  every client cycle and falls back 1/80, never below the player's own. Fitted on 1,316 cycles off the Seers' rooftop
+  at the lowest pitch (2026-12-15): off by 0.3 pitch units on average. Predictions work from the player's own pitch
+  (`getCameraPitchTarget`), follow the floor along the eased focal point, and start from the pitch the game held the
+  camera at as the player became free, stored with `freeFocus`: off a gap jump it's still falling back from the roof
+  edge the focal point passed. The plugin follows that held pitch every client cycle with the same rule, never from
+  the camera's pitch: that's above the player's own while they turn it down too, and while their own pitch hides
+  the hold it says nothing. A held pitch read off the camera mid-drag tilted the next wall climb's prediction to
+  0.81 rad. So `focus(now)` must come
   from the camera axis, not from the player's position.
 - **Keep the aim valid as the camera eases.** After a short transition, a ladder can slide about 25 px in
   the first tick. `FocalPointModel.cameraAfterArrival(now, L, ground, ms)` gives the camera `ms` after

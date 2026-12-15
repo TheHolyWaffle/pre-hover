@@ -12,7 +12,7 @@ public class KeepsPredictionTest
 {
 	private final CameraState before = new CameraState(6400, 6600, -1970, 0.82f, 1.24f, 385, 0, 0, 819, 711);
 	private final Prediction predicted = new Prediction(null, before, new Rectangle(100, 100, 40, 40),
-		new Point2D.Double(120, 120), 1, null, null);
+		new Point2D.Double(120, 120), 1, null, null, false, false);
 
 	private final CameraState climbing = new CameraState(6450, 6700, -1400, 0.82f, 1.24f, 385, 0, 0, 819, 711);
 
@@ -46,5 +46,14 @@ public class KeepsPredictionTest
 	{
 		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(100, 300, 40, 40), null, true));
 		assertFalse(PreHoverPlugin.keepsPrediction(null, new Rectangle(100, 300, 40, 40), before, true));
+	}
+
+	@Test
+	public void aPredictionTakesAClickWhileTheLiveBoxCoversIt()
+	{
+		// Off a tightrope, the camera still easing: the live box slides but still holds the aim.
+		assertTrue(PreHoverPlugin.clickable(predicted, new Rectangle(95, 98, 60, 44)));
+		// Slid off it.
+		assertFalse(PreHoverPlugin.clickable(predicted, new Rectangle(125, 98, 60, 44)));
 	}
 }

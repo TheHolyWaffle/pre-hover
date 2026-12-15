@@ -176,6 +176,13 @@ public class Destination
 	Set<String> blocked = new LinkedHashSet<>();
 	/** As {@link Arrival#getStandIn()} for the last arrival by scene load; the camera eases from there. */
 	int[] standIn;
+	/**
+	 * The camera as the player became free after the last arrival: where it looked, from their tile's centre in local
+	 * units (it's still catching up after a balance), and the pitch the game held it at least at near higher ground,
+	 * in 2048ths of a turn (followed every cycle, so known even under the player's own; 0 in stores from before).
+	 * Clicks before then don't work, so its ease starts there.
+	 */
+	int[] freeFocus;
 	/** Tile key of where the destination was when its landings were reset, until it's landed on again; else null. */
 	String anchor;
 

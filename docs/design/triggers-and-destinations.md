@@ -51,11 +51,26 @@
   balance's end: 1 tile on in the same direction before the player comes to rest (rocks still draw them a tile
   behind for a tick). A click while on a balance doesn't end the
   arrival (the game finishes the balance first), and a walk click only does with a move walking can make (never a
-  plane change, a climb's next floor, nor more than 2 tiles, a jump's slide). A walk clicked as a forced move starts doesn't drop the object clicked: the
+  plane change, a climb's next floor, nor more than 2 tiles, a jump's slide). An object clicked twice in a tick queues the second click; it only starts a crossing back
+  once the animation has ended, and not on the tick it ends (a wall's second floor comes then). A jump over more than
+  2 tiles is the object's transition only within 3 tiles of it: a lag spike (ticks 1.3–2.5 s apart) moves a running
+  player 4–8 tiles a tick. A walk clicked as a forced move starts doesn't drop the object clicked: the
   game moves the player over it first (onto a tightrope). Not a move that starts while
   the last still plays: running is drawn up to 4 tiles behind as well. Also the POH's settle a tick after the load. A teleport moves the
   player on the tick its animation ends; a step while it plays is the walk before it. An animation counts for a
   click when it starts within 5 ticks of the click or of the player reaching its object.
+- **Free**: the game ignores clicks while a transition holds the player and takes them again from the GameTick
+  on which, after the arrival tick, no animation plays and the tick's move (if any) isn't a forced step (a step
+  walking can't make, or more than 2 tiles on one plane). Not before the step off a balance's end either, and when that comes after a still
+  tick (climbing down the Troll Stronghold rocks) the game holds the player through the step off too: clicks reaching
+  it on the still tick or the step off's did nothing, from the tick after they work. A climb's last change of plane
+  counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
+  the way. Measured per tick at runtime, never stored: how long a transition holds the player differs per obstacle
+  (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. Where the camera looks then,
+  from the player's tile in local units, is stored per destination (`freeFocus`): after a balance it's still catching
+  up (about 340 short off the Seers' tightrope). Earlier clicks don't work, so a target is aimed at the part of its
+  clickbox that holds from that camera until the camera settles, for quick and slow clicks alike; where none does,
+  where it is from that camera, as a quick click finds it.
 - **Departure**: the tile the player stood on when the transition moved them, learned per trigger.
   Predicting from it keeps the box still while the player walks up (see projection.md).
 - **Destination**: a cluster of landing tiles reached by one trigger (way in). Two triggers into the same place
@@ -119,7 +134,7 @@
 ```
 Destination { id, name, iconItemId, iconSpriteId, plane, landingTiles: {WorldPoint: count},
               triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}, landingsFrom: {WorldPoint: {...}}}} }
-Destination { ..., firstClickArrivals: {click: [arrival]}, muted }
+Destination { ..., firstClickArrivals: {click: [arrival]}, muted, standIn: [dx, dy], freeFocus: [dx, dy] }
 Target      { id, destinationId, name, objects: [ObjectSnapshot], option, style, sets: [setId],
               state: SUGGESTED|ON|OFF|HIDDEN, source: MANUAL|LEARNED, suggestedMs, suggestedAfter, seen }
 TargetSet   { id, name, on }

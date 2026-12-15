@@ -246,6 +246,7 @@ public class RouteBook
 			split.setGround(new LinkedHashMap<>(d.getGround()));
 			split.setBlocked(new LinkedHashSet<>(d.getBlocked()));
 			split.setStandIn(d.getStandIn());
+			split.setFreeFocus(d.getFreeFocus());
 			split.setAnchor(d.getAnchor());
 			destinations.add(split);
 			for (Target t : shown)
@@ -340,6 +341,10 @@ public class RouteBook
 		if (keep.getStandIn() == null)
 		{
 			keep.setStandIn(gone.getStandIn());
+		}
+		if (keep.getFreeFocus() == null)
+		{
+			keep.setFreeFocus(gone.getFreeFocus());
 		}
 		for (Target t : targets)
 		{
@@ -1077,6 +1082,7 @@ public class RouteBook
 		d.getLandings().clear();
 		d.getTriggers().replaceAll((wayIn, stats) -> new Destination.TriggerStats());
 		d.setStandIn(null);
+		d.setFreeFocus(null);
 		d.getGround().clear();
 		d.getBlocked().clear();
 		// Counted by arrival, which starts over.

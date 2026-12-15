@@ -44,6 +44,8 @@ final class Replay implements TransitionTracker.Listener
 	/** {@link TransitionTracker#isSettlingAfterLoad()} as each arrival and landing was reported. */
 	final List<Boolean> settlingOnArrival = new ArrayList<>();
 	final List<Boolean> settlingOnLanding = new ArrayList<>();
+	/** Each tick the game took clicks again after an arrival. */
+	final List<Integer> freedOn = new ArrayList<>();
 
 	@Override
 	public void arrived(Arrival arrival)
@@ -87,6 +89,10 @@ final class Replay implements TransitionTracker.Listener
 					r.now = tick;
 					r.tracker.tick(tick, world, r.key, signals(e));
 					r.predictedAfterTick.put(tick, r.predicted());
+					if (r.tracker.getFreeTick() == tick)
+					{
+						r.freedOn.add(tick);
+					}
 					break;
 				case "pick":
 					r.pick(new ClickKey(ClickKey.Kind.PICK, e.get("group").getAsInt(), e.get("option").getAsString(), null),

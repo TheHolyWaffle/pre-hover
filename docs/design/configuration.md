@@ -123,6 +123,12 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
   highlight follows
   the live clickbox as the camera moves. While the scene is hidden, the prediction uses the region shared
   by the first, midpoint and settled camera views. When those views don't overlap (a jump down from a roof drops the camera far), it's shown where the camera settles.
+  Above 0, the highlight gets a white glow once a click on it would work and hit the object, whether or not the
+  cursor is already on it: the game takes clicks again (see "Free" in
+  [triggers-and-destinations.md](triggers-and-destinations.md)) and the live clickbox covers 90% of what's drawn. The
+  prediction stays put while the live box covers it as the camera eases, else the live box shows. A prediction
+  with a dashed edge has no part that stays clickable through the ease: it's where the target is at one moment only
+  (as clicks start to work, else once the camera settles).
   A tile, too small to stay put while the camera eases, is shown where it settles.
 - Minimum arrivals before predicting a destination (default 1).
 - `Highlight color`, `Show labels` (on), `Label color` (white) and `Label position` (center by default, top,

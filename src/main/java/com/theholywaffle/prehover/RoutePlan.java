@@ -52,6 +52,8 @@ class RoutePlan
 	List<Landing> landings;
 	/** As {@link Destination#getStandIn()}, when the camera eases from there rather than snapping; else null. */
 	int[] standIn;
+	/** As {@link Destination#getFreeFocus()}, when the camera eases from there rather than snapping; else null. */
+	int[] freeFocus;
 
 	/**
 	 * {@code landings}: tile key → landings of the route, as {@link RouteBook.Route#getLandings()}. {@code models}: an
@@ -93,18 +95,12 @@ class RoutePlan
 			plan.add(new Landing(landing, e.getValue(),
 				d.getGround().getOrDefault(landing.key(), defaultGround), utility));
 		}
-		return new RoutePlan(weights, snapshots, plan, eases(d.getStandIn()) ? d.getStandIn() : null);
-	}
-
-	private static boolean eases(int[] standIn)
-	{
-		if (standIn == null)
-		{
-			return false;
-		}
-		double[] start = FocalPointModel.easedFocus(standIn[0] * Perspective.LOCAL_TILE_SIZE,
-			standIn[1] * Perspective.LOCAL_TILE_SIZE, 0, 0, 0);
-		return start[0] != 0 || start[1] != 0;
+		int[] standIn = d.getStandIn();
+		boolean standInEases = standIn != null && (standIn[0] != 0 || standIn[1] != 0) && FocalPointModel.eases(
+			standIn[0] * Perspective.LOCAL_TILE_SIZE, standIn[1] * Perspective.LOCAL_TILE_SIZE);
+		int[] free = d.getFreeFocus();
+		return new RoutePlan(weights, snapshots, plan, standInEases ? standIn : null,
+			free != null && FocalPointModel.eases(free[0], free[1]) ? free : null);
 	}
 
 	private static List<float[]> points(int[][] points)

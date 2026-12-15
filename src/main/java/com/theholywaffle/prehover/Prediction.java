@@ -7,6 +7,7 @@ import java.awt.Shape;
 import java.awt.geom.Point2D;
 import java.util.List;
 import lombok.Value;
+import lombok.With;
 
 /** Where to click one of the route's targets once the player arrives, for one frame. After arrival it's the live clickbox. */
 @Value
@@ -28,6 +29,14 @@ public class Prediction
 	Shape outline;
 	/** Before arrival, where no spot hits from every landing: the target as seen from each landing; else null. */
 	List<LandingArea.Copy> copies;
+	/**
+	 * Before arrival: no part of the target stays clickable while the camera eases after it, so this is where it is
+	 * at one moment only (as clicks start to work, else once the camera settles).
+	 */
+	boolean fleeting;
+	/** After arrival: a click on it now would work and hit the target. */
+	@With
+	boolean clickable;
 
 	public boolean isLive()
 	{

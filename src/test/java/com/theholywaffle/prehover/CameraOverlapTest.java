@@ -7,7 +7,9 @@ import java.awt.Shape;
 import java.util.List;
 import java.util.function.Function;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class CameraOverlapTest
@@ -43,8 +45,11 @@ public class CameraOverlapTest
 	{
 		List<CameraState> ease = List.of(start, partway, settled);
 		Function<CameraState, Shape> big = c -> new Rectangle((int) c.getX(), 0, 20, 20);
-		assertEquals(new Rectangle(10, 0, 20, 20), PreHoverPlugin.eased(ease, big, true).getBounds());
-		assertEquals(new Rectangle(10, 0, 10, 20), PreHoverPlugin.eased(ease, big, false).getBounds());
+		assertEquals(new Rectangle(10, 0, 20, 20),
+			PreHoverPlugin.eased(ease, big, true, false).getShape().getBounds());
+		PreHoverPlugin.Eased overlap = PreHoverPlugin.eased(ease, big, false, false);
+		assertEquals(new Rectangle(10, 0, 10, 20), overlap.getShape().getBounds());
+		assertTrue(overlap.isHolds());
 	}
 
 	@Test
@@ -53,6 +58,18 @@ public class CameraOverlapTest
 		// A jump down from a roof: the camera drops so far that the far-off target moves past itself.
 		List<CameraState> ease = List.of(start, partway, settled);
 		Function<CameraState, Shape> small = c -> new Rectangle((int) c.getX(), 0, 5, 5);
-		assertEquals(new Rectangle(10, 0, 5, 5), PreHoverPlugin.eased(ease, small, false).getBounds());
+		PreHoverPlugin.Eased settles = PreHoverPlugin.eased(ease, small, false, false);
+		assertEquals(new Rectangle(10, 0, 5, 5), settles.getShape().getBounds());
+		assertFalse(settles.isHolds());
+	}
+
+	@Test
+	public void anObjectThatNoSpotHoldsFromWhenClicksWorkShowsWhereItIsThen()
+	{
+		// The live box shows once clicks work: until then, aim where a click works first.
+		List<CameraState> ease = List.of(start, partway, settled);
+		Function<CameraState, Shape> small = c -> new Rectangle((int) c.getX(), 0, 5, 5);
+		assertEquals(new Rectangle((int) start.getX(), 0, 5, 5),
+			PreHoverPlugin.eased(ease, small, false, true).getShape().getBounds());
 	}
 }

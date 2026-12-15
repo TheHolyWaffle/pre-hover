@@ -51,6 +51,7 @@ import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.BeforeRender;
+import net.runelite.api.events.ClientTick;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.GraphicChanged;
@@ -180,6 +181,18 @@ public class PreHoverPlugin extends Plugin
 	/** Tiles the player moved on the last tick: 2 when running. */
 	private int stepTiles;
 	private long tickMs;
+	/**
+	 * The pitch, in radians, the game holds the camera at least at near higher ground, followed every client cycle by
+	 * the game's rule: the camera's own pitch can't tell it from the player still turning it.
+	 */
+	private double heldPitch = FocalPointModel.LOWEST_PITCH;
+	/** {@link FocalPointModel#topCorner} around the scene tile below, until the focal point leaves it. */
+	private double floorTop;
+	private int floorBaseX;
+	private int floorBaseY;
+	private int floorPlane = -1;
+	private int floorTileX;
+	private int floorTileY;
 
 	@Override
 	protected void startUp()
@@ -554,7 +567,72 @@ public class PreHoverPlugin extends Plugin
 		lastTile = tile;
 		calibrate(player);
 		routes.tick(player);
+		if (routes.getTracker().getFreeTick() == client.getTickCount())
+		{
+			int[] focus = focusFrom(player);
+			if (focus != null)
+			{
+				routes.freed(focus, player.getWorldLocation());
+			}
+		}
 		updateRoute();
+	}
+
+	/**
+	 * The camera at the pitch the player set it to. Near higher ground the game holds a low camera higher for a while;
+	 * predictions add that where the camera will be.
+	 */
+	private CameraState camera()
+	{
+		CameraState actual = SceneReader.camera(client);
+		float set = (float) (client.getCameraPitchTarget() * Perspective.UNIT14);
+		return actual.getPitch() > set ? calibration.getModel().withPitch(actual, set) : actual;
+	}
+
+	/** The camera now, as {@link Destination#getFreeFocus()} has it; null when unknown. */
+	private int[] focusFrom(Player player)
+	{
+		LocalPoint tile = SceneReader.local(client.getTopLevelWorldView(), player.getWorldLocation());
+		if (tile == null)
+		{
+			return null;
+		}
+		double[] focus = calibration.getModel().focus(SceneReader.camera(client));
+		return new int[]{(int) Math.round(focus[0] - tile.getX()), (int) Math.round(focus[1] - tile.getY()),
+			(int) Math.round(heldPitch / Perspective.UNIT)};
+	}
+
+	@Subscribe
+	public void onClientTick(ClientTick event)
+	{
+		WorldView worldView = client.getTopLevelWorldView();
+		if (client.getGameState() != GameState.LOGGED_IN || worldView == null)
+		{
+			return;
+		}
+		// The API's focal point is (x, height, y).
+		double x = client.getCameraFocalPointX();
+		double y = client.getCameraFocalPointZ();
+		LocalPoint at = new LocalPoint((int) x, (int) y, worldView);
+		if (!at.isInScene())
+		{
+			return;
+		}
+		int plane = worldView.getPlane();
+		int tileX = FocalPointModel.tile(x);
+		int tileY = FocalPointModel.tile(y);
+		if (tileX != floorTileX || tileY != floorTileY || plane != floorPlane || worldView.getBaseX() != floorBaseX
+			|| worldView.getBaseY() != floorBaseY)
+		{
+			floorTop = FocalPointModel.topCorner(tileX, tileY, SceneReader.ground(client, worldView, plane));
+			floorTileX = tileX;
+			floorTileY = tileY;
+			floorPlane = plane;
+			floorBaseX = worldView.getBaseX();
+			floorBaseY = worldView.getBaseY();
+		}
+		heldPitch = FocalPointModel.pitchStep(heldPitch,
+			FocalPointModel.pitchFloor(SceneReader.ground(client, at, plane), floorTop));
 	}
 
 	@Subscribe
@@ -721,9 +799,11 @@ public class PreHoverPlugin extends Plugin
 		else if (!sceneHidden())
 		{
 			// Landed, or on a hop that barely moves the camera: the live clickbox. Under way, see keepsPrediction.
-			CameraState now = routeArrivalTick >= 0 && routes.isArriving() && !hop ? SceneReader.camera(client) : null;
+			CameraState now = routeArrivalTick >= 0 && routes.isArriving() && !hop ? camera() : null;
 			boolean there = now != null && standsOnLanding();
-			if (now != null && turnedSincePredicted(now) && (departure() != null || onLandingPlane()))
+			boolean free = interactable();
+			// Not once clicks work: what's clickable then shows.
+			if (!free && now != null && turnedSincePredicted(now) && (departure() != null || onLandingPlane()))
 			{
 				// Turned or tilted on the way: aim again for this camera, as before the transition. From where the
 				// player is drawn only on the landing plane: a climb's camera height is beyond the model.
@@ -733,16 +813,22 @@ public class PreHoverPlugin extends Plugin
 			for (Aimed a : aimed)
 			{
 				// Off the landing tile, keeping the prediction doesn't depend on the live box.
-				if (!there && keepsPrediction(a.lastShown, null, now, false))
+				if (!there && !free && keepsPrediction(a.lastShown, null, now, false))
 				{
 					continue;
 				}
 				Shape live = liveClickbox(a);
-				if (keepsPrediction(a.lastShown, live, now, there))
+				// Once clicks work, the prediction stays while a click on it works, as the camera eases.
+				if (keepsPrediction(a.lastShown, live, now, there)
+					&& (!free || live == null || clickable(a.lastShown, live)))
 				{
-					continue;
+					a.lastShown = a.lastShown.withClickable(free && live != null);
 				}
-				a.lastShown = live == null ? null : new Prediction(a.target, null, live, null, 1, null, null);
+				else
+				{
+					a.lastShown = live == null ? null
+						: new Prediction(a.target, null, live, null, 1, null, null, false, free);
+				}
 			}
 		}
 		return shown();
@@ -759,6 +845,12 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		return out;
+	}
+
+	/** A click on {@code shown} hits the target: the live clickbox covers it. */
+	static boolean clickable(Prediction shown, Shape live)
+	{
+		return covered(shown.getOutline() != null ? shown.getOutline() : shown.getClickbox(), live) >= COVERED_SHARE;
 	}
 
 	private boolean turnedSincePredicted(CameraState now)
@@ -837,6 +929,13 @@ public class PreHoverPlugin extends Plugin
 			&& a.getViewportWidth() == b.getViewportWidth() && a.getViewportHeight() == b.getViewportHeight();
 	}
 
+	/** Arrived, with the highlight kept on after arrival, and the game takes clicks again. */
+	private boolean interactable()
+	{
+		return routeArrivalTick >= 0 && config.showAfterArrival() > 0
+			&& routes.getTracker().getFreeTick() > routeArrivalTick;
+	}
+
 	/**
 	 * Whether the marker has stayed long enough since landing. The scene stays black for a few ticks after some
 	 * arrivals; the marker is all the player sees then, so the time only starts once the scene shows. A drop off a
@@ -899,7 +998,7 @@ public class PreHoverPlugin extends Plugin
 	private void predictBeforeArrival(boolean loading)
 	{
 		WorldView worldView = client.getTopLevelWorldView();
-		CameraState now = SceneReader.camera(client);
+		CameraState now = camera();
 		FocalPointModel model = calibration.getModel();
 		boolean landingInScene = !loading && routeLanding != null
 			&& SceneReader.local(worldView, routeLanding) != null;
@@ -936,7 +1035,7 @@ public class PreHoverPlugin extends Plugin
 			a.lastHits = pick.getLandings();
 			boolean spread = result.getCoverage() < 1;
 			a.lastShown = new Prediction(a.target, now, pick.getRegion(), pick.getAim(), pick.getCoverage(),
-				spread ? result.leastTravel() : null, spread ? result.copies() : null);
+				spread ? result.leastTravel() : null, spread ? result.copies() : null, a.fleeting, false);
 			a.aimKey = targetKey;
 		}
 	}
@@ -1021,6 +1120,8 @@ public class PreHoverPlugin extends Plugin
 		/** The landings {@link #lastAim} was picked for, as {@link LandingArea.Pick#getLandings}. */
 		long lastHits;
 		Prediction lastShown;
+		/** As {@link Prediction#isFleeting()} for the landings last worked out. */
+		boolean fleeting;
 
 		Aimed(Target target, RoutePlan plan)
 		{
@@ -1089,20 +1190,30 @@ public class PreHoverPlugin extends Plugin
 			models.add(o.models());
 		}
 		double[] start = model.focusOnArrival(now, lead.getApproach(), lead.getMsUntil());
+		int[] free = a.plan.getFreeFocus();
+		float held = free != null && free.length > 2 && free[2] > 0 ? (float) (free[2] * Perspective.UNIT)
+			: now.getPitch();
+		a.fleeting = false;
 		List<LandingArea.Landing> landings = new ArrayList<>();
 		for (LiveTile t : a.liveTiles)
 		{
 			FocalPointModel.Ground ground = SceneReader.ground(client, worldView, t.getPlane());
-			List<CameraState> cameras = easeCameras(ms -> model.cameraAfterArrival(now, start,
+			// Clicks only work from when the player is free: the ease that matters starts there, the camera may still
+			// be catching up then.
+			double[] from = free == null ? start
+				: new double[]{t.getLocal().getX() + free[0], t.getLocal().getY() + free[1]};
+			List<CameraState> cameras = easeCameras(ms -> model.cameraAfterArrival(now, from, held,
 				t.getLocal().getX(), t.getLocal().getY(), ground, ms));
 			List<LandingArea.Candidate> candidates = new ArrayList<>();
 			for (int j = 0; j < models.size(); j++)
 			{
 				List<PlacedModel> object = models.get(j);
-				Shape box = eased(cameras, camera -> clickbox(camera, object), a.objects.get(j).isTile());
-				if (box != null)
+				Eased box = eased(cameras, camera -> clickbox(camera, object), a.objects.get(j).isTile(),
+					free != null);
+				if (box.getShape() != null)
 				{
-					candidates.add(new LandingArea.Candidate(box, t.getUtility()[j]));
+					a.fleeting |= !box.isHolds();
+					candidates.add(new LandingArea.Candidate(box.getShape(), t.getUtility()[j]));
 				}
 			}
 			landings.add(new LandingArea.Landing(t.getWeight(), candidates));
@@ -1159,6 +1270,7 @@ public class PreHoverPlugin extends Plugin
 	 */
 	private List<LandingArea.Landing> snapshotLandings(Aimed a, CameraState now, FocalPointModel model)
 	{
+		a.fleeting = false;
 		List<RoutePlan.Shape3d> snapshots = a.plan.getSnapshots();
 		int[] standIn = a.plan.getStandIn();
 		List<LandingArea.Landing> landings = new ArrayList<>();
@@ -1178,11 +1290,12 @@ public class PreHoverPlugin extends Plugin
 							y + standIn[1] * Perspective.LOCAL_TILE_SIZE, x, y, ms);
 						return Snapshot.viewedFrom(now, model, focus[0], focus[1], l.getGround());
 					});
-				Shape box = eased(cameras, camera -> s.getModels() != null ? clickbox(camera, s.getModels())
-					: Snapshot.hull(camera, s.getPoints()), s.isTile());
-				if (box != null)
+				Eased box = eased(cameras, camera -> s.getModels() != null ? clickbox(camera, s.getModels())
+					: Snapshot.hull(camera, s.getPoints()), s.isTile(), false);
+				if (box.getShape() != null)
 				{
-					candidates.add(new LandingArea.Candidate(box, l.getUtility()[j]));
+					a.fleeting |= !box.isHolds();
+					candidates.add(new LandingArea.Candidate(box.getShape(), l.getUtility()[j]));
 				}
 			}
 			landings.add(new LandingArea.Landing(l.getWeight(), candidates));
@@ -1191,13 +1304,27 @@ public class PreHoverPlugin extends Plugin
 	}
 
 	/**
-	 * Where it stays clickable through the camera's ease. When no part does (a jump down from a roof drops the camera
-	 * far), and always for a tile, too small to stay put while the camera moves a tile or so: where it settles.
+	 * Where it stays clickable through the camera's ease, so a quick click and a slow one both hit. When no part does
+	 * (a jump down from a roof drops the camera far), and always for a tile, too small to stay put while the camera
+	 * moves a tile or so: where it settles, or where it is as clicks start to work when the ease starts then
+	 * ({@code fromFree}): the live box shows from then.
 	 */
-	static Shape eased(List<CameraState> cameras, Function<CameraState, Shape> project, boolean tile)
+	static Eased eased(List<CameraState> cameras, Function<CameraState, Shape> project, boolean tile, boolean fromFree)
 	{
 		Shape overlap = tile ? null : Clickbox.overlap(cameras, project);
-		return overlap != null ? overlap : project.apply(cameras.get(cameras.size() - 1));
+		if (overlap != null)
+		{
+			return new Eased(overlap, true);
+		}
+		return new Eased(project.apply(cameras.get(fromFree ? 0 : cameras.size() - 1)), tile);
+	}
+
+	@Value
+	static class Eased
+	{
+		Shape shape;
+		/** A click on it hits throughout the ease; a tile is shown where it settles either way. */
+		boolean holds;
 	}
 
 	private static List<CameraState> easeCameras(DoubleFunction<CameraState> cameraAt)
