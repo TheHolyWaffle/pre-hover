@@ -19,9 +19,12 @@ mouse or clicks for you.
 - **Add suggestions** under **Suggested** in the Pre-Hover side panel. A chat message tells you when
   there's one.
 - **Or add an object yourself**: shift-right-click it after arriving and pick **Pre-hover**.
-  **Pre-hover all** adds every copy nearby, such as a row of bank booths.
+  **Pre-hover all** adds every copy nearby, such as a row of bank booths. Shift-right-click the
+  ground to highlight a tile instead.
 - From then on, the object is highlighted from the moment you teleport there. Random landing
   spots get the screen spot that hits the object from most of them.
+- **The highlight glows once a click on it would work.** Until then the game would ignore the
+  click, for example while a climb or landing animation is still playing.
 
 ## Side panel
 
@@ -37,3 +40,5 @@ mouse or clicks for you.
 - Inside your house, rebuilding a room removes the targets in it. Add them again.
 - Teleports that reset your camera, and instances other than your house (raids, minigames),
   aren't supported yet.
+
+See [CHANGELOG.md](https://github.com/TheHolyWaffle/pre-hover/blob/main/CHANGELOG.md) for what changed in each update.

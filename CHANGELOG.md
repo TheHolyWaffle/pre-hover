@@ -1,0 +1,38 @@
+# Changelog
+
+## December 15, 2026
+
+### New
+
+- **Know exactly when to click.** The highlight now glows the moment a click on it would
+  actually work, so you no longer click too early during a jump, climb or landing animation and
+  have it ignored. Once clicks work, the highlight grows to the object's full clickbox.
+- **Highlight a tile.** Shift-right-click the ground after arriving and pick **Pre-hover** to
+  highlight that spot every time you come back. Useful where you walk or stand rather than click
+  an object. Tiles have no label by default.
+- **Your own label text.** Type a label in a target's style in the side panel and it replaces
+  the object's name in the game and in the panel. Clear it or press × to go back to the name.
+- **Search the side panel.** **Shown** has a search box that finds places and objects by any word
+  in their name. It also lists your most-used destinations first and marks the last one you
+  arrived at.
+- The highlight gets a stronger outline while your cursor is on it before you arrive, so you
+  can see that you're in the right spot.
+
+### Changed
+
+- **New** is now called **Suggested**. The **Hidden** tab is now a folded section below the
+  suggestions.
+- You get one chat message per new suggestion instead of repeated ones.
+
+### Fixed
+
+- **Agility courses and shortcuts are tracked much more reliably**, including the Seers' Village
+  rooftop course, the Troll Stronghold rocks, tightropes, gaps, walls, stiles and boulders.
+  Spam-clicking, double-clicking or clicking to walk mid-obstacle no longer confuses it.
+- Gaps you can jump from several spots now predict the landing for the spot you jumped from.
+- **More accurate aim while the camera settles** after arriving, especially near higher ground.
+  The highlight shows only the part that stays clickable while the camera moves, and is dashed
+  when no part does.
+- Rope ladders: the glow comes on the tick you can click, not a tick or two later.
+- A lag spike far from what you clicked is no longer mistaken for a teleport.
+- Highlight outlines no longer show spikes at sharp corners.
