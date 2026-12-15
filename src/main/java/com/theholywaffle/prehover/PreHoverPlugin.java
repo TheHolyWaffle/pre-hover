@@ -923,7 +923,7 @@ public class PreHoverPlugin extends Plugin
 	private boolean interactable()
 	{
 		return routeArrivalTick >= 0 && config.showAfterArrival() > 0
-			&& routes.getTracker().getFreeTick() > routeArrivalTick;
+			&& routes.getTracker().getFreeTick() >= routeArrivalTick;
 	}
 
 	/**

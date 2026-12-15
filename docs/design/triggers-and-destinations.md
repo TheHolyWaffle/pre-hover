@@ -63,8 +63,10 @@
   on which, after the arrival tick, no animation plays and the tick's move (if any) isn't a forced step (a step
   walking can't make, or more than 2 tiles on one plane). Not before the step off a balance's end either, and when that comes after a still
   tick (climbing down the Troll Stronghold rocks) the game holds the player through the step off too: clicks reaching
-  it on the still tick or the step off's did nothing, from the tick after they work. A climb's last change of plane
-  counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
+  it on the still tick or the step off's did nothing, from the tick after they work. An arrival by a change of plane
+  with no animation started on its tick frees the player on that tick, though the climb's animation plays on (a rope
+  ladder: clicks right after it climbed again every time); one that starts a landing animation then (a jump down, a
+  wall) holds them. A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
   the way. Measured per tick at runtime, never stored: how long a transition holds the player differs per obstacle
   (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. Where the camera looks then,
   from the player's tile in local units, is stored per destination (`freeFocus`): after a balance it's still catching

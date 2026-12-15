@@ -571,6 +571,19 @@ public class TransitionTrackerTest
 	}
 
 	@Test
+	public void aRopeLadderTakesClicksFromItsChangeOfPlane() throws Exception
+	{
+		Replay r = Replay.of("transition-rope-ladder-quick.json");
+		// The climb's animation plays on past each change of plane, yet the ladder clicked again right after it
+		// climbed every time.
+		assertEquals(List.of(1344, 1347, 1351, 1354, 1357, 1360, 1363, 1367, 1372, 1375), r.freedOn);
+		for (Arrival a : r.landed)
+		{
+			assertEquals(a.getFrom().getPlane() == 0 ? new Tile(1232, 3755, 1) : new Tile(1233, 3755, 0), a.getLanding());
+		}
+	}
+
+	@Test
 	public void aWalkClickedDuringAJumpsSlideDoesNotLandItMidJump() throws Exception
 	{
 		Replay r = Replay.of("transition-seers-gap-walk-clicks.json");

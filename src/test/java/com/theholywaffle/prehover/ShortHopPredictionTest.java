@@ -205,6 +205,24 @@ public class ShortHopPredictionTest
 	}
 
 	@Test
+	public void aLadderGlowsFromItsChangeOfPlane()
+	{
+		// A climb whose animation plays on past its change of plane: the game takes clicks from that tick.
+		when(config.showAfterArrival()).thenReturn(5000);
+		Tile upstairs = new Tile(EAST.getX(), EAST.getY(), 1);
+		restartWith(1, 0, upstairs);
+		tick(1);
+		events.post(crossClick());
+		standAt(upstairs, 0);
+		tick(2);
+		List<Prediction> climbed = plugin.predict();
+		assertEquals(1, climbed.size());
+		assertTrue(climbed.get(0).isClickable());
+		tick(3);
+		assertTrue(plugin.predict().get(0).isClickable());
+	}
+
+	@Test
 	public void aCrossingWhoseMovementWasNeverMeasuredIsAimedAhead()
 	{
 		// Learned before the movement was measured, or stored by a version that didn't keep it: maybe a tightrope.
@@ -240,9 +258,15 @@ public class ShortHopPredictionTest
 	/** Restarts the plugin with the boulder's route learned as taking {@code tailTicks} and {@code moveTicks}. */
 	private void restartWith(int tailTicks, Integer moveTicks)
 	{
+		restartWith(tailTicks, moveTicks, EAST);
+	}
+
+	/** As {@link #restartWith(int, Integer)}, the route landing on {@code landing}. */
+	private void restartWith(int tailTicks, Integer moveTicks, Tile landing)
+	{
 		RouteBook book = new RouteBook();
 		ClickKey rope = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
-		Destination far = book.record(List.of(rope), null, WEST, EAST, tailTicks, moveTicks, true);
+		Destination far = book.record(List.of(rope), null, WEST, landing, tailTicks, moveTicks, true);
 		book.addManual(far, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
 		String json = gson.toJson(book);
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(json);
@@ -262,7 +286,7 @@ public class ShortHopPredictionTest
 	/** On {@code tile}, drawn {@code behind} local units west of it. */
 	private void standAt(Tile tile, int behind)
 	{
-		WorldPoint world = new WorldPoint(tile.getX(), tile.getY(), 0);
+		WorldPoint world = new WorldPoint(tile.getX(), tile.getY(), tile.getPlane());
 		LocalPoint centre = LocalPoint.fromScene(tile.getX() - BASE_X, tile.getY() - BASE_Y, view);
 		LocalPoint drawn = new LocalPoint(centre.getX() + behind, centre.getY(), view);
 		when(player.getWorldLocation()).thenReturn(world);

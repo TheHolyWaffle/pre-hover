@@ -103,6 +103,9 @@ public class TransitionTracker
 	/** A click came while {@link #unsettled} could still be moved by its load, so the player may walk off instead. */
 	private boolean clickedWhileSettling;
 	private int arrivalTick = -1;
+	/** The last arrival is a change of plane with no animation started on its tick: free on it. */
+	private boolean freeOnArrival;
+	private int animationStartTick = -1000;
 	private int freeTick = -1;
 
 	public TransitionTracker(Listener listener)
@@ -191,6 +194,7 @@ public class TransitionTracker
 	public void animationStarted(int tick, boolean spotAnim)
 	{
 		animating = true;
+		animationStartTick = tick;
 		if (tick - Math.max(lastClickTick, approachTick) > ANIMATION_AFTER_CLICK_TICKS || chain.isEmpty())
 		{
 			return;
@@ -373,7 +377,7 @@ public class TransitionTracker
 		}
 		// The game ignores clicks until the transition's animation and forced steps are over, including the step off
 		// a balance's end that may follow a still tick (climbing down the Troll Stronghold rocks).
-		if (freeTick < 0 && arrivalTick >= 0 && tick > arrivalTick && !animating && !forcedStep
+		if (freeTick < 0 && arrivalTick >= 0 && (tick > arrivalTick && !animating || freeOnArrival) && !forcedStep
 			&& (balanceStep == null || unsettled == null))
 		{
 			freeTick = tick;
@@ -516,6 +520,9 @@ public class TransitionTracker
 		clickedWhileSettling = false;
 		arrivalTick = tick;
 		freeTick = -1;
+		// A ladder's climb plays on past its change of plane, yet the game takes clicks from then; a jump down or a
+		// wall starts a landing animation on that tick, which holds the player.
+		freeOnArrival = reason == Arrival.Reason.PLANE && animationStartTick < tick;
 		listener.arrived(unsettled);
 	}
 
