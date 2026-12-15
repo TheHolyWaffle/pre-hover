@@ -614,7 +614,7 @@ public class PreHoverPlugin extends Plugin
 		double x = client.getCameraFocalPointX();
 		double y = client.getCameraFocalPointZ();
 		LocalPoint at = new LocalPoint((int) x, (int) y, worldView);
-		if (!at.isInScene())
+		if (!worldView.contains(at))
 		{
 			return;
 		}
