@@ -10,7 +10,9 @@ import com.theholywaffle.prehover.route.ClickKeys;
 import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
+import com.theholywaffle.prehover.route.RouteLearner;
 import com.theholywaffle.prehover.route.Target;
+import com.theholywaffle.prehover.route.TickSignals;
 import com.theholywaffle.prehover.route.Tile;
 import com.theholywaffle.prehover.route.TransitionTracker;
 import java.awt.Color;
@@ -217,17 +219,18 @@ public class Routes implements TransitionTracker.Listener
 		}
 	}
 
-	/** Where {@link #lastLanded} was recorded, until the routes are replaced. */
-	private Destination landedAt;
+	private RouteLearner learner;
+	/** When the learner's last arrival landed. */
 	private long landedMs;
 	private boolean firstClickTaken;
 
 	/** Called on the tick a transition moves the player. */
 	private final Consumer<Arrival> onArrival;
-	/** The last arrival once the player stood still: the POH moves them a tick after the load. */
-	private Arrival lastLanded;
 	/** Learning from a click that came before the arrival it follows had landed. */
 	private Runnable heldLearn;
+	private WorldPoint lastPlayerTile;
+	/** {@link #lastPlayerTile} as departures are keyed: the template tile in instances. */
+	private Tile lastPlayerKey;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
 		Consumer<String> onChange, Consumer<Arrival> onArrival)
@@ -240,8 +243,13 @@ public class Routes implements TransitionTracker.Listener
 		this.gson = gson;
 		this.chat = chat;
 		this.book = load();
+		this.learner = new RouteLearner(tracker, book);
 	}
 
+	/**
+	 * Reads the stored routes, and stores them again right away when they read fine but would be stored differently
+	 * now (smaller, under the sync limit).
+	 */
 	private RouteBook load()
 	{
 		String json = configManager.getConfiguration(PreHoverConfig.GROUP, CONFIG_KEY);
@@ -249,20 +257,28 @@ public class Routes implements TransitionTracker.Listener
 		{
 			return new RouteBook();
 		}
+		RouteBook loaded;
 		try
 		{
-			return RouteBook.fromJson(gson, json);
+			loaded = RouteBook.fromJson(gson, json);
 		}
 		catch (IllegalArgumentException e)
 		{
 			log.warn("Unable to read the stored routes, starting over", e);
 			return new RouteBook();
 		}
+		String current = loaded.toJson(gson);
+		if (!current.equals(json))
+		{
+			log.debug("Storing the routes again: {} to {} characters", json.length(), current.length());
+			configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, current);
+		}
+		return loaded;
 	}
 
 	void save()
 	{
-		String json = gson.toJson(book);
+		String json = book.toJson(gson);
 		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, json);
 		onChange.accept(json);
 	}
@@ -270,9 +286,10 @@ public class Routes implements TransitionTracker.Listener
 	void clicked(MenuOptionClicked event)
 	{
 		int tick = client.getTickCount();
-		switch (ClickKeys.effect(event.getMenuAction(), event.getParam1()))
+		switch (ClickKeys.effect(event.getMenuAction(), event.getParam1(), event.getMenuOption()))
 		{
 			case RESET:
+				learner.clicked(null);
 				tracker.click(null, tick);
 				return;
 			case IGNORE:
@@ -363,6 +380,7 @@ public class Routes implements TransitionTracker.Listener
 	/** Returns whether to queue a read once the scripts finish populating the newly opened interfaces. */
 	boolean widgetLoaded(int group)
 	{
+		tracker.interfaceOpened(group, client.getTickCount());
 		opened.remove(group);
 		opened.put(group, client.getTickCount());
 		menuEntries.remove(group);
@@ -377,6 +395,7 @@ public class Routes implements TransitionTracker.Listener
 
 	void widgetClosed(int group)
 	{
+		tracker.interfaceClosed(group);
 		scriptedRows.keySet().removeIf(row -> WidgetUtil.componentToInterface(row.getId()) == group);
 	}
 
@@ -403,6 +422,7 @@ public class Routes implements TransitionTracker.Listener
 		if (resume != null && caption != null)
 		{
 			scriptedRows.put(resume, caption);
+			learner.menuShown(client.getTickCount());
 		}
 	}
 
@@ -445,6 +465,7 @@ public class Routes implements TransitionTracker.Listener
 		if (!entries.isEmpty())
 		{
 			menuEntries.put(group, entries);
+			learner.menuShown(opened.get(group));
 		}
 	}
 
@@ -522,6 +543,7 @@ public class Routes implements TransitionTracker.Listener
 
 	private void clicked(ClickKey key, String name, int tick)
 	{
+		learner.clicked(key);
 		// Lands an arrival still settling, so the click can count as the first one there.
 		tracker.click(key, tick);
 		if (tracker.isSettlingAfterLoad())
@@ -538,8 +560,9 @@ public class Routes implements TransitionTracker.Listener
 	private void learn(ClickKey key, String name, int tick)
 	{
 		LearnMode mode = config.learning();
+		Destination landedAt = learner.getLandedAt();
 		if (key.getKind() != ClickKey.Kind.OBJECT || landedAt == null || firstClickTaken
-			|| tick - lastLanded.getTick() > FIRST_CLICK_TICKS || mode == LearnMode.OFF)
+			|| tick - learner.getLastLanded().getTick() > FIRST_CLICK_TICKS || mode == LearnMode.OFF)
 		{
 			return;
 		}
@@ -548,7 +571,8 @@ public class Routes implements TransitionTracker.Listener
 			mode == LearnMode.SUGGEST, System.currentTimeMillis());
 		if (target != null)
 		{
-			snapshot(target, lastLanded.getLanding());
+			surveyIfMissing(landedAt);
+			snapshot(target, learner.getLastLanded().getLanding());
 			log.debug("Learned target {} at {}", target, landedAt.getName());
 			if (target.getState() == Target.State.SUGGESTED)
 			{
@@ -585,16 +609,14 @@ public class Routes implements TransitionTracker.Listener
 	public void arrived(Arrival arrival)
 	{
 		log.debug("Arrived: {}", arrival);
+		learner.arrived(arrival);
 		onArrival.accept(arrival);
 	}
 
 	@Override
 	public void landed(Arrival arrival)
 	{
-		String before = cameFrom();
-		lastLanded = arrival;
-		Destination d = book.record(arrival.getTrigger(), before, arrival.getFrom(), arrival.getLanding(),
-			arrival.getTailTicks());
+		Destination d = learner.landed(arrival);
 		List<ClickKey> unpicked = new ArrayList<>(arrival.getTrigger());
 		unpicked.removeIf(k -> k.getKind() == ClickKey.Kind.PICK);
 		if (d.getName() == null || unpicked.size() < arrival.getTrigger().size() && d.getName().equals(name(unpicked)))
@@ -633,7 +655,6 @@ public class Routes implements TransitionTracker.Listener
 			}
 		}
 		// Before saving: the panel marks it as last used.
-		landedAt = d;
 		landedMs = System.currentTimeMillis();
 		save();
 		firstClickTaken = false;
@@ -652,6 +673,11 @@ public class Routes implements TransitionTracker.Listener
 		Label label = labels.get(root);
 		String thing = label == null || label.getTarget().isEmpty() ? null : label.getTarget();
 		StringBuilder name = new StringBuilder(thing == null ? root.getOption() : thing);
+		String code = ClickKeys.fairyRingCode(chain);
+		if (code != null)
+		{
+			return name.append(" > ").append(code).toString();
+		}
 		boolean picked = false;
 		for (ClickKey k : chain)
 		{
@@ -672,11 +698,40 @@ public class Routes implements TransitionTracker.Listener
 	{
 		readMenus();
 		WorldPoint world = player.getWorldLocation();
-		tracker.tick(client.getTickCount(), tile(world), keyTile(world, player.getLocalLocation()));
+		lastPlayerKey = keyTile(world);
+		tracker.tick(client.getTickCount(), tile(world), lastPlayerKey, signals(player, lastPlayerTile));
+		lastPlayerTile = world;
 		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons())
 		{
 			save();
 		}
+	}
+
+	/** What the client shows of the player, who stood on {@code from} last tick. */
+	TickSignals signals(Player player, WorldPoint from)
+	{
+		boolean walkable = walkable(from, player.getWorldLocation());
+		int[] offset = SceneReader.drawnOffset(client.getTopLevelWorldView(), player);
+		return offset == null ? new TickSignals(walkable, true) : TickSignals.drawn(walkable, offset[0], offset[1]);
+	}
+
+	/** Whether walking or running could have moved the player from {@code from} to {@code to}; true when unknown. */
+	private boolean walkable(WorldPoint from, WorldPoint to)
+	{
+		if (from == null || from.equals(to) || from.getPlane() != to.getPlane() || from.distanceTo2D(to) > 2)
+		{
+			return true;
+		}
+		WorldView worldView = client.getTopLevelWorldView();
+		CollisionData[] maps = worldView.getCollisionMaps();
+		LocalPoint a = LocalPoint.fromWorld(worldView, from);
+		LocalPoint b = LocalPoint.fromWorld(worldView, to);
+		if (maps == null || maps[to.getPlane()] == null || a == null || b == null)
+		{
+			return true;
+		}
+		return Walkable.inOneTick(maps[to.getPlane()].getFlags(), a.getSceneX(), a.getSceneY(), b.getSceneX(),
+			b.getSceneY());
 	}
 
 	void sceneLoading()
@@ -789,26 +844,25 @@ public class Routes implements TransitionTracker.Listener
 		Destination d = book.destinationFor(arrival.getTrigger(), arrival.getLanding());
 		// Where the player landed is known now.
 		return d == null || book.targetsAt(d).isEmpty() ? null
-			: new RouteBook.Route(d, arrival.getTailTicks(), null, Map.of(arrival.getLanding().key(), 1));
+			: new RouteBook.Route(d, arrival.getTailTicks(), (double) arrival.getMoveTicks(), null, Map.of(arrival.getLanding().key(), 1));
 	}
 
 	/** Where the clicks so far lead; null when unknown. */
 	RouteBook.Route predict()
 	{
-		List<ClickKey> pending = tracker.getPending();
-		return pending.isEmpty() ? null : book.predict(pending, cameFrom(), config.minArrivals());
+		return learner.predict(config.minArrivals(), lastPlayerKey);
+	}
+
+	/** Whether the last arrival hasn't landed yet: a climb or a teleport's animation still playing. */
+	boolean isArriving()
+	{
+		return learner.getArriving() != null;
 	}
 
 	/** The destination arrived at last this session; null before the first. */
 	Integer lastDestinationId()
 	{
-		return landedAt == null ? null : landedAt.getId();
-	}
-
-	/** The chain key of the last arrival: how the player got to where the next transition starts. */
-	private String cameFrom()
-	{
-		return lastLanded == null ? null : RouteBook.chainKey(lastLanded.getTrigger());
+		return learner.getLandedAt() == null ? null : learner.getLandedAt().getId();
 	}
 
 	/** The live objects or tiles of {@code target} that are in the loaded scene. */
@@ -982,6 +1036,16 @@ public class Routes implements TransitionTracker.Listener
 		return s.getObjectId() + "@" + s.getLocation().key() + "@" + (s.getRef() == null ? "" : s.getRef().key());
 	}
 
+	/** Surveys {@code d}, now it has a target, if it wasn't stored and the player is there now. */
+	private void surveyIfMissing(Destination d)
+	{
+		Arrival last = learner.getLastLanded();
+		if (d.getGround().isEmpty() && d == learner.getLandedAt() && last != null)
+		{
+			survey(d, last.getLanding());
+		}
+	}
+
 	/**
 	 * Ground heights over the box around every landing so far, and which of its tiles no landing can walk to (walls,
 	 * obstacles, pockets), for predicting other landings in the same area. Stored, so it's only worked out on arrival.
@@ -1054,7 +1118,7 @@ public class Routes implements TransitionTracker.Listener
 	private boolean standingOn(Tile tile)
 	{
 		Player player = client.getLocalPlayer();
-		return player != null && tile.equals(keyTile(player.getWorldLocation(), player.getLocalLocation()));
+		return player != null && tile.equals(keyTile(player.getWorldLocation()));
 	}
 
 	/** Today's local point of a stored tile, or null when it isn't in the scene. */
@@ -1141,6 +1205,7 @@ public class Routes implements TransitionTracker.Listener
 	private void addTile(Destination d, String name, Tile location, net.runelite.api.Tile selected)
 	{
 		Target target = book.addManual(d, name, List.of(new ObjectSnapshot(ObjectSnapshot.TILE, location)));
+		surveyIfMissing(d);
 		// The outline says which tile; a label would cover the tiles around it.
 		target.getStyle().setShowLabel(false);
 		TileIcon icon = new TileIcon(selected);
@@ -1204,16 +1269,22 @@ public class Routes implements TransitionTracker.Listener
 	private Destination manualDestination()
 	{
 		Player player = client.getLocalPlayer();
+		if (learner.getArriving() != null)
+		{
+			// The way in is the one just taken, though it hasn't landed: a first arrival has nowhere yet.
+			return learner.arrivingDestination(player == null ? learner.getArriving().getLanding()
+				: keyTile(player.getWorldLocation()));
+		}
 		if (player != null)
 		{
-			List<Destination> here = book.destinationsNear(keyTile(player.getWorldLocation(),
-				player.getLocalLocation()));
+			List<Destination> here = book.destinationsNear(keyTile(player.getWorldLocation()));
 			if (!here.isEmpty())
 			{
 				// Each way in has its own targets: the one the player came by.
-				return here.contains(landedAt) ? landedAt : here.get(0);
+				return here.contains(learner.getLandedAt()) ? learner.getLandedAt() : here.get(0);
 			}
 		}
+		Destination landedAt = learner.getLandedAt();
 		return landedAt != null && System.currentTimeMillis() - landedMs < MANUAL_LINK_MS ? landedAt : null;
 	}
 
@@ -1248,6 +1319,7 @@ public class Routes implements TransitionTracker.Listener
 			objects.add(new ObjectSnapshot(id, t));
 		}
 		Target target = book.addManual(d, name, objects);
+		surveyIfMissing(d);
 		snapshot(target, d.mostLanded());
 		save();
 		log.debug("Manual target {} at {}", target, d.getName());
@@ -1303,11 +1375,12 @@ public class Routes implements TransitionTracker.Listener
 		return tile(world);
 	}
 
-	private Tile keyTile(WorldPoint world, LocalPoint local)
+	/** The template tile in instances, from the player's tile rather than where they're drawn, which lags behind. */
+	private Tile keyTile(WorldPoint world)
 	{
-		return client.getTopLevelWorldView().isInstance() && local != null
-			? tile(WorldPoint.fromLocalInstance(client, local))
-			: tile(world);
+		WorldView worldView = client.getTopLevelWorldView();
+		LocalPoint local = worldView.isInstance() ? LocalPoint.fromWorld(worldView, world) : null;
+		return local != null ? tile(WorldPoint.fromLocalInstance(client, local)) : tile(world);
 	}
 
 	private static Tile tile(WorldPoint p)

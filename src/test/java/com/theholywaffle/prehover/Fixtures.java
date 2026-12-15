@@ -5,7 +5,14 @@ import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.runelite.api.Client;
 import net.runelite.api.Constants;
 import net.runelite.api.ScriptEvent;
@@ -27,6 +34,24 @@ public final class Fixtures
 			StandardCharsets.UTF_8))
 		{
 			return new Gson().fromJson(in, JsonObject.class);
+		}
+	}
+
+	/** The fixtures whose names start with {@code prefix}, sorted. */
+	public static List<String> names(String prefix) throws IOException
+	{
+		try
+		{
+			Path dir = Paths.get(Fixtures.class.getResource("/fixtures").toURI());
+			try (Stream<Path> files = Files.list(dir))
+			{
+				return files.map(f -> f.getFileName().toString()).filter(n -> n.startsWith(prefix)).sorted()
+					.collect(Collectors.toList());
+			}
+		}
+		catch (URISyntaxException e)
+		{
+			throw new IOException(e);
 		}
 	}
 

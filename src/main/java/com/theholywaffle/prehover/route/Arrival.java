@@ -34,4 +34,7 @@ public class Arrival
 	 */
 	@With
 	int[] standIn;
+	/** Ticks from the arrival to the transition's last move of the player. */
+	@With
+	int moveTicks;
 }

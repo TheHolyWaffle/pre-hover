@@ -56,6 +56,65 @@ public final class Walkable
 		return seen;
 	}
 
+	/**
+	 * Whether walking or running could move the player from {@code (fromX, fromY)} to {@code (toX, toY)} in one tick:
+	 * one or two steps, straight or diagonal. False when an obstacle is in the way, as on an agility shortcut.
+	 */
+	public static boolean inOneTick(int[][] flags, int fromX, int fromY, int toX, int toY)
+	{
+		if (step(flags, fromX, fromY, toX, toY))
+		{
+			return true;
+		}
+		for (int x = Math.max(fromX, toX) - 1; x <= Math.min(fromX, toX) + 1; x++)
+		{
+			for (int y = Math.max(fromY, toY) - 1; y <= Math.min(fromY, toY) + 1; y++)
+			{
+				if (step(flags, fromX, fromY, x, y) && step(flags, x, y, toX, toY))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** One step to a neighbouring tile; a diagonal one needs both straight ways round it free. */
+	private static boolean step(int[][] flags, int fromX, int fromY, int toX, int toY)
+	{
+		int dx = toX - fromX;
+		int dy = toY - fromY;
+		if (Math.abs(dx) > 1 || Math.abs(dy) > 1 || dx == 0 && dy == 0)
+		{
+			return false;
+		}
+		if (dx == 0 || dy == 0)
+		{
+			return straight(flags, fromX, fromY, dx, dy);
+		}
+		return straight(flags, fromX, fromY, dx, 0) && straight(flags, fromX + dx, fromY, 0, dy)
+			&& straight(flags, fromX, fromY, 0, dy) && straight(flags, fromX, fromY + dy, dx, 0);
+	}
+
+	private static boolean straight(int[][] flags, int x, int y, int dx, int dy)
+	{
+		int width = flags.length;
+		int height = width == 0 ? 0 : flags[0].length;
+		if (!inside(x, y, width, height) || !inside(x + dx, y + dy, width, height))
+		{
+			return false;
+		}
+		for (int[] step : STEPS)
+		{
+			if (step[0] == dx && step[1] == dy)
+			{
+				return (flags[x][y] & step[2]) == 0
+					&& (flags[x + dx][y + dy] & (step[3] | CollisionDataFlag.BLOCK_MOVEMENT_FULL)) == 0;
+			}
+		}
+		return false;
+	}
+
 	private static boolean inside(int x, int y, int width, int height)
 	{
 		return x >= 0 && y >= 0 && x < width && y < height;

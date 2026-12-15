@@ -50,4 +50,25 @@ public class WalkableTest
 		assertTrue(r[2][0]);
 		assertFalse(r[1][0]);
 	}
+
+	@Test
+	public void aRunCanGoRoundACornerButNotThroughAnObstacle()
+	{
+		int[][] flags = new int[5][3];
+		assertTrue(Walkable.inOneTick(flags, 1, 1, 3, 1));
+		assertTrue(Walkable.inOneTick(flags, 1, 1, 3, 2));
+		assertFalse(Walkable.inOneTick(flags, 0, 1, 3, 1));
+
+		// A boulder in the middle: a diagonal step past it needs both tiles beside it free.
+		flags[2][1] = CollisionDataFlag.BLOCK_MOVEMENT_OBJECT;
+		assertFalse(Walkable.inOneTick(flags, 1, 1, 3, 1));
+		assertTrue(Walkable.inOneTick(flags, 1, 1, 2, 0));
+
+		// Wall corner: two straight steps round it are a run.
+		flags[2][1] = 0;
+		flags[0][1] |= CollisionDataFlag.BLOCK_MOVEMENT_EAST;
+		flags[1][1] |= CollisionDataFlag.BLOCK_MOVEMENT_WEST;
+		assertTrue(Walkable.inOneTick(flags, 0, 0, 1, 1));
+		assertFalse(Walkable.inOneTick(flags, 0, 1, 1, 1));
+	}
 }

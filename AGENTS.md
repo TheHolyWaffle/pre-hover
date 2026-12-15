@@ -17,6 +17,7 @@ RuneLite plugin. Read the linked doc before working on its topic.
 | Adding images or other assets | [docs/agents/resources.md](docs/agents/resources.md) |
 | Finishing a change or committing | [docs/agents/cleanup.md](docs/agents/cleanup.md) |
 | Verifying or testing anything (read before declaring done) | [docs/agents/testing.md](docs/agents/testing.md) |
+| Changing how transitions, arrivals or routes are detected (needs a real-session replay fixture) | [docs/agents/testing.md](docs/agents/testing.md) |
 | Opening a Plugin Hub PR | [docs/agents/submitting.md](docs/agents/submitting.md) |
 | Choosing Java language features or libraries | [docs/agents/forbidden-java.md](docs/agents/forbidden-java.md) |
 | Designing any user-facing feature (rejected features) | [docs/agents/hub-restrictions.md](docs/agents/hub-restrictions.md) |

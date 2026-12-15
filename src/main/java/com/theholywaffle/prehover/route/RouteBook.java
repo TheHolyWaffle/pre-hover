@@ -2,6 +2,7 @@ package com.theholywaffle.prehover.route;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -10,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import lombok.Getter;
 import lombok.Value;
@@ -25,6 +27,8 @@ public class RouteBook
 	/** A trigger that led to several places predicts only when one has this share of its arrivals. */
 	static final double DOMINANT_SHARE = 0.8;
 	static final int MAX_DESTINATIONS = 200;
+	/** Well under the 256 KiB RuneLite's profile sync takes in one value. */
+	static final int MAX_STORED_CHARS = 160_000;
 	/** Arrivals before a trigger it keeps separate landings for. */
 	static final int MAX_WAYS_IN = 8;
 	/** The same first object click after this many of a destination's last {@link #LEARN_WINDOW} arrivals is suggested. */
@@ -49,6 +53,8 @@ public class RouteBook
 		Destination destination;
 		/** Expected ticks from the last click or step to the arrival. */
 		double tailTicks;
+		/** Expected ticks from the arrival to the transition's last move of the player; null when not measured. */
+		Double moveTicks;
 		/** Where the player stands when the transition moves them; null when unknown. */
 		Tile departure;
 		/** Tile key → landings of the clicks so far, as {@link Destination.TriggerStats#landingsAfter}. */
@@ -109,9 +115,12 @@ public class RouteBook
 				stats.setLandings(orEmpty(stats.getLandings(), "trigger landing"));
 				stats.setLandingsAfter(orEmpty(stats.getLandingsAfter(), "trigger landing"));
 				stats.getLandingsAfter().replaceAll((before, landings) -> orEmpty(landings, "trigger landing"));
+				stats.setLandingsFrom(orEmpty(stats.getLandingsFrom(), "trigger landing"));
+				stats.getLandingsFrom().replaceAll((start, landings) -> orEmpty(landings, "trigger landing"));
 			}
 			boolean hadTriggers = !d.getTriggers().isEmpty();
 			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
+			canonicalise(d);
 			if (hadTriggers && d.getTriggers().isEmpty())
 			{
 				noWayIn.add(d.getId());
@@ -190,6 +199,7 @@ public class RouteBook
 				d.setAnchor(snapshotRef(d));
 			}
 		}
+		mergeSameWaysIn();
 		for (Destination d : new ArrayList<>(destinations))
 		{
 			splitWaysIn(d);
@@ -209,6 +219,9 @@ public class RouteBook
 	private void splitWaysIn(Destination d)
 	{
 		List<String> waysIn = new ArrayList<>(d.getTriggers().keySet());
+		// The same clicks with or without an optional pick are one way in (see record).
+		String first = waysIn.isEmpty() ? null : waysIn.get(0);
+		waysIn.removeIf(w -> !w.equals(first) && (pickAfter(w, first) || pickAfter(first, w) || sameRing(w, first)));
 		if (waysIn.size() < 2)
 		{
 			return;
@@ -250,6 +263,129 @@ public class RouteBook
 		{
 			d.setLandings(new LinkedHashMap<>(own));
 		}
+	}
+
+	/** Rewrites {@code d}'s chain keys as {@link #chainKey} writes them now, joining any that became the same. */
+	private static void canonicalise(Destination d)
+	{
+		Map<String, Destination.TriggerStats> triggers = new LinkedHashMap<>();
+		for (Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
+		{
+			Destination.TriggerStats stats = e.getValue();
+			Map<String, Map<String, Integer>> after = new LinkedHashMap<>();
+			stats.getLandingsAfter().forEach((before, landings) -> after.merge(canonicalKey(before), landings,
+				RouteBook::sum));
+			stats.setLandingsAfter(after);
+			triggers.merge(canonicalKey(e.getKey()), stats, RouteBook::merge);
+		}
+		d.setTriggers(triggers);
+	}
+
+	private static String canonicalKey(String chain)
+	{
+		return chainKey(clicks(chain));
+	}
+
+	/** Joins destinations reached the same way that land in the same place (a fairy ring's code from any click). */
+	private void mergeSameWaysIn()
+	{
+		for (Destination d : new ArrayList<>(destinations))
+		{
+			if (!destinations.contains(d) || d.getTriggers().size() != 1)
+			{
+				continue;
+			}
+			String wayIn = d.wayIn();
+			if (ClickKeys.fairyRingCode(clicks(wayIn)) == null)
+			{
+				continue;
+			}
+			for (Destination other : new ArrayList<>(destinations))
+			{
+				if (other == d || other.getTriggers().size() != 1 || !landsNear(d, other))
+				{
+					continue;
+				}
+				if (ringWithoutCode(other.wayIn(), wayIn))
+				{
+					merge(d, other);
+				}
+				else if (other.wayIn().equals(wayIn))
+				{
+					Destination keep = targetsOf(other).size() > targetsOf(d).size() ? other : d;
+					merge(keep, keep == d ? other : d);
+					if (keep != d)
+					{
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	private static boolean landsNear(Destination a, Destination b)
+	{
+		return b.getLandings().keySet().stream().anyMatch(t -> a.near(Tile.parse(t), MERGE_TILES));
+	}
+
+	/** Moves everything of {@code gone} into {@code keep}. */
+	private void merge(Destination keep, Destination gone)
+	{
+		gone.getLandings().forEach((t, n) -> keep.getLandings().merge(t, n, Integer::sum));
+		gone.getTriggers().forEach((k, stats) -> keep.getTriggers().merge(k, stats, RouteBook::merge));
+		gone.getFirstClickArrivals().forEach((click, arrivals) -> keep.getFirstClickArrivals().putIfAbsent(click,
+			arrivals));
+		gone.getGround().forEach(keep.getGround()::putIfAbsent);
+		keep.getBlocked().addAll(gone.getBlocked());
+		if (keep.getStandIn() == null)
+		{
+			keep.setStandIn(gone.getStandIn());
+		}
+		for (Target t : targets)
+		{
+			if (t.getDestinationId() == gone.getId())
+			{
+				t.setDestinationId(keep.getId());
+			}
+		}
+		destinations.remove(gone);
+	}
+
+	/** The mean of {@code a} over {@code na} arrivals and {@code b} over {@code nb}; a null side wasn't measured. */
+	private static Double mean(Double a, int na, Double b, int nb)
+	{
+		if (a == null || b == null)
+		{
+			return a == null ? b : a;
+		}
+		return na + nb == 0 ? 0 : (a * na + b * nb) / (na + nb);
+	}
+
+	private static Destination.TriggerStats merge(Destination.TriggerStats a, Destination.TriggerStats b)
+	{
+		Destination.TriggerStats out = new Destination.TriggerStats();
+		int count = a.getCount() + b.getCount();
+		out.setCount(count);
+		out.setTailTicks(mean(a.getTailTicks(), a.getCount(), b.getTailTicks(), b.getCount()));
+		out.setMoveTicks(mean(a.getMoveTicks(), a.getCount(), b.getMoveTicks(), b.getCount()));
+		out.setDeparture(b.getCount() > a.getCount() && b.getDeparture() != null ? b.getDeparture()
+			: a.getDeparture() != null ? a.getDeparture() : b.getDeparture());
+		out.setLandings(sum(a.getLandings(), b.getLandings()));
+		out.setMenuShown(a.isMenuShown() || b.isMenuShown());
+		Map<String, Map<String, Integer>> after = new LinkedHashMap<>(a.getLandingsAfter());
+		b.getLandingsAfter().forEach((before, landings) -> after.merge(before, landings, RouteBook::sum));
+		Map<String, Map<String, Integer>> from = new LinkedHashMap<>(a.getLandingsFrom());
+		b.getLandingsFrom().forEach((start, landings) -> from.merge(start, landings, RouteBook::sum));
+		out.setLandingsFrom(from);
+		out.setLandingsAfter(after);
+		return out;
+	}
+
+	private static Map<String, Integer> sum(Map<String, Integer> a, Map<String, Integer> b)
+	{
+		Map<String, Integer> out = new LinkedHashMap<>(a);
+		b.forEach((t, n) -> out.merge(t, n, Integer::sum));
+		return out;
 	}
 
 	private static List<ObjectSnapshot> copy(List<ObjectSnapshot> objects)
@@ -334,7 +470,7 @@ public class RouteBook
 	public static String chainKey(List<ClickKey> chain)
 	{
 		StringBuilder sb = new StringBuilder();
-		for (ClickKey k : chain)
+		for (ClickKey k : ClickKeys.canonical(chain))
 		{
 			if (sb.length() > 0)
 			{
@@ -351,17 +487,30 @@ public class RouteBook
 	 */
 	public Destination record(List<ClickKey> chain, String before, Tile departure, Tile landing, int tailTicks)
 	{
+		return record(chain, before, departure, landing, tailTicks, null, true);
+	}
+
+	/**
+	 * As {@link #record(List, String, Tile, Tile, int)}, with the arrival's {@link Arrival#getMoveTicks()} (null:
+	 * not measured). Without {@code menuShown} the clicks are the whole way in, so a pick recorded after them elsewhere
+	 * was optional (a warning's "Cast teleport anyway"), not missed.
+	 */
+	public Destination record(List<ClickKey> chain, String before, Tile departure, Tile landing, int tailTicks,
+		Integer moveTicks, boolean menuShown)
+	{
 		String wayIn = chainKey(chain);
 		Destination d = destinationFor(chain, landing);
 		if (d != null && !d.getTriggers().containsKey(wayIn) && d.wayIn() != null)
 		{
 			String known = d.wayIn();
-			if (wayIn.startsWith(known + CHAIN_SEPARATOR))
+			boolean picksKnown = wayIn.startsWith(known + CHAIN_SEPARATOR);
+			if (picksKnown && d.getTriggers().get(known).isMenuShown())
 			{
-				// Its pick was missed before: now it's known.
+				// Its pick was missed before: now it's known. Without a menu then, the pick is optional (a
+				// warning), and both ways in stay.
 				d.getTriggers().put(wayIn, d.getTriggers().remove(known));
 			}
-			else
+			else if (!picksKnown && menuShown && !sameRing(wayIn, known))
 			{
 				wayIn = known;
 			}
@@ -376,24 +525,35 @@ public class RouteBook
 		d.setAnchor(null);
 		evict(d);
 		Destination.TriggerStats stats = d.getTriggers().computeIfAbsent(wayIn, k -> new Destination.TriggerStats());
-		stats.setTailTicks((stats.getTailTicks() * stats.getCount() + tailTicks) / (stats.getCount() + 1));
+		stats.setTailTicks(mean(stats.getTailTicks(), stats.getCount(), (double) tailTicks, 1));
+		stats.setMoveTicks(mean(stats.getMoveTicks(), stats.getCount(), moveTicks == null ? null : (double) moveTicks, 1));
 		stats.setCount(stats.getCount() + 1);
 		stats.setDeparture(departure == null ? null : departure.key());
+		stats.setMenuShown(stats.isMenuShown() || menuShown);
 		stats.getLandings().merge(landing.key(), 1, Integer::sum);
 		if (before != null)
 		{
-			stats.getLandingsAfter().computeIfAbsent(before, k -> new LinkedHashMap<>())
-				.merge(landing.key(), 1, Integer::sum);
-			if (stats.getLandingsAfter().size() > MAX_WAYS_IN)
-			{
-				String fewest = stats.getLandingsAfter().entrySet().stream()
-					.filter(e -> !e.getKey().equals(before))
-					.min(Comparator.comparingInt(e -> Destination.count(e.getValue())))
-					.get().getKey();
-				stats.getLandingsAfter().remove(fewest);
-			}
+			addLanding(stats.getLandingsAfter(), before, landing);
+		}
+		if (departure != null)
+		{
+			addLanding(stats.getLandingsFrom(), departure.key(), landing);
 		}
 		return d;
+	}
+
+	/** Counts {@code landing} under {@code key}, keeping the {@link #MAX_WAYS_IN} keys landed from most. */
+	private static void addLanding(Map<String, Map<String, Integer>> byKey, String key, Tile landing)
+	{
+		byKey.computeIfAbsent(key, k -> new LinkedHashMap<>()).merge(landing.key(), 1, Integer::sum);
+		if (byKey.size() > MAX_WAYS_IN)
+		{
+			String fewest = byKey.entrySet().stream()
+				.filter(e -> !e.getKey().equals(key))
+				.min(Comparator.comparingInt(e -> Destination.count(e.getValue())))
+				.get().getKey();
+			byKey.remove(fewest);
+		}
 	}
 
 	/**
@@ -408,8 +568,13 @@ public class RouteBook
 		Destination picked = null;
 		Destination same = null;
 		Destination unpicked = null;
+		Destination coded = null;
 		for (Destination near : destinationsNear(landing))
 		{
+			if (crossedBack(near, chain, wayIn, landing))
+			{
+				continue;
+			}
 			// Older stores forgot the way in on a reset.
 			if (same == null && (near.getTriggers().containsKey(wayIn)
 				|| near.getTriggers().isEmpty() && near.getAnchor() != null))
@@ -426,9 +591,57 @@ public class RouteBook
 				{
 					unpicked = near;
 				}
+				if (sameRing(wayIn, key))
+				{
+					coded = near;
+				}
 			}
 		}
-		return picked != null ? picked : same != null ? same : unpicked;
+		return picked != null ? picked : coded != null ? coded : same != null ? same : unpicked;
+	}
+
+	/**
+	 * An object crossed the other way: landing where crossing it into {@code d} started. Not a ladder: it lands next to
+	 * where it starts, on another plane.
+	 */
+	private static boolean crossedBack(Destination d, List<ClickKey> chain, String wayIn, Tile landing)
+	{
+		Destination.TriggerStats stats = d.getTriggers().get(wayIn);
+		if (chain.get(0).getKind() != ClickKey.Kind.OBJECT || stats == null || stats.getDeparture() == null)
+		{
+			return false;
+		}
+		Tile departure = Tile.parse(stats.getDeparture());
+		return departure.getPlane() == landing.getPlane() && departure.chebyshev(landing) <= 1;
+	}
+
+	/**
+	 * Whether {@code wayIn} is on the same fairy ring as {@code coded}, which dials a code, without one of its own
+	 * (Ring-configure straight to the last destination, a code dialled by hand): where it lands names the code.
+	 */
+	private static boolean ringWithoutCode(String wayIn, String coded)
+	{
+		List<ClickKey> clicks = clicks(wayIn);
+		List<ClickKey> ring = clicks(coded);
+		ClickKey a = clicks.get(0);
+		ClickKey b = ring.get(0);
+		return ClickKeys.fairyRingCode(clicks) == null && ClickKeys.fairyRingCode(ring) != null
+			&& a.getKind() == ClickKey.Kind.OBJECT && a.getId() == b.getId() && Objects.equals(a.getLocation(),
+			b.getLocation());
+	}
+
+	/** Whether {@code chain} is on a fairy ring known to dial codes, without naming one yet. */
+	public boolean ringWithoutCode(List<ClickKey> chain)
+	{
+		String wayIn = chainKey(chain);
+		return destinations.stream().flatMap(d -> d.getTriggers().keySet().stream())
+			.anyMatch(key -> ringWithoutCode(wayIn, key));
+	}
+
+	/** Ways in on one fairy ring, one dialling a code and the other not: one route where they land together. */
+	private static boolean sameRing(String a, String b)
+	{
+		return ringWithoutCode(a, b) || ringWithoutCode(b, a);
 	}
 
 	/** Whether chain key {@code clicks} starts with a pick in a menu or dialog. */
@@ -520,16 +733,21 @@ public class RouteBook
 	 */
 	public Route predict(List<ClickKey> chain, String before, int minArrivals)
 	{
+		return predict(chain, before, minArrivals, null);
+	}
+
+	/**
+	 * As {@link #predict(List, String, int)}, with the player on {@code here} (null when unknown): an object crossed
+	 * either way, such as a shortcut or a door, leads to the side across from the one they're on.
+	 */
+	public Route predict(List<ClickKey> chain, String before, int minArrivals, Tile here)
+	{
 		if (chain.isEmpty())
 		{
 			return null;
 		}
 		String prefix = chainKey(chain);
-		Destination best = null;
-		int bestCount = 0;
-		double bestTail = 0;
-		String bestDeparture = null;
-		int total = 0;
+		List<Candidate> candidates = new ArrayList<>();
 		for (Destination d : destinations)
 		{
 			if (d.getLandings().isEmpty())
@@ -539,15 +757,21 @@ public class RouteBook
 			}
 			int count = 0;
 			double tail = 0;
+			double moves = 0;
+			int moveCount = 0;
 			String departure = null;
 			int departureCount = 0;
 			for (java.util.Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
 			{
-				String key = e.getKey();
-				if (leadsOn(key, prefix))
+				if (leadsOn(e.getKey(), prefix))
 				{
 					count += e.getValue().getCount();
 					tail += e.getValue().getTailTicks() * e.getValue().getCount();
+					if (e.getValue().getMoveTicks() != null)
+					{
+						moves += e.getValue().getMoveTicks() * e.getValue().getCount();
+						moveCount += e.getValue().getCount();
+					}
 					if (e.getValue().getDeparture() != null && e.getValue().getCount() > departureCount)
 					{
 						departure = e.getValue().getDeparture();
@@ -555,21 +779,45 @@ public class RouteBook
 					}
 				}
 			}
-			total += count;
-			if (count > bestCount)
+			if (count > 0)
 			{
-				best = d;
-				bestCount = count;
-				bestTail = tail / count;
-				bestDeparture = departure;
+				candidates.add(new Candidate(d, count, tail / count, moveCount == 0 ? null : moves / moveCount,
+					departure == null ? null : Tile.parse(departure)));
 			}
 		}
-		if (best == null || total < minArrivals || bestCount < DOMINANT_SHARE * total)
+		if (here != null && chain.get(0).getKind() == ClickKey.Kind.OBJECT)
+		{
+			int nearest = candidates.stream().filter(c -> c.departure != null)
+				.mapToInt(c -> c.departure.chebyshev(here)).min().orElse(Integer.MAX_VALUE);
+			candidates.removeIf(c -> c.departure != null && c.departure.chebyshev(here) > nearest);
+		}
+		Candidate best = null;
+		int total = 0;
+		for (Candidate c : candidates)
+		{
+			total += c.count;
+			if (best == null || c.count > best.count)
+			{
+				best = c;
+			}
+		}
+		if (best == null || total < minArrivals || best.count < DOMINANT_SHARE * total)
 		{
 			return null;
 		}
-		return new Route(best, bestTail, bestDeparture == null ? null : Tile.parse(bestDeparture),
-			landings(best, prefix, before));
+		Tile start = chain.get(0).getKind() == ClickKey.Kind.OBJECT ? here : null;
+		return new Route(best.destination, best.tail, best.moves, best.departure,
+			landings(best.destination, prefix, before, start));
+	}
+
+	@Value
+	private static class Candidate
+	{
+		Destination destination;
+		int count;
+		double tail;
+		Double moves;
+		Tile departure;
 	}
 
 	/**
@@ -590,15 +838,20 @@ public class RouteBook
 		return !isMenuPick(next);
 	}
 
-	/** Where the chains starting with {@code prefix} land at {@code d}; its own landings for triggers without any. */
-	private static Map<String, Integer> landings(Destination d, String prefix, String before)
+	/**
+	 * Where the chains starting with {@code prefix} land at {@code d}, from the start nearest {@code here} (null:
+	 * unknown) where that tells; its own landings for triggers without any.
+	 */
+	private static Map<String, Integer> landings(Destination d, String prefix, String before, Tile here)
 	{
 		Map<String, Integer> out = new LinkedHashMap<>();
 		for (Map.Entry<String, Destination.TriggerStats> e : d.getTriggers().entrySet())
 		{
 			if (leadsOn(e.getKey(), prefix))
 			{
-				e.getValue().landingsAfter(before).forEach((tile, n) -> out.merge(tile, n, Integer::sum));
+				Map<String, Integer> from = here == null ? null : e.getValue().landingsFrom(here);
+				(from != null ? from : e.getValue().landingsAfter(before)).forEach((tile, n) -> out.merge(tile, n,
+					Integer::sum));
 			}
 		}
 		return out.isEmpty() ? new LinkedHashMap<>(d.getLandings()) : out;
@@ -848,6 +1101,13 @@ public class RouteBook
 		{
 			return true;
 		}
+		ClickKey root = clicks.get(0);
+		if (root.getKind() == ClickKey.Kind.NPC && (root.getOption().equals("Attack")
+			|| root.getOption().startsWith("Cast ")))
+		{
+			// Fights were once learned as routes.
+			return true;
+		}
 		for (ClickKey click : clicks)
 		{
 			// Item-on-object clicks were once stored under their scene coordinate, which no widget ID is that low.
@@ -867,6 +1127,54 @@ public class RouteBook
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The book as stored, kept well within what RuneLite's profile sync takes in one value: it rejects one over 256 KiB,
+	 * and a profile reloaded from the server then brings back an old copy. Pictures aren't stored, nor the ground and
+	 * walkability surveyed around destinations without targets, where nothing is predicted; they're surveyed again
+	 * when landed on. If it's still too big, the least landed on destinations without targets are forgotten.
+	 */
+	public String toJson(Gson gson)
+	{
+		return toJson(gson, MAX_STORED_CHARS);
+	}
+
+	String toJson(Gson gson, int maxChars)
+	{
+		String json = serialise(gson);
+		while (json.length() > maxChars)
+		{
+			Destination least = destinations.stream().filter(d -> targetsOf(d).isEmpty())
+				.min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
+			if (least == null)
+			{
+				break;
+			}
+			destinations.remove(least);
+			json = serialise(gson);
+		}
+		return json;
+	}
+
+	private String serialise(Gson gson)
+	{
+		JsonObject tree = gson.toJsonTree(this).getAsJsonObject();
+		Set<Integer> withTargets = new HashSet<>();
+		for (Target t : targets)
+		{
+			withTargets.add(t.getDestinationId());
+		}
+		for (JsonElement d : tree.getAsJsonArray("destinations"))
+		{
+			JsonObject o = d.getAsJsonObject();
+			if (!withTargets.contains(o.get("id").getAsInt()))
+			{
+				o.remove("ground");
+				o.remove("blocked");
+			}
+		}
+		return gson.toJson(tree);
 	}
 
 	/** Drops the destinations with the fewest arrivals over the cap, with their targets. */

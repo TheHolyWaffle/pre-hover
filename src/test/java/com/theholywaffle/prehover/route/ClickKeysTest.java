@@ -15,6 +15,10 @@ public class ClickKeysTest
 		assertEquals(ClickKeys.Effect.RESET, ClickKeys.effect(MenuAction.WALK, 0));
 		assertEquals(ClickKeys.Effect.IGNORE, ClickKeys.effect(MenuAction.EXAMINE_OBJECT, 0));
 		assertEquals(ClickKeys.Effect.KEY, ClickKeys.effect(MenuAction.CC_OP, 14286882));
+		assertEquals(ClickKeys.Effect.RESET, ClickKeys.effect(MenuAction.NPC_SECOND_OPTION, 0, "Attack"));
+		assertEquals(ClickKeys.Effect.RESET, ClickKeys.effect(MenuAction.WIDGET_TARGET_ON_NPC, 0, "Cast"));
+		assertEquals(ClickKeys.Effect.KEY, ClickKeys.effect(MenuAction.NPC_FIRST_OPTION, 0, "Talk-to"));
+		assertEquals(ClickKeys.Effect.KEY, ClickKeys.effect(MenuAction.WIDGET_TARGET_ON_NPC, 0, "Use"));
 	}
 
 	@Test

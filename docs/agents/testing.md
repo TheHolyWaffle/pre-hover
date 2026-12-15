@@ -8,6 +8,15 @@ account banned.
   `Client` dependency, and cover it with unit tests and recorded fixtures
   (`src/test/resources/fixtures/`). Run them with `./gradlew test` (see
   [build-and-run.md](build-and-run.md) for the JDK).
+- Any change to how transitions, arrivals, chains or routes are detected needs a replay fixture cut from a real
+  client session that shows the case, with a test replaying it. `Replay` feeds a fixture through `TransitionTracker`
+  and `RouteLearner` into a `RouteBook`, as the plugin does: assert on arrivals and landings (`TransitionTrackerTest`)
+  or on where they're recorded and what's predicted after each click and tick (`RouteReplayTest`). Synthetic
+  tests are fine on top, but the rules are tuned against what the game really does, so a fixed tick or tile limit
+  must be justified by recorded data. Keep each fixture to the slice that matters and say in its `note` what it shows.
+  Every `transition-*` fixture is also checked against general rules
+  (`everyRecordedLandingIsWhereThePlayerFirstComesToRest`), so a rule fitted to one course or teleport fails on the
+  recordings of others.
 - The side panel has integration tests (`PreHoverPanelTest`): the real panel, `PanelActions` and `Routes`, with
   the config in memory (Mockito), dialogs and clipboard faked, and both threads run in place. Tests run headless.
   Drive it by component name: tabs `tab:shown`, `tab:suggested`; set chips `set:<id>` (popup `renameSet`,

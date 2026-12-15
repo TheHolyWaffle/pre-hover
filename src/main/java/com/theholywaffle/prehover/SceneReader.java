@@ -14,6 +14,7 @@ import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
 import net.runelite.api.GroundObject;
 import net.runelite.api.Model;
+import net.runelite.api.Player;
 import net.runelite.api.ObjectComposition;
 import net.runelite.api.Perspective;
 import net.runelite.api.Renderable;
@@ -46,6 +47,18 @@ public final class SceneReader
 	}
 
 	/** Local point of a tile on any plane, or null when it's outside the loaded scene. */
+	/**
+	 * Where the player is drawn from the centre of their tile, in local units: non-zero while a move still plays.
+	 * Null when unknown.
+	 */
+	public static int[] drawnOffset(WorldView worldView, Player player)
+	{
+		LocalPoint drawn = player.getLocalLocation();
+		LocalPoint tile = LocalPoint.fromWorld(worldView, player.getWorldLocation());
+		return drawn == null || tile == null ? null
+			: new int[]{drawn.getX() - tile.getX(), drawn.getY() - tile.getY()};
+	}
+
 	public static LocalPoint local(WorldView worldView, WorldPoint tile)
 	{
 		// The WorldPoint overload returns null for tiles on another plane than the player's.

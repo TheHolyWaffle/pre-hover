@@ -162,6 +162,284 @@ public class RouteBookTest
 	}
 
 	@Test
+	public void anOptionalPickKeepsTheWayInWithoutItWhenNoMenuWasShown()
+	{
+		ClickKey anyway = new ClickKey(ClickKey.Kind.PICK, 219, "Cast teleport anyway", null);
+		Tile house = new Tile(1922, 7051, 2);
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(HOUSE, anyway), null, null, house, 4);
+		assertNull(book.predict(List.of(HOUSE), null, 1));
+
+		assertSame(d, book.record(List.of(HOUSE), null, null, house, 4, null, false));
+		assertEquals(Set.of(RouteBook.chainKey(List.of(HOUSE, anyway)), RouteBook.chainKey(List.of(HOUSE))),
+			d.getTriggers().keySet());
+		assertSame(d, book.predict(List.of(HOUSE), null, 1).getDestination());
+		assertSame(d, book.predict(List.of(HOUSE, anyway), null, 1).getDestination());
+		assertSame(d, book.record(List.of(HOUSE, anyway), null, null, house, 4, null, true));
+		assertEquals(2, d.getTriggers().size());
+	}
+
+	@Test
+	public void anObstacleCrossedBothWaysIsTwoDestinationsPickedByTheSideThePlayerIsOn()
+	{
+		ClickKey boulder = new ClickKey(ClickKey.Kind.OBJECT, 33312, "Cross", new Tile(2851, 3936, 0));
+		Tile west = new Tile(2850, 3936, 0);
+		Tile east = new Tile(2852, 3936, 0);
+		RouteBook book = new RouteBook();
+		Destination toEast = book.record(List.of(boulder), null, west, east, 0);
+		Destination toWest = book.record(List.of(boulder), null, east, west, 0);
+		assertNotSame(toEast, toWest);
+		assertSame(toEast, book.record(List.of(boulder), null, west, east, 0));
+		assertSame(toWest, book.record(List.of(boulder), null, east, west, 0));
+		assertEquals(Map.of("2852,3936,0", 2), toEast.getLandings());
+
+		assertSame(toEast, book.predict(List.of(boulder), null, 1, new Tile(2846, 3939, 0)).getDestination());
+		assertSame(toWest, book.predict(List.of(boulder), null, 1, new Tile(2856, 3937, 0)).getDestination());
+		assertNull(book.predict(List.of(boulder), null, 1));
+	}
+
+	@Test
+	public void aJumpThatLandsInLineWithItsStartPredictsTheLandingOfTheNearestStart()
+	{
+		ClickKey gap = new ClickKey(ClickKey.Kind.OBJECT, 14929, "Jump", new Tile(2710, 3476, 2));
+		RouteBook book = new RouteBook();
+		for (int i = 0; i < 3; i++)
+		{
+			book.record(List.of(gap), null, new Tile(2710, 3477, 2), new Tile(2710, 3472, 3), 2);
+		}
+		for (int i = 0; i < 2; i++)
+		{
+			book.record(List.of(gap), null, new Tile(2712, 3477, 2), new Tile(2712, 3472, 3), 2);
+		}
+		book.record(List.of(gap), null, new Tile(2714, 3477, 2), new Tile(2714, 3472, 3), 2);
+		// Landed another way from there: starts that don't all land alike tell only once known apart.
+		book.record(List.of(gap), null, new Tile(2716, 3477, 2), new Tile(2716, 3471, 3), 2);
+
+		assertEquals(Set.of("2712,3472,3"), book.predict(List.of(gap), null, 1, new Tile(2712, 3480, 2))
+			.getLandings().keySet());
+		assertEquals(Set.of("2710,3472,3"), book.predict(List.of(gap), null, 1, new Tile(2709, 3481, 2))
+			.getLandings().keySet());
+		// From there once: not yet known apart.
+		assertEquals(4, book.predict(List.of(gap), null, 1, new Tile(2714, 3480, 2)).getLandings().size());
+		assertEquals(4, book.predict(List.of(gap), null, 1).getLandings().size());
+	}
+
+	@Test
+	public void startsThatAllLandTheSameWayPredictTheLandingOfTheStartInLineWithThePlayer()
+	{
+		ClickKey gap = new ClickKey(ClickKey.Kind.OBJECT, 14929, "Jump", new Tile(2710, 3476, 2));
+		RouteBook book = new RouteBook();
+		book.record(List.of(gap), null, new Tile(2713, 3477, 2), new Tile(2713, 3472, 3), 2);
+		book.record(List.of(gap), null, new Tile(2710, 3477, 2), new Tile(2710, 3472, 3), 2);
+		book.record(List.of(gap), null, new Tile(2711, 3477, 2), new Tile(2711, 3472, 3), 2);
+
+		// Never started from 2712: its row's tile in line with the player, moved the way every start landed.
+		assertEquals(Set.of("2712,3472,3"), book.predict(List.of(gap), null, 1, new Tile(2712, 3479, 2))
+			.getLandings().keySet());
+		// Off the row's end: its nearest tile.
+		assertEquals(Set.of("2713,3472,3"), book.predict(List.of(gap), null, 1, new Tile(2716, 3480, 2))
+			.getLandings().keySet());
+	}
+
+	@Test
+	public void aRandomLandingIsNotNarrowedByWhereItStarts()
+	{
+		RouteBook book = new RouteBook();
+		ClickKey ring = new ClickKey(ClickKey.Kind.OBJECT, 29229, "Ring-last-destination (BIQ)", FAIRY_TREE);
+		Tile a = new Tile(1963, 7043, 2);
+		Tile b = new Tile(1965, 7043, 2);
+		book.record(List.of(ring), null, a, new Tile(3251, 3095, 0), 4);
+		book.record(List.of(ring), null, a, new Tile(3252, 3095, 0), 4);
+		book.record(List.of(ring), null, b, new Tile(3251, 3095, 0), 4);
+		book.record(List.of(ring), null, b, new Tile(3252, 3096, 0), 4);
+		assertEquals(3, book.predict(List.of(ring), null, 1, a).getLandings().size());
+	}
+
+	@Test
+	public void aLadderClimbedAgainIsTheSameDestination()
+	{
+		ClickKey up = new ClickKey(ClickKey.Kind.OBJECT, 34477, "Climb-up", new Tile(1233, 3755, 0));
+		Tile foot = new Tile(1233, 3755, 0);
+		Tile top = new Tile(1232, 3755, 1);
+		RouteBook book = new RouteBook();
+		Destination first = book.record(List.of(up), null, foot, top, 1);
+		assertSame(first, book.record(List.of(up), null, foot, top, 1));
+		assertEquals(1, book.getDestinations().size());
+	}
+
+	private static final Tile FAIRY_TREE = new Tile(1964, 7043, 2);
+	private static final ClickKey CONFIGURE = new ClickKey(ClickKey.Kind.OBJECT, 29229, "Ring-configure", FAIRY_TREE);
+	private static final ClickKey USE_BIQ = new ClickKey(ClickKey.Kind.WIDGET, 24969358, "Use code B I Q", null);
+	private static final ClickKey CONFIRM = new ClickKey(ClickKey.Kind.WIDGET, 26083354, "Confirm", null);
+	private static final ClickKey LAST_BIQ = new ClickKey(ClickKey.Kind.OBJECT, 29229, "Ring-last-destination (BIQ)",
+		FAIRY_TREE);
+	private static final Tile KALPHITE = new Tile(3251, 3095, 0);
+
+	@Test
+	public void aFairyRingCodeIsOneRouteFromTheTravelLogOrAsLastDestination()
+	{
+		RouteBook book = new RouteBook();
+		Destination biq = book.record(List.of(CONFIGURE, USE_BIQ, CONFIRM), null, FAIRY_TREE, KALPHITE, 4);
+		assertSame(biq, book.predict(List.of(LAST_BIQ), null, 1).getDestination());
+		assertSame(biq, book.record(List.of(LAST_BIQ), null, FAIRY_TREE, KALPHITE, 4));
+		assertEquals(1, biq.getTriggers().size());
+		// Picking the code is enough; before it any code may follow.
+		assertSame(biq, book.predict(List.of(CONFIGURE, USE_BIQ), null, 1).getDestination());
+		assertNull(book.predict(List.of(CONFIGURE), null, 1));
+
+		// The last destination follows what was dialled since.
+		ClickKey lastCir = new ClickKey(ClickKey.Kind.OBJECT, 29229, "Ring-last-destination (CIR)", FAIRY_TREE);
+		assertNull(book.predict(List.of(lastCir), null, 1));
+	}
+
+	@Test
+	public void aRingClickWithoutACodeJoinsTheCodeItLandsOn()
+	{
+		ClickKey configure = new ClickKey(ClickKey.Kind.OBJECT, 29229, "Ring-configure", FAIRY_TREE);
+		RouteBook book = new RouteBook();
+		Destination biq = book.record(List.of(LAST_BIQ), null, FAIRY_TREE, KALPHITE, 4);
+		// Straight to the last destination, no dialog: where it lands names the code.
+		assertSame(biq, book.record(List.of(configure), null, FAIRY_TREE, KALPHITE, 4));
+		assertEquals(Set.of("OBJECT:29229:Fairy ring BIQ@1964,7043,2", "OBJECT:29229:Ring-configure@1964,7043,2"),
+			biq.getTriggers().keySet());
+		assertSame(biq, book.predict(List.of(configure), null, 1).getDestination());
+		// Elsewhere it's another code's.
+		Tile elsewhere = new Tile(1639, 3868, 0);
+		assertNotSame(biq, book.record(List.of(configure), null, FAIRY_TREE, elsewhere, 4));
+
+		// Learned the other way round: the code joins the destination learned without it.
+		RouteBook other = new RouteBook();
+		Destination first = other.record(List.of(configure), null, FAIRY_TREE, KALPHITE, 4);
+		assertSame(first, other.record(List.of(LAST_BIQ), null, FAIRY_TREE, KALPHITE, 4, null, true));
+		assertEquals(2, first.getTriggers().size());
+
+		Gson gson = new Gson();
+		RouteBook loaded = RouteBook.fromJson(gson, gson.toJson(book));
+		assertEquals(2, loaded.getDestinations().size());
+	}
+
+	@Test
+	public void aStoredRingRouteWithoutACodeJoinsTheCodeWithItsTargets()
+	{
+		RouteBook book = new RouteBook();
+		Destination configured = new Destination();
+		configured.setId(1);
+		configured.getLandings().put(KALPHITE.key(), 1);
+		configured.getTriggers().put("OBJECT:29229:Ring-configure@1964,7043,2", new Destination.TriggerStats());
+		Destination last = new Destination();
+		last.setId(2);
+		last.getLandings().put(KALPHITE.key(), 2);
+		last.getTriggers().put("OBJECT:29229:Ring-last-destination (BIQ)@1964,7043,2", new Destination.TriggerStats());
+		book.getDestinations().add(configured);
+		book.getDestinations().add(last);
+		Target crystal = book.addManual(configured, "Arcane crystal", List.of(new ObjectSnapshot(27886, KALPHITE)));
+
+		Gson gson = new Gson();
+		RouteBook loaded = RouteBook.fromJson(gson, gson.toJson(book));
+		assertEquals(1, loaded.getDestinations().size());
+		Destination d = loaded.getDestinations().get(0);
+		assertEquals(2, d.getId());
+		assertEquals(2, d.getTriggers().size());
+		assertEquals(crystal.getId(), loaded.targetsAt(d).get(0).getId());
+	}
+
+	@Test
+	public void storedFairyRingRoutesToOneCodeAreJoinedWithTheirTargets()
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		Destination configured = new Destination();
+		configured.setId(1);
+		configured.getLandings().put(KALPHITE.key(), 2);
+		Destination.TriggerStats viaLog = new Destination.TriggerStats();
+		viaLog.setCount(2);
+		configured.getTriggers().put("OBJECT:29229:Ring-configure@1964,7043,2 > WIDGET:24969358:Use code B I Q"
+			+ " > WIDGET:26083354:Confirm", viaLog);
+		Destination last = new Destination();
+		last.setId(2);
+		last.getLandings().put(KALPHITE.key(), 1);
+		Destination.TriggerStats viaLast = new Destination.TriggerStats();
+		viaLast.setCount(1);
+		last.getTriggers().put("OBJECT:29229:Ring-last-destination (BIQ)@1964,7043,2", viaLast);
+		book.getDestinations().add(last);
+		book.getDestinations().add(configured);
+		Target cactus = book.addManual(configured, "Kharidian cactus", List.of(new ObjectSnapshot(1, KALPHITE)));
+
+		RouteBook loaded = RouteBook.fromJson(gson, gson.toJson(book));
+		assertEquals(1, loaded.getDestinations().size());
+		Destination d = loaded.getDestinations().get(0);
+		assertEquals(Set.of("OBJECT:29229:Fairy ring BIQ@1964,7043,2"), d.getTriggers().keySet());
+		assertEquals(3, d.arrivals());
+		assertEquals(List.of(cactus.getId()),
+			loaded.targetsAt(d).stream().map(Target::getId).collect(java.util.stream.Collectors.toList()));
+	}
+
+	@Test
+	public void theStoredBookLeavesOutPicturesAndUnusedSurveysAndFitsTheSyncLimit()
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		Destination kept = book.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3);
+		kept.getGround().put("1248,3726,0", -200);
+		kept.setIcon("picture");
+		Target shelves = book.addManual(kept, "Shelves", List.of(new ObjectSnapshot(34506, new Tile(1246, 3733, 0))));
+		shelves.setIcon("picture");
+		for (int i = 0; i < 50; i++)
+		{
+			Destination unused = book.record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1000 + i, "Teleport", null)),
+				null, null, new Tile(2000 + 20 * i, 3000, 0), 3);
+			for (int t = 0; t < 30; t++)
+			{
+				unused.getGround().put((2000 + 20 * i + t) + ",3000,0", -100);
+			}
+			if (i < 10)
+			{
+				book.record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1000 + i, "Teleport", null)), null, null,
+					new Tile(2000 + 20 * i, 3000, 0), 3);
+			}
+		}
+		String json = book.toJson(gson, 6000);
+		assertTrue(json.length() <= 6000);
+		assertTrue(!json.contains("picture") && !json.contains("-100"));
+		RouteBook loaded = RouteBook.fromJson(gson, json);
+		assertEquals(Map.of("1248,3726,0", -200), loaded.destination(kept.getId()).getGround());
+		assertEquals(1, loaded.getTargets().size());
+		// The least landed on went first.
+		assertTrue(loaded.getDestinations().size() < 51);
+		for (int i = 0; i < 10; i++)
+		{
+			assertNotNull(loaded.destinationFor(List.of(new ClickKey(ClickKey.Kind.ITEM, 1000 + i, "Teleport", null)),
+				new Tile(2000 + 20 * i, 3000, 0)));
+		}
+	}
+
+	@Test
+	public void fightsAreNotKeptAsRoutes()
+	{
+		Gson gson = new Gson();
+		RouteBook book = RouteBook.fromJson(gson, "{\"destinations\":[{\"id\":1,\"landings\":{\"3200,3200,0\":2},"
+			+ "\"triggers\":{\"NPC:7278:Attack\":{\"count\":2}}},{\"id\":2,\"landings\":{\"3300,3200,0\":1},"
+			+ "\"triggers\":{\"NPC:7411:Cast Blood Burst\":{\"count\":1}}},{\"id\":3,\"landings\":{\"3400,3200,0\":1},"
+			+ "\"triggers\":{\"NPC:2687:Pay\":{\"count\":1}}}],\"targets\":[]}");
+		assertEquals(List.of(3), book.getDestinations().stream().map(Destination::getId)
+			.collect(java.util.stream.Collectors.toList()));
+	}
+
+	@Test
+	public void anOptionalPickStaysOneDestinationWhenLoaded()
+	{
+		ClickKey anyway = new ClickKey(ClickKey.Kind.PICK, 219, "Cast teleport anyway", null);
+		Tile house = new Tile(1922, 7051, 2);
+		RouteBook book = new RouteBook();
+		Destination d = book.record(List.of(HOUSE, anyway), null, null, house, 4);
+		book.record(List.of(HOUSE), null, null, house, 4, null, false);
+		Gson gson = new Gson();
+		RouteBook loaded = RouteBook.fromJson(gson, gson.toJson(book));
+		assertEquals(1, loaded.getDestinations().size());
+		assertEquals(d.getTriggers().keySet(), loaded.getDestinations().get(0).getTriggers().keySet());
+	}
+
+	@Test
 	public void aPickSeenLaterGoesToTheDestinationRecordedWithoutIt()
 	{
 		ClickKey nexus = new ClickKey(ClickKey.Kind.OBJECT, 33410, "Teleport Menu", new Tile(1948, 7108, 2));

@@ -1,6 +1,12 @@
 package com.theholywaffle.prehover.route;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.theholywaffle.prehover.Fixtures;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
@@ -68,6 +74,515 @@ public class TransitionTrackerTest
 		assertEquals(new Tile(1324, 3785, 0), landed.get(0).getLanding());
 		assertEquals(new Tile(1324, 3795, 0), landed.get(1).getLanding());
 		assertTrue(trigger(landed.get(1)).startsWith("OBJECT:34396:Climb@"));
+	}
+
+	@Test
+	public void aHopOverAnObstacleIsAJumpButARunIsNot()
+	{
+		List<Arrival> landed = new ArrayList<>();
+		TransitionTracker t = new TransitionTracker(new TransitionTracker.Listener()
+		{
+			@Override
+			public void arrived(Arrival arrival)
+			{
+			}
+
+			@Override
+			public void landed(Arrival arrival)
+			{
+				landed.add(arrival);
+			}
+		});
+		ClickKey boulder = new ClickKey(ClickKey.Kind.OBJECT, 33312, "Cross", new Tile(2851, 3936, 0));
+		Tile from = new Tile(2850, 3936, 0);
+		Tile over = new Tile(2852, 3936, 0);
+		t.tick(1, from, from);
+		t.click(boulder, 2);
+		t.tick(2, over, over, TickSignals.NONE);
+		t.tick(3, over, over);
+		assertTrue(landed.isEmpty());
+
+		t.click(boulder, 10);
+		t.tick(10, from, from, TickSignals.blocked());
+		t.tick(11, from, from);
+		assertEquals(1, landed.size());
+		assertEquals(Arrival.Reason.JUMP, landed.get(0).getReason());
+		assertEquals(from, landed.get(0).getLanding());
+		assertEquals(over, landed.get(0).getFrom());
+	}
+
+	@Test
+	public void aDoubleClickInOneTickCrossesThereAndBack()
+	{
+		List<Arrival> arrived = new ArrayList<>();
+		TransitionTracker t = new TransitionTracker(new TransitionTracker.Listener()
+		{
+			@Override
+			public void arrived(Arrival arrival)
+			{
+				arrived.add(arrival);
+			}
+
+			@Override
+			public void landed(Arrival arrival)
+			{
+			}
+		});
+		ClickKey boulder = new ClickKey(ClickKey.Kind.OBJECT, 33312, "Cross", new Tile(2851, 3936, 0));
+		Tile west = new Tile(2850, 3936, 0);
+		Tile east = new Tile(2852, 3936, 0);
+		t.tick(46, west, west);
+		t.click(boulder, 47);
+		t.click(boulder, 47);
+		t.tick(47, east, east, TickSignals.blocked());
+		assertEquals(List.of(boulder), t.getPending());
+		t.tick(48, west, west, TickSignals.blocked());
+		t.tick(49, west, west);
+		assertEquals(2, arrived.size());
+		assertEquals(west, arrived.get(1).getLanding());
+		assertTrue(t.getPending().isEmpty());
+
+		// A double click that only moves the player once leaves nothing behind.
+		t.click(boulder, 60);
+		t.click(boulder, 60);
+		t.tick(60, east, east, TickSignals.blocked());
+		t.tick(63, east, east);
+		assertTrue(t.getPending().isEmpty());
+	}
+
+	private static final class Recorder implements TransitionTracker.Listener
+	{
+		final List<Arrival> arrived = new ArrayList<>();
+		final List<Arrival> landed = new ArrayList<>();
+
+		@Override
+		public void arrived(Arrival arrival)
+		{
+			arrived.add(arrival);
+		}
+
+		@Override
+		public void landed(Arrival arrival)
+		{
+			landed.add(arrival);
+		}
+	}
+
+	@Test
+	public void aLongWalkUpToTheObjectKeepsItsClick()
+	{
+		Recorder r = new Recorder();
+		TransitionTracker t = new TransitionTracker(r);
+		Tile ladder = new Tile(3200, 3200, 0);
+		ClickKey climb = new ClickKey(ClickKey.Kind.OBJECT, 16683, "Climb-up", ladder);
+		t.tick(1, new Tile(3200, 3250, 0), new Tile(3200, 3250, 0));
+		t.click(climb, 2);
+		// Walking one tile a tick: 49 ticks to get there.
+		for (int i = 1; i < 50; i++)
+		{
+			Tile at = new Tile(3200, 3250 - i, 0);
+			t.tick(2 + i, at, at);
+		}
+		assertEquals(List.of(climb), t.getPending());
+		Tile up = new Tile(3200, 3201, 1);
+		t.tick(60, up, up);
+		assertEquals(1, r.arrived.size());
+		assertEquals(Arrival.Reason.PLANE, r.arrived.get(0).getReason());
+	}
+
+	@Test
+	public void standingStillLetsAClickGoStale()
+	{
+		TransitionTracker t = new TransitionTracker(new Recorder());
+		Tile here = new Tile(3200, 3250, 0);
+		t.tick(1, here, here);
+		t.click(new ClickKey(ClickKey.Kind.OBJECT, 16683, "Climb-up", new Tile(3200, 3200, 0)), 2);
+		for (int tick = 3; tick <= 2 + TransitionTracker.CHAIN_TIMEOUT_TICKS + 1; tick++)
+		{
+			t.tick(tick, here, here);
+		}
+		assertTrue(t.getPending().isEmpty());
+	}
+
+	@Test
+	public void aMenuTheChainOpenedKeepsItWhileOpen()
+	{
+		TransitionTracker t = new TransitionTracker(new Recorder());
+		Tile here = new Tile(3200, 3250, 0);
+		ClickKey ring = new ClickKey(ClickKey.Kind.OBJECT, 29560, "Configure", new Tile(3201, 3250, 0));
+		ClickKey confirm = new ClickKey(ClickKey.Kind.WIDGET, 26083354, "Confirm", null);
+		t.tick(1, here, here);
+		t.click(ring, 2);
+		t.interfaceOpened(398, 3);
+		for (int tick = 3; tick <= 80; tick++)
+		{
+			t.tick(tick, here, here);
+		}
+		t.click(confirm, 80);
+		assertEquals(List.of(ring, confirm), t.getPending());
+
+		// Closed: stale as usual.
+		t.interfaceClosed(398);
+		for (int tick = 81; tick <= 80 + TransitionTracker.CHAIN_TIMEOUT_TICKS + 1; tick++)
+		{
+			t.tick(tick, here, here);
+		}
+		assertTrue(t.getPending().isEmpty());
+	}
+
+	@Test
+	public void anOverlayThatLoadsLaterDoesntKeepTheChain()
+	{
+		TransitionTracker t = new TransitionTracker(new Recorder());
+		Tile here = new Tile(3200, 3250, 0);
+		t.tick(1, here, here);
+		t.click(new ClickKey(ClickKey.Kind.OBJECT, 16683, "Climb-up", new Tile(3201, 3250, 0)), 2);
+		t.interfaceOpened(400, 2 + TransitionTracker.CHAIN_STEP_TICKS + 1);
+		for (int tick = 3; tick <= 2 + TransitionTracker.CHAIN_TIMEOUT_TICKS + 1; tick++)
+		{
+			t.tick(tick, here, here);
+		}
+		assertTrue(t.getPending().isEmpty());
+	}
+
+	@Test
+	public void anAnimationAfterWalkingUpBelongsToTheClick()
+	{
+		Recorder r = new Recorder();
+		TransitionTracker t = new TransitionTracker(r);
+		Tile rocks = new Tile(3200, 3200, 0);
+		ClickKey climb = new ClickKey(ClickKey.Kind.OBJECT, 34397, "Climb", rocks);
+		t.tick(1, new Tile(3200, 3220, 0), new Tile(3200, 3220, 0));
+		t.click(climb, 2);
+		for (int i = 1; i <= 19; i++)
+		{
+			Tile at = new Tile(3200, 3220 - i, 0);
+			t.tick(2 + i, at, at);
+		}
+		// 20 ticks after the click, right after reaching the rocks.
+		t.animationStarted(22, false);
+		t.tick(22, new Tile(3200, 3201, 0), new Tile(3200, 3201, 0));
+		assertTrue(t.getPending().containsAll(List.of(climb)));
+	}
+
+	@Test
+	public void forcedMovementIsFollowedWhileItPlaysHoweverLong()
+	{
+		Recorder r = new Recorder();
+		TransitionTracker t = new TransitionTracker(r);
+		ClickKey log = new ClickKey(ClickKey.Kind.OBJECT, 23145, "Walk-across", new Tile(2474, 3435, 0));
+		Tile start = new Tile(2474, 3436, 0);
+		t.tick(1, start, start);
+		t.click(log, 2);
+		// A jump onto the obstacle, then a tile a tick over tiles walking can't reach, then still playing as the last
+		// step lands.
+		Tile on = new Tile(2474, 3433, 0);
+		t.tick(3, on, on, TickSignals.drawn(false, 0, 384));
+		for (int i = 4; i <= 13; i++)
+		{
+			Tile at = new Tile(2474, 3436 - i, 0);
+			t.tick(i, at, at, TickSignals.drawn(false, 0, 64));
+		}
+		Tile end = new Tile(2474, 3423, 0);
+		t.tick(15, end, end, TickSignals.drawn(true, 0, 96));
+		t.tick(16, end, end, TickSignals.drawn(true, 0, 0));
+		assertEquals(1, r.arrived.size());
+		assertEquals(1, r.landed.size());
+		assertEquals(end, r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void boulderHopsBothWaysAreEachAnArrival() throws Exception
+	{
+		Replay r = Replay.of("transition-boulder.json");
+		Tile west = new Tile(2850, 3936, 0);
+		Tile east = new Tile(2852, 3936, 0);
+		// Every hop in the recording, including the second of each same-tick double click and the one followed by a
+		// walk click in its own tick.
+		assertEquals(List.of(137, 140, 145, 146, 148, 149, 150, 152, 153),
+			r.arrived.stream().map(Arrival::getTick).collect(Collectors.toList()));
+		for (Arrival a : r.arrived)
+		{
+			assertEquals(Arrival.Reason.JUMP, a.getReason());
+			assertEquals(a.getFrom().equals(west) ? east : west, a.getLanding());
+		}
+		// Landed where each hop put the player, not where a walk clicked in the same tick took them next.
+		for (Arrival a : r.landed)
+		{
+			assertTrue(a.toString(), a.getLanding().equals(west) || a.getLanding().equals(east));
+		}
+	}
+
+	@Test
+	public void aLongWalkUpToTheBoulderKeepsItsClick() throws Exception
+	{
+		Replay r = Replay.of("transition-boulder-long-walk.json");
+		assertEquals(1, r.arrived.size());
+		assertEquals(229, r.arrived.get(0).getTick());
+		assertTrue(trigger(r.arrived.get(0)).startsWith("OBJECT:33312:Cross@"));
+	}
+
+	@Test
+	public void spamCastingTeleportToHouseLandsOnceWhereThePohSettles() throws Exception
+	{
+		Replay r = Replay.of("transition-house-spam-cast.json");
+		List<Arrival> casts = r.landed.stream().filter(a -> trigger(a).startsWith("TAB:14286882"))
+			.collect(Collectors.toList());
+		assertEquals(1, casts.size());
+		assertEquals(new Tile(1922, 7051, 2), casts.get(0).getLanding());
+		assertArrayEquals(new int[]{1, -1}, casts.get(0).getStandIn());
+	}
+
+	@Test
+	public void aFairyRingCodeReadForAMinuteKeepsItsChain() throws Exception
+	{
+		Replay r = Replay.of("transition-fairy-ring-slow.json");
+		assertEquals(1, r.arrived.size());
+		Arrival a = r.arrived.get(0);
+		assertEquals(Arrival.Reason.LOADING, a.getReason());
+		assertEquals(367, a.getTick());
+		assertEquals("[OBJECT:29229:Ring-configure@1964,7043,2, WIDGET:24969358:Use code B I Q,"
+			+ " WIDGET:26083354:Confirm]", a.getTrigger().toString());
+		assertEquals(new Tile(3251, 3095, 0), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void theLastFairyRingCodePickedIsTheRoute() throws Exception
+	{
+		Replay r = Replay.of("transition-fairy-ring-codes.json");
+		assertEquals(1, r.arrived.size());
+		assertEquals("OBJECT:29229:Fairy ring CIS@1964,7043,2", trigger(r.arrived.get(0)));
+		assertEquals(new Tile(1639, 3868, 0), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void climbingRocksClickedFromAfarArriveAfterTheRunUp() throws Exception
+	{
+		Replay r = Replay.of("transition-rocks-walk-up.json");
+		assertEquals(1, r.landed.size());
+		Arrival a = r.landed.get(0);
+		assertEquals(Arrival.Reason.JUMP, a.getReason());
+		assertEquals(239, a.getTick());
+		assertEquals(new Tile(2946, 3439, 0), a.getFrom());
+		assertEquals(new Tile(2943, 3439, 0), a.getLanding());
+	}
+
+	@Test
+	public void aStileIsCrossedOnItsAnimationNotOnAMapReloadOnTheWay() throws Exception
+	{
+		Replay r = Replay.of("transition-stile.json");
+		// The map reloaded at 254 as the player ran up to it: no arrival, and the run isn't followed.
+		assertEquals(List.of(262, 269, 275), r.arrived.stream().map(Arrival::getTick).collect(Collectors.toList()));
+		for (Arrival a : r.arrived)
+		{
+			assertEquals(Arrival.Reason.JUMP, a.getReason());
+		}
+		assertEquals(List.of(new Tile(2916, 3438, 0), new Tile(2919, 3438, 0), new Tile(2916, 3438, 0)),
+			r.landed.stream().map(Arrival::getLanding).collect(Collectors.toList()));
+	}
+
+	/**
+	 * Every recorded transition lands where the player first comes to rest after it: drawn on their tile with no
+	 * animation playing. New recordings are checked too, so a rule fitted to one course shows up on another.
+	 */
+	@Test
+	public void everyRecordedLandingIsWhereThePlayerFirstComesToRest() throws Exception
+	{
+		int checked = 0;
+		for (String fixture : Fixtures.names("transition-"))
+		{
+			Replay r = Replay.of(fixture);
+			JsonArray events = Fixtures.json(fixture).getAsJsonArray("events");
+			for (int i = 0; i < r.landed.size(); i++)
+			{
+				Arrival a = r.landed.get(i);
+				int next = i + 1 < r.arrived.size() ? r.arrived.get(i + 1).getTick() : Integer.MAX_VALUE;
+				Tile rest = restAfter(events, a.getTick(), next);
+				if (rest != null)
+				{
+					assertEquals(fixture + " at " + a.getTick(), rest, a.getLanding());
+					checked++;
+				}
+			}
+		}
+		assertTrue("checked " + checked, checked >= 12);
+	}
+
+	/** The key tile of the first tick in ({@code after}, {@code before}) drawn on its tile with no animation. */
+	private static Tile restAfter(JsonArray events, int after, int before)
+	{
+		boolean animating = false;
+		for (JsonElement el : events)
+		{
+			JsonObject e = el.getAsJsonObject();
+			String type = e.get("type").getAsString();
+			if (type.equals("anim"))
+			{
+				animating = e.get("id").getAsInt() != -1;
+			}
+			if (!type.equals("tick") || !e.has("drawn"))
+			{
+				continue;
+			}
+			int tick = e.get("tick").getAsInt();
+			JsonArray drawn = e.getAsJsonArray("drawn");
+			if (tick > after && tick < before && !animating && drawn.get(0).getAsInt() == 0
+				&& drawn.get(1).getAsInt() == 0)
+			{
+				JsonArray key = e.getAsJsonArray("key");
+				return new Tile(key.get(0).getAsInt(), key.get(1).getAsInt(), key.get(2).getAsInt());
+			}
+		}
+		return null;
+	}
+
+	@Test
+	public void aTightropeArrivesOnItsFirstLongStepAndMovesThePlayerOnForTicks() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-tightrope.json");
+		assertEquals(1, r.landed.size());
+		Arrival a = r.landed.get(0);
+		assertEquals(111, a.getTick());
+		assertEquals(1, a.getTailTicks());
+		assertEquals(7, a.getMoveTicks());
+		// Its last step, off the rope, is one walking could make.
+		assertEquals(new Tile(2710, 3480, 2), a.getLanding());
+	}
+
+	@Test
+	public void aTightropeClickedAgainWhileWalkingUpIsOneCrossing() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-tightrope-spam.json");
+		assertEquals(1, r.landed.size());
+		assertEquals(new Tile(2710, 3480, 2), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void rocksClimbedWithoutAnAnimationAreACrossing() throws Exception
+	{
+		Replay r = Replay.of("transition-troll-rocks.json");
+		List<String> crossings = new ArrayList<>();
+		for (Arrival a : r.landed)
+		{
+			crossings.add(a.getTrigger() + " " + a.getFrom() + " > " + a.getLanding());
+		}
+		String east = "[OBJECT:16464:Climb@2839,3693,0] 2839,3693,0 > 2844,3693,0";
+		String west = "[OBJECT:16464:Climb@2843,3693,0] 2844,3693,0 > 2838,3693,0";
+		assertEquals(List.of(east, west, east, west, east), crossings);
+	}
+
+	@Test
+	public void aWalkClickedDuringAClimbDoesNotLandItBetweenPlanes() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-wall-walk-clicks.json");
+		assertEquals(1, r.landed.size());
+		assertEquals(new Tile(2729, 3491, 3), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void aWalkClickedDuringAJumpsSlideDoesNotLandItMidJump() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-gap-walk-clicks.json");
+		assertEquals(1, r.landed.size());
+		assertEquals(new Tile(2713, 3494, 2), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void aWalkClickedAsATightropeStartsDoesNotDropTheCrossing() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-tightrope-walk-start.json");
+		Arrival crossing = r.landed.get(0);
+		assertEquals("[OBJECT:14932:Cross@2710,3489,2]", crossing.getTrigger().toString());
+		assertEquals(new Tile(2710, 3480, 2), crossing.getLanding());
+	}
+
+	@Test
+	public void rocksClickedAgainWhileClimbingAreOneCrossing() throws Exception
+	{
+		Replay r = Replay.of("transition-troll-rocks-spam.json");
+		assertEquals(1, r.landed.size());
+		assertEquals(new Tile(2844, 3693, 0), r.landed.get(0).getFrom());
+		assertEquals(new Tile(2838, 3693, 0), r.landed.get(0).getLanding());
+	}
+
+	@Test
+	public void aJumpClickedAgainLandsAfterItsPlaneChange() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-gap-jump-spam.json");
+		Arrival jump = r.landed.stream()
+			.filter(a -> a.getTrigger().toString().equals("[OBJECT:14929:Jump@2710,3476,2]"))
+			.findFirst().orElseThrow();
+		assertEquals(new Tile(2710, 3472, 3), jump.getLanding());
+	}
+
+	@Test
+	public void aWalkClickedOnATightropeDoesNotEndTheCrossing() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-tightrope-walk-click.json");
+		Arrival crossing = r.landed.get(0);
+		assertEquals("[OBJECT:14932:Cross@2710,3489,2]", crossing.getTrigger().toString());
+		assertEquals(new Tile(2710, 3480, 2), crossing.getLanding());
+		assertEquals(7, crossing.getMoveTicks());
+	}
+
+	@Test
+	public void aDropOffARoofLandsTicksAfterItsPlaneChange() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-gap-drop.json");
+		assertEquals(1, r.landed.size());
+		Arrival a = r.landed.get(0);
+		assertEquals(Arrival.Reason.PLANE, a.getReason());
+		assertEquals(49, a.getTick());
+		assertEquals(new Tile(2713, 3494, 2), a.getLanding());
+		assertEquals(2, a.getMoveTicks());
+		assertEquals(List.of(53), r.landedOn);
+	}
+
+	@Test
+	public void aJumpUpOntoARoofLandsAfterItsPlaneChange() throws Exception
+	{
+		Replay r = Replay.of("transition-seers-gap-climb.json");
+		assertEquals(1, r.landed.size());
+		assertEquals(161, r.landed.get(0).getTick());
+		assertEquals(new Tile(2710, 3472, 3), r.landed.get(0).getLanding());
+		assertEquals(List.of(165), r.landedOn);
+	}
+
+	@Test
+	public void aHopOverABoulderMovesThePlayerOnlyOnItsArrival() throws Exception
+	{
+		Replay r = Replay.of("transition-boulder.json");
+		for (Arrival a : r.landed)
+		{
+			assertEquals(0, a.getMoveTicks());
+		}
+	}
+
+	@Test
+	public void steppingIntoTheFairyRingIsNotTheArrival() throws Exception
+	{
+		Replay r = Replay.of("transition-fairy-ring-step-in.json");
+		assertEquals(1, r.arrived.size());
+		assertEquals(Arrival.Reason.LOADING, r.arrived.get(0).getReason());
+		assertEquals(554, r.arrived.get(0).getTick());
+	}
+
+	@Test
+	public void runningOffAfterAnArrivalIsNotFollowedThoughItIsDrawnBehind()
+	{
+		Recorder r = new Recorder();
+		TransitionTracker t = new TransitionTracker(r);
+		ClickKey rocks = new ClickKey(ClickKey.Kind.OBJECT, 53255, "Climb-up", new Tile(2946, 3439, 0));
+		Tile start = new Tile(2946, 3439, 0);
+		Tile top = new Tile(2943, 3439, 0);
+		t.tick(1, start, start);
+		t.click(rocks, 2);
+		t.tick(2, top, top, TickSignals.drawn(true, 384, 0));
+		// Running off by the minimap (no click): drawn up to 4 tiles behind, as the stile recording shows a run.
+		Tile off = new Tile(2941, 3439, 0);
+		t.tick(3, off, off, TickSignals.drawn(true, 512, 0));
+		assertEquals(1, r.landed.size());
+		assertEquals(top, r.landed.get(0).getLanding());
 	}
 
 	@Test

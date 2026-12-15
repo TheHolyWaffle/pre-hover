@@ -5,15 +5,42 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.theholywaffle.prehover.Fixtures;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import net.runelite.api.MenuAction;
 
-/** Feeds a recorded transition fixture through a {@link TransitionTracker}, as the plugin would. */
+/**
+ * Feeds a recorded fixture through a {@link TransitionTracker} and a {@link RouteLearner}, as the plugin would: the
+ * arrivals, where they're recorded, and where the clicks so far lead after each click and tick.
+ */
 final class Replay implements TransitionTracker.Listener
 {
 	final List<Arrival> arrived = new ArrayList<>();
 	final List<Arrival> landed = new ArrayList<>();
+	/** Where each landing was recorded, as {@link #landed}. */
+	final List<Destination> recorded = new ArrayList<>();
+	/** The tick each of {@link #landed} was reported on. */
+	final List<Integer> landedOn = new ArrayList<>();
 	final TransitionTracker tracker = new TransitionTracker(this);
+	final RouteBook book;
+	final RouteLearner learner;
+	/** Tick → the destination predicted after it, or null; and after the last click labelled with it. */
+	final Map<Integer, Destination> predictedAfterTick = new LinkedHashMap<>();
+	final Map<Integer, Destination> predictedAfterClick = new LinkedHashMap<>();
+	private Tile key;
+	private int now;
+
+	Replay()
+	{
+		this(new RouteBook());
+	}
+
+	private Replay(RouteBook book)
+	{
+		this.book = book;
+		learner = new RouteLearner(tracker, book);
+	}
 	/** {@link TransitionTracker#isSettlingAfterLoad()} as each arrival and landing was reported. */
 	final List<Boolean> settlingOnArrival = new ArrayList<>();
 	final List<Boolean> settlingOnLanding = new ArrayList<>();
@@ -21,6 +48,7 @@ final class Replay implements TransitionTracker.Listener
 	@Override
 	public void arrived(Arrival arrival)
 	{
+		learner.arrived(arrival);
 		arrived.add(arrival);
 		settlingOnArrival.add(tracker.isSettlingAfterLoad());
 	}
@@ -28,13 +56,21 @@ final class Replay implements TransitionTracker.Listener
 	@Override
 	public void landed(Arrival arrival)
 	{
+		recorded.add(learner.landed(arrival));
 		landed.add(arrival);
+		landedOn.add(now);
 		settlingOnLanding.add(tracker.isSettlingAfterLoad());
 	}
 
 	static Replay of(String fixture) throws Exception
 	{
-		Replay r = new Replay();
+		return of(new RouteBook(), fixture);
+	}
+
+	/** Replays {@code fixture} into {@code book}, which may hold routes learned before. */
+	static Replay of(RouteBook book, String fixture) throws Exception
+	{
+		Replay r = new Replay(book);
 		JsonObject root = Fixtures.json(fixture);
 		int tick = 0;
 		boolean spotAnim = false;
@@ -47,7 +83,23 @@ final class Replay implements TransitionTracker.Listener
 				case "tick":
 					tick = e.get("tick").getAsInt();
 					world = tile(e.getAsJsonArray("world"));
-					r.tracker.tick(tick, world, tile(e.getAsJsonArray("key")));
+					r.key = tile(e.getAsJsonArray("key"));
+					r.now = tick;
+					r.tracker.tick(tick, world, r.key, signals(e));
+					r.predictedAfterTick.put(tick, r.predicted());
+					break;
+				case "pick":
+					r.pick(new ClickKey(ClickKey.Kind.PICK, e.get("group").getAsInt(), e.get("option").getAsString(), null),
+						e.get("tick").getAsInt());
+					break;
+				case "menu":
+					r.learner.menuShown(e.get("opened").getAsInt());
+					break;
+				case "widgetLoaded":
+					r.tracker.interfaceOpened(e.get("group").getAsInt(), e.get("tick").getAsInt());
+					break;
+				case "widgetClosed":
+					r.tracker.interfaceClosed(e.get("group").getAsInt());
 					break;
 				case "click":
 					r.click(e, e.has("tick") ? e.get("tick").getAsInt() : tick, world);
@@ -77,26 +129,71 @@ final class Replay implements TransitionTracker.Listener
 		return r;
 	}
 
+	private void pick(ClickKey key, int tick)
+	{
+		List<ClickKey> pending = tracker.getPending();
+		if (!pending.isEmpty() && key.equals(pending.get(pending.size() - 1)))
+		{
+			return;
+		}
+		learner.clicked(key);
+		tracker.click(key, tick);
+		predictedAfterClick.put(tick, predicted());
+	}
+
+	private Destination predicted()
+	{
+		RouteBook.Route route = learner.predict(1, key);
+		return route == null ? null : route.getDestination();
+	}
+
 	private void click(JsonObject e, int tick, Tile world)
+	{
+		clickKey(e, tick, world);
+		predictedAfterClick.put(tick, predicted());
+	}
+
+	private void clickKey(JsonObject e, int tick, Tile world)
 	{
 		MenuAction action = MenuAction.valueOf(e.get("action").getAsString());
 		int param0 = e.get("param0").getAsInt();
 		int param1 = e.get("param1").getAsInt();
-		switch (ClickKeys.effect(action, param1))
+		switch (ClickKeys.effect(action, param1, e.get("option").getAsString()))
 		{
 			case RESET:
+				learner.clicked(null);
 				tracker.click(null, tick);
 				break;
 			case KEY:
-				// Fixtures have scene coordinates only; they identify the object within one fixture.
-				Tile location = new Tile(param0, param1, world == null ? 0 : world.getPlane());
-				tracker.click(ClickKeys.key(action, e.get("id").getAsInt(), e.get("itemId").getAsInt(),
+				// Fixtures before 2026-12-14 have scene coordinates only; they identify the object within one fixture.
+				Tile location = e.has("location") ? tile(e.getAsJsonArray("location"))
+					: new Tile(param0, param1, world == null ? 0 : world.getPlane());
+				ClickKey key = ClickKeys.key(action, e.get("id").getAsInt(), e.get("itemId").getAsInt(),
 					e.get("option").getAsString(), e.get("target").getAsString(), param0, param1, location,
-					e.has("npcId") ? e.get("npcId").getAsInt() : -1), tick);
+					e.has("npcId") ? e.get("npcId").getAsInt() : -1);
+				if (e.has("pick") && key.continuesChain())
+				{
+					// The same as picking it by key, as the plugin keys it.
+					key = new ClickKey(ClickKey.Kind.PICK, param1 >>> 16, e.get("pick").getAsString(), null);
+				}
+				learner.clicked(key);
+				tracker.click(key, tick);
 				break;
 			default:
 				break;
 		}
+	}
+
+	/** Recorded since 2026-12-14; older fixtures have neither field. */
+	private static TickSignals signals(JsonObject tick)
+	{
+		boolean walkable = !tick.has("walkable") || tick.get("walkable").getAsBoolean();
+		if (!tick.has("drawn"))
+		{
+			return new TickSignals(walkable, true);
+		}
+		JsonArray drawn = tick.getAsJsonArray("drawn");
+		return TickSignals.drawn(walkable, drawn.get(0).getAsInt(), drawn.get(1).getAsInt());
 	}
 
 	private static Tile tile(JsonArray a)

@@ -47,7 +47,9 @@ These entries are client-only, like Object Markers, and never sent to the server
   restores it.
 - Where several ways in land at the same place, the entries are for the one the player came by. Each entry names it
   in grey after the object, by its name after the last pick to keep the menu narrow: "Pre-hover Redwood
-  birdhouse (via Mushroom Meadow)", "Pre-hover Altar of the Occult (via Teleport to House)".
+  birdhouse (via Mushroom Meadow)", "Pre-hover Altar of the Occult (via Teleport to House)". While a transition has
+  arrived but not landed yet (a teleport's animation winding down), they're for that one; on a first arrival by it
+  there's nothing to link to until it lands.
 - If you're not at a known destination but a transition ended less than 5 minutes ago, link the
   object to that transition's destination. Otherwise don't show the entries.
 
@@ -115,9 +117,12 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
 
 - Display: `Sweet spot only` / `Sweet spot + per-tile outlines` / `Heatmap`. Default: the first.
 - `Show after arrival`: how long the marker stays once the scene is visible again (default 1800 ms, 0 hides it
-  right away), or until the next click. The timer starts when the scene is visible and the highlight follows
+  right away), or until the next click. The timer starts when the scene is visible, the transition has landed (a
+  drop off a roof changes plane ticks before the landing) and the player is drawn on their
+  tile (a hop's animation outlasts its tick, and quick hops play one after another; not once they walk off), and the
+  highlight follows
   the live clickbox as the camera moves. While the scene is hidden, the prediction uses the region shared
-  by the first, midpoint and settled camera views. The prediction stays hidden when those views don't overlap.
+  by the first, midpoint and settled camera views. When those views don't overlap (a jump down from a roof drops the camera far), it's shown where the camera settles.
   A tile, too small to stay put while the camera eases, is shown where it settles.
 - Minimum arrivals before predicting a destination (default 1).
 - `Highlight color`, `Show labels` (on), `Label color` (white) and `Label position` (center by default, top,

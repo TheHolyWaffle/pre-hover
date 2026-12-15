@@ -211,7 +211,7 @@ public class PreHoverPanelTest
 		for (int tick = 5; tick < 7; tick++)
 		{
 			routes.landed(new Arrival(List.of(HOUSE), null, new Tile(1922, 7051, 2), tick, Arrival.Reason.LOADING, 4,
-				null));
+				null, 0));
 		}
 		assertEquals(List.of("House", "Farming Guild"), shownNames());
 	}
@@ -263,10 +263,10 @@ public class PreHoverPanelTest
 	public void theLastArrivalIsMarked()
 	{
 		assertFalse(isLast(guild) || isLast(house));
-		routes.landed(new Arrival(List.of(HOUSE), null, new Tile(1922, 7051, 2), 5, Arrival.Reason.LOADING, 4, null));
+		routes.landed(new Arrival(List.of(HOUSE), null, new Tile(1922, 7051, 2), 5, Arrival.Reason.LOADING, 4, null, 0));
 		assertTrue(isLast(house));
 		assertFalse(isLast(guild));
-		routes.landed(new Arrival(List.of(CAPE), null, new Tile(1248, 3726, 0), 6, Arrival.Reason.LOADING, 3, null));
+		routes.landed(new Arrival(List.of(CAPE), null, new Tile(1248, 3726, 0), 6, Arrival.Reason.LOADING, 3, null, 0));
 		assertTrue(isLast(guild));
 		assertFalse(isLast(house));
 		assertTrue(((JLabel) named(destination(guild), "name").get(0)).getToolTipText().contains("Last used"));

@@ -26,6 +26,7 @@ import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.event.KeyEvent;
 import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -90,8 +91,11 @@ public class PreHoverPlugin extends Plugin
 	/** Calibrate only once the camera has stopped easing for this many frames. */
 	private static final int STILL_FRAMES = 15;
 	private static final int STILL_TICKS = 2;
-	/** Give up on a route that hasn't arrived within this many ticks of the click. */
-	private static final int ROUTE_TIMEOUT_TICKS = 30;
+	/** A safety net: stop showing a route this long after its arrival, whatever else holds it. */
+	private static final int ROUTE_TIMEOUT_TICKS = 100;
+	/** How much of the prediction the live box must cover to take over while a transition is under way. */
+	private static final double COVERED_SHARE = 0.9;
+	private static final int COVER_SAMPLES = 12;
 	/** The focal point is halfway through its ease after about eleven client cycles. */
 	private static final double EASE_MIDPOINT_MS = 215;
 	private static final double TICK_MS = 600;
@@ -146,6 +150,8 @@ public class PreHoverPlugin extends Plugin
 	private CameraState lastFrameCamera;
 	private int stillFrames;
 	private WorldPoint lastTile;
+	/** Where the player stood when the route's transition moved them. */
+	private WorldPoint arrivedOn;
 	private int stillTicks;
 	private boolean calibratedThisStill;
 
@@ -164,6 +170,8 @@ public class PreHoverPlugin extends Plugin
 	private List<Aimed> aimed;
 	private WorldPoint routeLanding;
 	private int routeArrivalTick;
+	/** What the arrival's first click was on. */
+	private ClickKey.Kind arrivalKind;
 	/** When the scene first showed after arrival; 0 until then. */
 	private long visibleSinceMs;
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
@@ -607,6 +615,9 @@ public class PreHoverPlugin extends Plugin
 		if (route != null)
 		{
 			routeArrivalTick = arrival.getTick();
+			arrivalKind = arrival.getTrigger().isEmpty() ? null : arrival.getTrigger().get(0).getKind();
+			Player player = client.getLocalPlayer();
+			arrivedOn = player == null ? null : player.getWorldLocation();
 		}
 	}
 
@@ -616,7 +627,7 @@ public class PreHoverPlugin extends Plugin
 		if (routeArrivalTick >= 0)
 		{
 			boolean clickedOn = !routes.getTracker().getPending().isEmpty()
-				&& routes.getTracker().getPendingClickTick() > routeArrivalTick;
+				&& routes.getTracker().getPendingClickTick() >= routeArrivalTick;
 			if (clickedOn || shownAfterArrival() || tick - routeArrivalTick > ROUTE_TIMEOUT_TICKS)
 			{
 				clearRoute();
@@ -634,7 +645,7 @@ public class PreHoverPlugin extends Plugin
 		}
 
 		RouteBook.Route next = routes.predict();
-		if (next == null || tick - routes.getTracker().getPendingClickTick() > ROUTE_TIMEOUT_TICKS)
+		if (next == null)
 		{
 			clearRoute();
 			return;
@@ -675,6 +686,7 @@ public class PreHoverPlugin extends Plugin
 		aimed = List.of();
 		routeLanding = null;
 		routeArrivalTick = -1;
+		arrivalKind = null;
 		visibleSinceMs = 0;
 		resetAim();
 	}
@@ -701,19 +713,43 @@ public class PreHoverPlugin extends Plugin
 		{
 			return List.of();
 		}
-		if (routeArrivalTick < 0)
+		boolean hop = shortHop();
+		if (routeArrivalTick < 0 && !hop)
 		{
 			predictBeforeArrival(client.getGameState() == GameState.LOADING);
 		}
 		else if (!sceneHidden())
 		{
-			// After arrival: the live clickbox.
+			// Landed, or on a hop that barely moves the camera: the live clickbox. Under way, see keepsPrediction.
+			CameraState now = routeArrivalTick >= 0 && routes.isArriving() && !hop ? SceneReader.camera(client) : null;
+			boolean there = now != null && standsOnLanding();
+			if (now != null && turnedSincePredicted(now) && (departure() != null || onLandingPlane()))
+			{
+				// Turned or tilted on the way: aim again for this camera, as before the transition. From where the
+				// player is drawn only on the landing plane: a climb's camera height is beyond the model.
+				predictBeforeArrival(false);
+				return shown();
+			}
 			for (Aimed a : aimed)
 			{
+				// Off the landing tile, keeping the prediction doesn't depend on the live box.
+				if (!there && keepsPrediction(a.lastShown, null, now, false))
+				{
+					continue;
+				}
 				Shape live = liveClickbox(a);
+				if (keepsPrediction(a.lastShown, live, now, there))
+				{
+					continue;
+				}
 				a.lastShown = live == null ? null : new Prediction(a.target, null, live, null, 1, null, null);
 			}
 		}
+		return shown();
+	}
+
+	private List<Prediction> shown()
+	{
 		List<Prediction> out = new ArrayList<>();
 		for (Aimed a : aimed)
 		{
@@ -725,14 +761,91 @@ public class PreHoverPlugin extends Plugin
 		return out;
 	}
 
+	private boolean turnedSincePredicted(CameraState now)
+	{
+		for (Aimed a : aimed)
+		{
+			if (a.lastShown != null && !a.lastShown.isLive() && !sameView(a.lastShown.getCamera(), now))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean onLandingPlane()
+	{
+		Player player = client.getLocalPlayer();
+		return player != null && routeLanding != null
+			&& player.getWorldLocation().getPlane() == routeLanding.getPlane();
+	}
+
 	/**
-	 * Whether the marker has stayed long enough since arriving. The scene stays black for a few ticks after some
-	 * arrivals; the marker is all the player sees then, so the time only starts once the scene shows.
+	 * Whether {@code shown}, predicted before the transition, still shows where its target ends up better than
+	 * {@code live} does: while the transition is under way ({@code now} is the camera then; null otherwise). Once the
+	 * player stands on the landing tile ({@code there}), until the live box covers it: the prediction is the part that
+	 * stays clickable while the camera catches up, so the highlight grows into the live box rather than jumping. Not
+	 * before: a tightrope's live box slides over it on the way. Not once the camera was turned, tilted or zoomed since:
+	 * it's aimed again then, or the live box shows.
+	 */
+	static boolean keepsPrediction(Prediction shown, Shape live, CameraState now, boolean there)
+	{
+		return now != null && shown != null && !shown.isLive() && sameView(shown.getCamera(), now)
+			&& (!there || live == null || covered(shown.getClickbox(), live) < COVERED_SHARE);
+	}
+
+	/** On the route's landing tile, and drawn there: the transition no longer moves the player. */
+	private boolean standsOnLanding()
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || routeLanding == null || !player.getWorldLocation().equals(routeLanding))
+		{
+			return false;
+		}
+		int[] offset = SceneReader.drawnOffset(client.getTopLevelWorldView(), player);
+		return offset != null && offset[0] == 0 && offset[1] == 0;
+	}
+
+	/** The share of {@code inner} that {@code outer} covers, sampled on a grid. */
+	static double covered(Shape inner, Shape outer)
+	{
+		Rectangle2D b = inner.getBounds2D();
+		double step = Math.max(1, Math.max(b.getWidth(), b.getHeight()) / COVER_SAMPLES);
+		int in = 0;
+		int both = 0;
+		for (double x = b.getMinX() + step / 2; x < b.getMaxX(); x += step)
+		{
+			for (double y = b.getMinY() + step / 2; y < b.getMaxY(); y += step)
+			{
+				if (inner.contains(x, y))
+				{
+					in++;
+					if (outer.contains(x, y))
+					{
+						both++;
+					}
+				}
+			}
+		}
+		return in == 0 ? 0 : (double) both / in;
+	}
+
+	private static boolean sameView(CameraState a, CameraState b)
+	{
+		return a.getPitch() == b.getPitch() && a.getYaw() == b.getYaw() && a.getScale() == b.getScale()
+			&& a.getViewportX() == b.getViewportX() && a.getViewportY() == b.getViewportY()
+			&& a.getViewportWidth() == b.getViewportWidth() && a.getViewportHeight() == b.getViewportHeight();
+	}
+
+	/**
+	 * Whether the marker has stayed long enough since landing. The scene stays black for a few ticks after some
+	 * arrivals; the marker is all the player sees then, so the time only starts once the scene shows. A drop off a
+	 * roof changes plane ticks before the player lands.
 	 */
 	private boolean shownAfterArrival()
 	{
 		long nowMs = System.currentTimeMillis();
-		if (sceneHidden())
+		if (sceneHidden() || routes.isArriving() || stillMoving())
 		{
 			visibleSinceMs = 0;
 		}
@@ -743,9 +856,39 @@ public class PreHoverPlugin extends Plugin
 		return visibleSinceMs > 0 && nowMs - visibleSinceMs >= config.showAfterArrival();
 	}
 
+	/**
+	 * The player is still drawn on the way to the tile they arrived on: a hop's animation outlasts its tick, and hops
+	 * clicked in quick succession play one after another.
+	 */
+	private boolean stillMoving()
+	{
+		Player player = client.getLocalPlayer();
+		if (player == null || !player.getWorldLocation().equals(arrivedOn))
+		{
+			return false;
+		}
+		int[] offset = SceneReader.drawnOffset(client.getTopLevelWorldView(), player);
+		return offset != null && (offset[0] != 0 || offset[1] != 0);
+	}
+
 	private boolean sceneHidden()
 	{
 		return fading || houseLoading || client.getGameState() == GameState.LOADING;
+	}
+
+	/**
+	 * A transition that lands in the loaded scene, on the same plane, within a tick of the click, such as a shortcut
+	 * over a boulder: there's no time to aim ahead, and the live clickbox follows the camera all the way there. A
+	 * tightrope moves the player on for ticks after its first step: that one is aimed ahead, as is one whose movement
+	 * wasn't measured yet.
+	 */
+	private boolean shortHop()
+	{
+		Player player = client.getLocalPlayer();
+		return route.getMoveTicks() != null && route.getTailTicks() + route.getMoveTicks() <= 1
+			&& routeLanding != null && player != null
+			&& routeLanding.getPlane() == player.getWorldLocation().getPlane()
+			&& SceneReader.local(client.getTopLevelWorldView(), routeLanding) != null;
 	}
 
 	private RoutePlan plan(RouteBook.Route r, Target t)
@@ -818,6 +961,12 @@ public class PreHoverPlugin extends Plugin
 		}
 		double tailMs = route.getTailTicks() * TICK_MS;
 		LocalPoint departure = departure();
+		if (routeArrivalTick >= 0 && departure == null)
+		{
+			// Under way from a tile out of the scene now (a teleport): the camera follows from where the player is.
+			LocalPoint drawn = player.getLocalLocation();
+			return new Lead(FocalPointModel.Approach.standingAt(drawn.getX(), drawn.getY()), 0, true);
+		}
 		if (departure != null)
 		{
 			// The camera settles on the tile the transition starts from while it plays. Predicting from there keeps
@@ -1042,12 +1191,13 @@ public class PreHoverPlugin extends Plugin
 	}
 
 	/**
-	 * Where it stays clickable through the camera's ease. A tile is too small to stay put while the camera moves a
-	 * tile or so, so it's shown where it settles.
+	 * Where it stays clickable through the camera's ease. When no part does (a jump down from a roof drops the camera
+	 * far), and always for a tile, too small to stay put while the camera moves a tile or so: where it settles.
 	 */
 	static Shape eased(List<CameraState> cameras, Function<CameraState, Shape> project, boolean tile)
 	{
-		return tile ? project.apply(cameras.get(cameras.size() - 1)) : Clickbox.overlap(cameras, project);
+		Shape overlap = tile ? null : Clickbox.overlap(cameras, project);
+		return overlap != null ? overlap : project.apply(cameras.get(cameras.size() - 1));
 	}
 
 	private static List<CameraState> easeCameras(DoubleFunction<CameraState> cameraAt)
@@ -1069,7 +1219,7 @@ public class PreHoverPlugin extends Plugin
 	{
 		Tile tile = route.getDeparture();
 		List<ClickKey> pending = routes.getTracker().getPending();
-		ClickKey.Kind kind = pending.isEmpty() ? null : pending.get(0).getKind();
+		ClickKey.Kind kind = routeArrivalTick >= 0 ? arrivalKind : pending.isEmpty() ? null : pending.get(0).getKind();
 		if (tile == null || kind != ClickKey.Kind.OBJECT && kind != ClickKey.Kind.NPC)
 		{
 			return null;

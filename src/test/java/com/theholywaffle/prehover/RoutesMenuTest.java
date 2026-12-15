@@ -176,13 +176,34 @@ public class RoutesMenuTest
 		assertEquals(Target.State.ON, t.getState());
 	}
 
+	@Test
+	public void whileATeleportWindsDownTheMenuIsForTheWayJustTaken()
+	{
+		com.theholywaffle.prehover.route.Tile here =
+			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE);
+		ClickKey cast = new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null);
+		ClickKey rub = new ClickKey(ClickKey.Kind.ITEM, 2552, "Rub", null);
+		com.theholywaffle.prehover.route.Destination byRing = routes.getBook().record(List.of(rub), null, null, here, 3);
+		byRing.setName("Ring of dueling");
+		routes.landed(new Arrival(List.of(cast), null, here, 0, Arrival.Reason.JUMP, 3, null, 0));
+		// Arrived by the ring, its animation still playing.
+		routes.arrived(new Arrival(List.of(rub), null, here, 10, Arrival.Reason.LOADING, 3, null, 0));
+
+		altarAt(10, 20);
+		examine(10, 20);
+		routes.menuOpened();
+		assertEquals("<col=ffff>Altar of the Occult<col=a0a0a0> (via Ring of dueling)", target(created.get(0)));
+		click(created.get(0));
+		assertEquals(byRing.getId(), routes.getBook().getTargets().get(0).getDestinationId());
+	}
+
 	/** Lands where the altar is, as after casting a teleport, and venerates it. */
 	private void arriveAndVenerate()
 	{
 		ClickKey cast = new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null);
 		com.theholywaffle.prehover.route.Tile landing =
 			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE);
-		routes.landed(new Arrival(List.of(cast), null, landing, 0, Arrival.Reason.JUMP, 3, null));
+		routes.landed(new Arrival(List.of(cast), null, landing, 0, Arrival.Reason.JUMP, 3, null, 0));
 		MenuEntry venerate = mock(MenuEntry.class);
 		when(venerate.getType()).thenReturn(MenuAction.GAME_OBJECT_FIRST_OPTION);
 		when(venerate.getIdentifier()).thenReturn(FORM);
@@ -371,7 +392,7 @@ public class RoutesMenuTest
 			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE);
 		for (int i = 0; i < 5; i++)
 		{
-			routes.landed(new Arrival(List.of(cast), null, landing, 0, Arrival.Reason.JUMP, 3, null));
+			routes.landed(new Arrival(List.of(cast), null, landing, 0, Arrival.Reason.JUMP, 3, null, 0));
 			MenuEntry walk = mock(MenuEntry.class);
 			when(walk.getType()).thenReturn(MenuAction.WALK);
 			when(walk.getOption()).thenReturn("Walk here");

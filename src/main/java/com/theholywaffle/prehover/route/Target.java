@@ -41,8 +41,11 @@ public class Target
 	State state;
 	List<ObjectSnapshot> objects = new ArrayList<>();
 	Style style = new Style();
-	/** A picture of the most recently seen form, as a PNG in Base64; null until it's been seen. */
-	String icon;
+	/**
+	 * A picture of the most recently seen form, as a PNG in Base64; null until it's been seen this session. Not
+	 * stored, to keep the routes small enough for the profile to sync.
+	 */
+	transient String icon;
 	/** IDs of the {@link TargetSet}s it's in. In none, it shows whichever sets are on. */
 	Set<Integer> sets = new LinkedHashSet<>();
 	/** For a suggestion: when it was made, in epoch ms, and its destination's arrivals then. */

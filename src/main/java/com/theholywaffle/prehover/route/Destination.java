@@ -20,8 +20,12 @@ public class Destination
 		int count;
 		/** Mean ticks from the last click or step to the arrival. */
 		double tailTicks;
+		/** Mean ticks from the arrival to the transition's last move of the player; null before it was measured. */
+		Double moveTicks;
 		/** Tile key the player stood on when the transition last moved them. */
 		String departure;
+		/** A menu to pick from was up for one of its arrivals, so a pick may have gone unseen there. */
+		boolean menuShown;
 		/** Tile key → arrivals by this trigger that landed there. */
 		Map<String, Integer> landings = new LinkedHashMap<>();
 		/**
@@ -29,24 +33,111 @@ public class Destination
 		 * the player got to where it starts. A POH's exit portal puts them back where they entered from.
 		 */
 		Map<String, Map<String, Integer>> landingsAfter = new LinkedHashMap<>();
+		/** The same, per tile key the player stood on when it moved them: a gap's jump lands in line with its start. */
+		Map<String, Map<String, Integer>> landingsFrom = new LinkedHashMap<>();
 
-		/**
-		 * Where this trigger lands after an arrival by {@code before}: its own landings when they show it's separate,
-		 * on tiles no arrival after anything else landed on. Otherwise all of them, so a random landing area isn't
-		 * narrowed down to the few tiles one way in happened to hit.
-		 */
+		/** Where this trigger lands after an arrival by {@code before}: {@link #apart}, else all its landings. */
 		public Map<String, Integer> landingsAfter(String before)
 		{
-			Map<String, Integer> own = before == null ? null : landingsAfter.get(before);
-			if (own == null || count(own) < SEPARATE_AFTER || landingsAfter.size() < 2)
+			Map<String, Integer> own = apart(landingsAfter, before);
+			return own == null ? landings : own;
+		}
+
+		/**
+		 * Where this trigger lands from where the player on {@code here} will start: {@link #shiftedFrom}, else the
+		 * start nearest {@code here} if it's the only one that near and its landings are {@link #apart}. Null
+		 * otherwise.
+		 */
+		public Map<String, Integer> landingsFrom(Tile here)
+		{
+			Map<String, Integer> shifted = shiftedFrom(here);
+			if (shifted != null)
 			{
-				return landings;
+				return shifted;
 			}
-			for (Map.Entry<String, Map<String, Integer>> e : landingsAfter.entrySet())
+			String nearest = null;
+			int best = Integer.MAX_VALUE;
+			for (String key : landingsFrom.keySet())
 			{
-				if (!e.getKey().equals(before) && !Collections.disjoint(e.getValue().keySet(), own.keySet()))
+				Tile start = Tile.parse(key);
+				int dx = start.getX() - here.getX();
+				int dy = start.getY() - here.getY();
+				int distance = start.getPlane() == here.getPlane() ? dx * dx + dy * dy : Integer.MAX_VALUE;
+				if (distance < best)
 				{
-					return landings;
+					nearest = key;
+					best = distance;
+				}
+				else if (distance == best)
+				{
+					nearest = null;
+				}
+			}
+			return nearest == null ? null : apart(landingsFrom, nearest);
+		}
+
+		/**
+		 * When 2 starts or more each landed on one tile, moved the same way from it (a gap's jump), and on the plane of
+		 * {@code here}: the landing from the start nearest {@code here} within the span they cover. Null otherwise.
+		 */
+		private Map<String, Integer> shiftedFrom(Tile here)
+		{
+			if (landingsFrom.size() < 2)
+			{
+				return null;
+			}
+			Tile offset = null;
+			int minX = Integer.MAX_VALUE;
+			int maxX = Integer.MIN_VALUE;
+			int minY = Integer.MAX_VALUE;
+			int maxY = Integer.MIN_VALUE;
+			int n = 0;
+			for (Map.Entry<String, Map<String, Integer>> e : landingsFrom.entrySet())
+			{
+				Tile start = Tile.parse(e.getKey());
+				if (e.getValue().size() != 1 || start.getPlane() != here.getPlane())
+				{
+					return null;
+				}
+				Tile to = Tile.parse(e.getValue().keySet().iterator().next());
+				Tile moved = new Tile(to.getX() - start.getX(), to.getY() - start.getY(),
+					to.getPlane() - start.getPlane());
+				if (offset != null && !offset.equals(moved))
+				{
+					return null;
+				}
+				offset = moved;
+				minX = Math.min(minX, start.getX());
+				maxX = Math.max(maxX, start.getX());
+				minY = Math.min(minY, start.getY());
+				maxY = Math.max(maxY, start.getY());
+				n += count(e.getValue());
+			}
+			int x = Math.max(minX, Math.min(maxX, here.getX()));
+			int y = Math.max(minY, Math.min(maxY, here.getY()));
+			Tile landing = new Tile(x + offset.getX(), y + offset.getY(), here.getPlane() + offset.getPlane());
+			Map<String, Integer> out = new LinkedHashMap<>();
+			out.put(landing.key(), n);
+			return out;
+		}
+
+		/**
+		 * The landings recorded under {@code key} when they show it's separate: enough of them, on tiles none
+		 * recorded under another key landed on. Null otherwise, so a random landing area isn't narrowed down to the
+		 * few tiles one way happened to hit.
+		 */
+		private static Map<String, Integer> apart(Map<String, Map<String, Integer>> byKey, String key)
+		{
+			Map<String, Integer> own = key == null ? null : byKey.get(key);
+			if (own == null || count(own) < SEPARATE_AFTER || byKey.size() < 2)
+			{
+				return null;
+			}
+			for (Map.Entry<String, Map<String, Integer>> e : byKey.entrySet())
+			{
+				if (!e.getKey().equals(key) && !Collections.disjoint(e.getValue().keySet(), own.keySet()))
+				{
+					return null;
 				}
 			}
 			return own;
@@ -61,8 +152,11 @@ public class Destination
 	/** The item or sprite (a spell) the way in was clicked on, to picture it by; 0 when none. */
 	int iconItemId;
 	int iconSpriteId;
-	/** The way in's scenery model rendered as a small PNG, in Base64. */
-	String icon;
+	/**
+	 * The way in's scenery model rendered as a small PNG, in Base64. Not stored: it's drawn again when the route is
+	 * used, and kept the routes small enough for the profile to sync.
+	 */
+	transient String icon;
 	/** Tile key → arrivals that landed there. */
 	Map<String, Integer> landings = new LinkedHashMap<>();
 	/** Trigger chain key → stats. */

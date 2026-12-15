@@ -326,30 +326,35 @@ public class ModelIconTest
 		when(click.getParam1()).thenReturn(51);
 		routes.clicked(new MenuOptionClicked(click));
 
+		int[] colours = source.colour3.clone();
 		Arrays.fill(source.colour3, -2);
 		when(view.getScene()).thenReturn(null);
 		routes.sceneLoading();
-		routes.landed(new Arrival(List.of(root), from, landing, 1, Arrival.Reason.LOADING, 1, null));
+		routes.landed(new Arrival(List.of(root), from, landing, 1, Arrival.Reason.LOADING, 1, null, 0));
 		assertNotNull(ModelIcon.read(saved.getIcon()));
 		ConfigManager restarted = mock(ConfigManager.class);
 		when(restarted.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY))
 			.thenReturn(gson.toJson(routes.getBook()));
 		routes = new Routes(client, mock(PreHoverConfig.class), restarted, gson, null, json -> { }, a -> { });
 		RouteBook copy = routes.getBook();
-		assertEquals(saved.getIcon(), copy.destination(saved.getId()).getIcon());
+		// Not stored, to keep the routes small enough for the profile to sync: drawn again when the route is used.
+		assertNull(copy.destination(saved.getId()).getIcon());
 
 		when(view.getScene()).thenReturn(scene);
+		System.arraycopy(colours, 0, source.colour3, 0, colours.length);
 		routes.clicked(new MenuOptionClicked(click));
-		routes.landed(new Arrival(List.of(root), from, landing, 2, Arrival.Reason.LOADING, 1, null));
-		assertEquals(saved.getIcon(), copy.destination(saved.getId()).getIcon());
+		routes.landed(new Arrival(List.of(root), from, landing, 2, Arrival.Reason.LOADING, 1, null, 0));
+		assertNotNull(ModelIcon.read(copy.destination(saved.getId()).getIcon()));
+		Arrays.fill(source.colour3, -2);
 
 		when(click.getOption()).thenReturn("Digsite");
 		routes.clicked(new MenuOptionClicked(click));
 		ClickKey digsite = new ClickKey(ClickKey.Kind.OBJECT, mountedPendant, "Digsite", from);
 		Tile digsiteLanding = new Tile(3342, 3445, 0);
-		routes.landed(new Arrival(List.of(digsite), from, digsiteLanding, 3, Arrival.Reason.LOADING, 1, null));
+		routes.landed(new Arrival(List.of(digsite), from, digsiteLanding, 3, Arrival.Reason.LOADING, 1, null, 0));
 		assertEquals(saved.getIcon(), copy.destinationFor(List.of(digsite), digsiteLanding).getIcon());
-		verify(pendant).getRenderable();
+		// Once per session: other destinations from the same object reuse the picture.
+		verify(pendant, times(2)).getRenderable();
 	}
 
 	@Test

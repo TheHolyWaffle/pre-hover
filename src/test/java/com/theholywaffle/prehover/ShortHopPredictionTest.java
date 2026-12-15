@@ -1,0 +1,297 @@
+package com.theholywaffle.prehover;
+
+import com.google.gson.Gson;
+import com.google.inject.Guice;
+import com.theholywaffle.prehover.route.ClickKey;
+import com.theholywaffle.prehover.route.Destination;
+import com.theholywaffle.prehover.route.ObjectSnapshot;
+import com.theholywaffle.prehover.route.RouteBook;
+import com.theholywaffle.prehover.route.Tile;
+import java.awt.Rectangle;
+import java.util.Collections;
+import java.util.List;
+import net.runelite.api.ActorSpotAnim;
+import net.runelite.api.Client;
+import net.runelite.api.CollisionData;
+import net.runelite.api.CollisionDataFlag;
+import net.runelite.api.Constants;
+import net.runelite.api.GameObject;
+import net.runelite.api.GameState;
+import net.runelite.api.IterableHashTable;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
+import net.runelite.api.Perspective;
+import net.runelite.api.Player;
+import net.runelite.api.Scene;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.AnimationChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.chat.ChatMessageManager;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.game.SpriteManager;
+import net.runelite.client.input.KeyManager;
+import net.runelite.client.ui.ClientToolbar;
+import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
+import net.runelite.client.ui.overlay.OverlayManager;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** Crossing a boulder whose target is already on screen: the live clickbox from the click on, not a predicted one. */
+public class ShortHopPredictionTest
+{
+	private static final int BASE_X = 2800;
+	private static final int BASE_Y = 3888;
+	private static final int BOULDER = 33312;
+	private static final int FIRE = 3769;
+	private static final Tile WEST = new Tile(2850, 3936, 0);
+	private static final Tile EAST = new Tile(2852, 3936, 0);
+	private static final Tile FIRE_TILE = new Tile(2856, 3935, 0);
+
+	private final Client client = mock(Client.class);
+	private final ConfigManager configManager = mock(ConfigManager.class);
+	private final Gson gson = new Gson();
+	private final PreHoverConfig config = mock(PreHoverConfig.class);
+
+	private final Rectangle live = new Rectangle(441, 215, 39, 53);
+	private final Player player = mock(Player.class);
+	private WorldView view;
+	private PreHoverPlugin plugin;
+	private EventBus events;
+
+	@Before
+	public void setUp()
+	{
+		view = Fixtures.worldView(client, BASE_X, BASE_Y, 0);
+		Scene scene = mock(Scene.class);
+		net.runelite.api.Tile[][][] tiles = new net.runelite.api.Tile[Constants.MAX_Z][Constants.SCENE_SIZE][Constants.SCENE_SIZE];
+		when(scene.getTiles()).thenReturn(tiles);
+		when(view.getScene()).thenReturn(scene);
+		GameObject fire = mock(GameObject.class);
+		when(fire.getId()).thenReturn(FIRE);
+		when(fire.getClickbox()).thenReturn(live);
+		LocalPoint fireAt = LocalPoint.fromScene(FIRE_TILE.getX() - BASE_X, FIRE_TILE.getY() - BASE_Y, view);
+		when(fire.getLocalLocation()).thenReturn(fireAt);
+		net.runelite.api.Tile tile = mock(net.runelite.api.Tile.class);
+		when(tile.getGameObjects()).thenReturn(new GameObject[]{fire});
+		tiles[0][FIRE_TILE.getX() - BASE_X][FIRE_TILE.getY() - BASE_Y] = tile;
+		int[][] flags = new int[Constants.SCENE_SIZE][Constants.SCENE_SIZE];
+		flags[2851 - BASE_X][3936 - BASE_Y] = CollisionDataFlag.BLOCK_MOVEMENT_OBJECT;
+		CollisionData collision = mock(CollisionData.class);
+		when(collision.getFlags()).thenReturn(flags);
+		when(view.getCollisionMaps()).thenReturn(new CollisionData[]{collision, null, null, null});
+
+		ClickKey cross = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
+		RouteBook book = new RouteBook();
+		Destination east = book.record(List.of(cross), null, WEST, EAST, 0, 0, true);
+		book.addManual(east, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
+		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(gson.toJson(book));
+
+		when(client.getLocalPlayer()).thenReturn(player);
+		standAt(WEST, 0);
+		plugin = startPlugin();
+		events = new EventBus(error -> { throw new AssertionError(error); });
+		events.register(plugin);
+	}
+
+	@After
+	public void tearDown()
+	{
+		events.unregister(plugin);
+		plugin.shutDown();
+	}
+
+	@Test
+	public void aHopDrawsTheTargetsLiveClickboxBeforeLanding()
+	{
+		events.post(crossClick());
+		List<Prediction> predictions = plugin.predict();
+		assertEquals(1, predictions.size());
+		assertTrue(predictions.get(0).isLive());
+		assertEquals(live, predictions.get(0).getClickbox());
+	}
+
+	@Test
+	public void theMarkerStaysWhileThePlayerIsStillHopping()
+	{
+		tick(1);
+		events.post(crossClick());
+		standAt(EAST, -Perspective.LOCAL_TILE_SIZE);
+		tick(2);
+		// "Show after arrival" is 0, yet the hop is still drawn between the tiles.
+		assertEquals(1, plugin.predict().size());
+
+		standAt(EAST, 0);
+		tick(3);
+		assertTrue(plugin.predict().isEmpty());
+	}
+
+	@Test
+	public void theMarkerWaitsForQueuedHopsButNotForWalkingOff()
+	{
+		tick(1);
+		events.post(crossClick());
+		standAt(EAST, -2 * Perspective.LOCAL_TILE_SIZE);
+		tick(2);
+		// Hops clicked in quick succession play one after another, well after their ticks.
+		for (int t = 3; t <= 8; t++)
+		{
+			tick(t);
+		}
+		assertEquals(1, plugin.predict().size());
+
+		standAt(new Tile(EAST.getX(), EAST.getY() + 1, 0), -Perspective.LOCAL_TILE_SIZE);
+		tick(9);
+		assertTrue(plugin.predict().isEmpty());
+	}
+
+	@Test
+	public void aCrossingThatMovesThePlayerOnForTicksIsAimedAheadNotDrawnLive()
+	{
+		// As a tightrope: its first long step comes a tick after the click, then it walks the player on for ticks.
+		restartWith(1, 6);
+
+		events.post(crossClick());
+		assertTrue(plugin.predict().stream().noneMatch(Prediction::isLive));
+	}
+
+	@Test
+	public void aCrossingShowsTheLiveBoxOnceLanded()
+	{
+		when(config.showAfterArrival()).thenReturn(5000);
+		restartWith(1, 6);
+		tick(1);
+		events.post(crossClick());
+		standAt(EAST, -2 * Perspective.LOCAL_TILE_SIZE);
+		tick(2);
+		tick(3);
+		standAt(EAST, 0);
+		tick(4);
+		tick(5);
+		List<Prediction> landed = plugin.predict();
+		assertEquals(1, landed.size());
+		assertTrue(landed.get(0).isLive());
+		assertEquals(live, landed.get(0).getClickbox());
+	}
+
+	@Test
+	public void aCrossingWhoseMovementWasNeverMeasuredIsAimedAhead()
+	{
+		// Learned before the movement was measured, or stored by a version that didn't keep it: maybe a tightrope.
+		restartWith(0, null);
+		events.post(crossClick());
+		assertTrue(plugin.predict().stream().noneMatch(Prediction::isLive));
+	}
+
+	@Test
+	public void theMarkerStaysUntilTheTransitionHasLanded()
+	{
+		tick(1);
+		events.post(crossClick());
+		standAt(EAST, 0);
+		// A drop off a roof: on the landing tile, drawn there, while its animation still plays.
+		when(player.getAnimation()).thenReturn(2588);
+		@SuppressWarnings("unchecked")
+		IterableHashTable<ActorSpotAnim> none = mock(IterableHashTable.class);
+		when(none.iterator()).thenReturn(Collections.emptyIterator());
+		when(player.getSpotAnims()).thenReturn(none);
+		events.post(animationChanged());
+		tick(2);
+		tick(3);
+		assertEquals(1, plugin.predict().size());
+
+		when(player.getAnimation()).thenReturn(-1);
+		events.post(animationChanged());
+		tick(4);
+		tick(5);
+		assertTrue(plugin.predict().isEmpty());
+	}
+
+	/** Restarts the plugin with the boulder's route learned as taking {@code tailTicks} and {@code moveTicks}. */
+	private void restartWith(int tailTicks, Integer moveTicks)
+	{
+		RouteBook book = new RouteBook();
+		ClickKey rope = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
+		Destination far = book.record(List.of(rope), null, WEST, EAST, tailTicks, moveTicks, true);
+		book.addManual(far, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
+		String json = gson.toJson(book);
+		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(json);
+		events.unregister(plugin);
+		plugin.shutDown();
+		plugin = startPlugin();
+		events.register(plugin);
+	}
+
+	private AnimationChanged animationChanged()
+	{
+		AnimationChanged e = new AnimationChanged();
+		e.setActor(player);
+		return e;
+	}
+
+	/** On {@code tile}, drawn {@code behind} local units west of it. */
+	private void standAt(Tile tile, int behind)
+	{
+		WorldPoint world = new WorldPoint(tile.getX(), tile.getY(), 0);
+		LocalPoint centre = LocalPoint.fromScene(tile.getX() - BASE_X, tile.getY() - BASE_Y, view);
+		LocalPoint drawn = new LocalPoint(centre.getX() + behind, centre.getY(), view);
+		when(player.getWorldLocation()).thenReturn(world);
+		when(player.getLocalLocation()).thenReturn(drawn);
+	}
+
+	private void tick(int tick)
+	{
+		when(client.getTickCount()).thenReturn(tick);
+		events.post(new GameTick());
+	}
+
+	private static MenuOptionClicked crossClick()
+	{
+		MenuEntry click = mock(MenuEntry.class);
+		when(click.getType()).thenReturn(MenuAction.GAME_OBJECT_FIRST_OPTION);
+		when(click.getIdentifier()).thenReturn(BOULDER);
+		when(click.getOption()).thenReturn("Cross");
+		when(click.getTarget()).thenReturn("Little boulder");
+		when(click.getParam0()).thenReturn(2851 - BASE_X);
+		when(click.getParam1()).thenReturn(3936 - BASE_Y);
+		return new MenuOptionClicked(click);
+	}
+
+	private PreHoverPlugin startPlugin()
+	{
+		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
+		when(client.getCameraFpPitch()).thenReturn(0.7f);
+		when(client.getScale()).thenReturn(512);
+		when(client.getViewportWidth()).thenReturn(800);
+		when(client.getViewportHeight()).thenReturn(600);
+		PreHoverPlugin plugin = new PreHoverPlugin();
+		Guice.createInjector(binder ->
+		{
+			binder.bind(Client.class).toProvider(() -> client);
+			binder.bind(ConfigManager.class).toProvider(() -> configManager);
+			binder.bind(Gson.class).toInstance(gson);
+			binder.bind(PreHoverConfig.class).toInstance(config);
+			binder.bind(OverlayManager.class).toProvider(() -> mock(OverlayManager.class));
+			binder.bind(PreHoverOverlay.class).toProvider(() -> mock(PreHoverOverlay.class));
+			binder.bind(ChatMessageManager.class).toProvider(() -> mock(ChatMessageManager.class));
+			binder.bind(ClientToolbar.class).toProvider(() -> mock(ClientToolbar.class));
+			binder.bind(ClientThread.class).toProvider(() -> mock(ClientThread.class));
+			binder.bind(KeyManager.class).toProvider(() -> mock(KeyManager.class));
+			binder.bind(ItemManager.class).toProvider(() -> mock(ItemManager.class));
+			binder.bind(SpriteManager.class).toProvider(() -> mock(SpriteManager.class));
+			binder.bind(ColorPickerManager.class).toProvider(() -> mock(ColorPickerManager.class));
+		}).injectMembers(plugin);
+		plugin.startUp();
+		return plugin;
+	}
+}

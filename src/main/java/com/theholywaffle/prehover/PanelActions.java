@@ -54,6 +54,18 @@ final class PanelActions implements PreHoverPanel.Actions
 	void refresh(String routesJson)
 	{
 		RouteBook copy = gson.fromJson(routesJson, RouteBook.class);
+		// Pictures aren't stored, so the JSON has none.
+		RouteBook live = routes.getBook();
+		for (Destination d : copy.getDestinations())
+		{
+			Destination own = live.destination(d.getId());
+			d.setIcon(own == null ? null : own.getIcon());
+		}
+		for (Target t : copy.getTargets())
+		{
+			Target own = live.target(t.getId());
+			t.setIcon(own == null ? null : own.getIcon());
+		}
 		Map<String, Image> pictures = icons.apply(copy);
 		boolean unseen = copy.hasUnseenSuggestions();
 		Integer last = routes.lastDestinationId();

@@ -42,8 +42,17 @@ public class CameraOverlapTest
 	public void aTileShowsWhereItSettles()
 	{
 		List<CameraState> ease = List.of(start, partway, settled);
+		Function<CameraState, Shape> big = c -> new Rectangle((int) c.getX(), 0, 20, 20);
+		assertEquals(new Rectangle(10, 0, 20, 20), PreHoverPlugin.eased(ease, big, true).getBounds());
+		assertEquals(new Rectangle(10, 0, 10, 20), PreHoverPlugin.eased(ease, big, false).getBounds());
+	}
+
+	@Test
+	public void anObjectThatNoSpotHoldsThroughTheEaseShowsWhereItSettles()
+	{
+		// A jump down from a roof: the camera drops so far that the far-off target moves past itself.
+		List<CameraState> ease = List.of(start, partway, settled);
 		Function<CameraState, Shape> small = c -> new Rectangle((int) c.getX(), 0, 5, 5);
-		assertNull(PreHoverPlugin.eased(ease, small, false));
-		assertEquals(new Rectangle(10, 0, 5, 5), PreHoverPlugin.eased(ease, small, true).getBounds());
+		assertEquals(new Rectangle(10, 0, 5, 5), PreHoverPlugin.eased(ease, small, false).getBounds());
 	}
 }
