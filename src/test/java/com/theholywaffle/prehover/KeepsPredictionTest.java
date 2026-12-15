@@ -20,40 +20,41 @@ public class KeepsPredictionTest
 	public void underWayThePredictionStaysUntilTheLiveBoxCoversIt()
 	{
 		// The Seers' wall: plane 1, then the roof two ticks later, the camera still below.
-		assertTrue(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(100, 300, 40, 40), climbing, false));
+		assertTrue(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(100, 300, 40, 40), climbing, false, false));
 		// On the roof, the camera half way there.
-		assertTrue(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(120, 100, 60, 40), climbing, true));
+		assertTrue(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(120, 100, 60, 40), climbing, true, false));
 		// The camera caught up: the live box holds the part that was clickable all along, and more.
-		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(98, 95, 90, 50), climbing, true));
+		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(98, 95, 90, 50), climbing, true, false));
 	}
 
 	@Test
 	public void aLiveBoxSlidingOverThePredictionOnTheWayDoesNotTakeOver()
 	{
 		// Mid-tightrope, the live box passes over where the target ends up.
-		assertTrue(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(98, 95, 90, 50), climbing, false));
+		assertTrue(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(98, 95, 90, 50), climbing, false, false));
 	}
 
 	@Test
 	public void turningTheCameraUnderWayShowsTheLiveBox()
 	{
 		CameraState turned = new CameraState(6400, 6600, -1970, 0.82f, 2.0f, 385, 0, 0, 819, 711);
-		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(100, 300, 40, 40), turned, true));
+		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(100, 300, 40, 40), turned, true, false));
 	}
 
 	@Test
 	public void landedOrNothingPredictedShowsTheLiveBox()
 	{
-		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(100, 300, 40, 40), null, true));
-		assertFalse(PreHoverPlugin.keepsPrediction(null, new Rectangle(100, 300, 40, 40), before, true));
+		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(100, 300, 40, 40), null, true, false));
+		assertFalse(PreHoverPlugin.keepsPrediction(null, new Rectangle(100, 300, 40, 40), before, true, false));
 	}
 
 	@Test
-	public void aPredictionTakesAClickWhileTheLiveBoxCoversIt()
+	public void onceClicksWorkTheLiveBoxShowsTheWholeObject()
 	{
-		// Off a tightrope, the camera still easing: the live box slides but still holds the aim.
-		assertTrue(PreHoverPlugin.clickable(predicted, new Rectangle(95, 98, 60, 44)));
-		// Slid off it.
-		assertFalse(PreHoverPlugin.clickable(predicted, new Rectangle(125, 98, 60, 44)));
+		// Off a tightrope the kept part holds a thin strip of the gap; a click hits all of the live box then.
+		assertTrue(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(95, 98, 60, 44), climbing, false, false));
+		assertFalse(PreHoverPlugin.keepsPrediction(predicted, new Rectangle(95, 98, 60, 44), climbing, false, true));
+		// Nothing live to show yet: keep the prediction.
+		assertTrue(PreHoverPlugin.keepsPrediction(predicted, null, climbing, false, true));
 	}
 }

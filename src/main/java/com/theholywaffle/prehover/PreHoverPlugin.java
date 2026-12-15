@@ -813,18 +813,12 @@ public class PreHoverPlugin extends Plugin
 			for (Aimed a : aimed)
 			{
 				// Off the landing tile, keeping the prediction doesn't depend on the live box.
-				if (!there && !free && keepsPrediction(a.lastShown, null, now, false))
+				if (!there && !free && keepsPrediction(a.lastShown, null, now, false, false))
 				{
 					continue;
 				}
 				Shape live = liveClickbox(a);
-				// Once clicks work, the prediction stays while a click on it works, as the camera eases.
-				if (keepsPrediction(a.lastShown, live, now, there)
-					&& (!free || live == null || clickable(a.lastShown, live)))
-				{
-					a.lastShown = a.lastShown.withClickable(free && live != null);
-				}
-				else
+				if (!keepsPrediction(a.lastShown, live, now, there, free))
 				{
 					a.lastShown = live == null ? null
 						: new Prediction(a.target, null, live, null, 1, null, null, false, free);
@@ -845,12 +839,6 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		return out;
-	}
-
-	/** A click on {@code shown} hits the target: the live clickbox covers it. */
-	static boolean clickable(Prediction shown, Shape live)
-	{
-		return covered(shown.getOutline() != null ? shown.getOutline() : shown.getClickbox(), live) >= COVERED_SHARE;
 	}
 
 	private boolean turnedSincePredicted(CameraState now)
@@ -878,11 +866,13 @@ public class PreHoverPlugin extends Plugin
 	 * player stands on the landing tile ({@code there}), until the live box covers it: the prediction is the part that
 	 * stays clickable while the camera catches up, so the highlight grows into the live box rather than jumping. Not
 	 * before: a tightrope's live box slides over it on the way. Not once the camera was turned, tilted or zoomed since:
-	 * it's aimed again then, or the live box shows.
+	 * it's aimed again then, or the live box shows. Not once clicks work ({@code free}): what a click hits then is the
+	 * live box, which the prediction grows into.
 	 */
-	static boolean keepsPrediction(Prediction shown, Shape live, CameraState now, boolean there)
+	static boolean keepsPrediction(Prediction shown, Shape live, CameraState now, boolean there, boolean free)
 	{
 		return now != null && shown != null && !shown.isLive() && sameView(shown.getCamera(), now)
+			&& !(free && live != null)
 			&& (!there || live == null || covered(shown.getClickbox(), live) < COVERED_SHARE);
 	}
 

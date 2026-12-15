@@ -185,6 +185,26 @@ public class ShortHopPredictionTest
 	}
 
 	@Test
+	public void onceClicksWorkTheWholeLiveClickboxGlowsWhileThePlayerIsStillDrawnOnTheWay()
+	{
+		// As off a tightrope: the game takes clicks as the last step lands, the player still drawn sliding on.
+		when(config.showAfterArrival()).thenReturn(5000);
+		restartWith(1, 6);
+		tick(1);
+		events.post(crossClick());
+		standAt(EAST, -2 * Perspective.LOCAL_TILE_SIZE);
+		tick(2);
+		assertTrue(plugin.predict().stream().noneMatch(Prediction::isClickable));
+
+		tick(3);
+		List<Prediction> free = plugin.predict();
+		assertEquals(1, free.size());
+		assertTrue(free.get(0).isLive());
+		assertEquals(live, free.get(0).getClickbox());
+		assertTrue(free.get(0).isClickable());
+	}
+
+	@Test
 	public void aCrossingWhoseMovementWasNeverMeasuredIsAimedAhead()
 	{
 		// Learned before the movement was measured, or stored by a version that didn't keep it: maybe a tightrope.

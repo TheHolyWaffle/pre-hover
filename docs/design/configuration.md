@@ -125,8 +125,9 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
   by the first, midpoint and settled camera views. When those views don't overlap (a jump down from a roof drops the camera far), it's shown where the camera settles.
   Above 0, the highlight gets a white glow once a click on it would work and hit the object, whether or not the
   cursor is already on it: the game takes clicks again (see "Free" in
-  [triggers-and-destinations.md](triggers-and-destinations.md)) and the live clickbox covers 90% of what's drawn. The
-  prediction stays put while the live box covers it as the camera eases, else the live box shows. A prediction
+  [triggers-and-destinations.md](triggers-and-destinations.md)) and the live clickbox covers 90% of what's drawn. From
+  then on the live clickbox shows, glowing: the kept prediction lies within it then, so the highlight grows into the
+  whole object. A prediction
   with a dashed edge has no part that stays clickable through the ease: it's where the target is at one moment only
   (as clicks start to work, else once the camera settles).
   A tile, too small to stay put while the camera eases, is shown where it settles.
