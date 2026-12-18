@@ -1,0 +1,90 @@
+---
+name: hub-release
+description: Release a new version of Pre-Hover to the RuneLite Plugin Hub. Use when asked to publish, release, ship or update the plugin on the Hub: it covers the pre-release checks, the player-facing changelog, the plugin-hub manifest PR and seeing it through to merge.
+---
+
+# Releasing Pre-Hover to the Plugin Hub
+
+The Hub builds whatever commit `plugins/pre-hover` in
+[runelite/plugin-hub](https://github.com/runelite/plugin-hub) names. A release is a PR there that moves its `commit=`
+line to a newer commit of this repo's `main`. There is no version number to bump and no built-in changelog: players
+reach this repo through the "?" button next to the plugin, so `CHANGELOG.md` (linked from the README) and the PR
+description are the only release notes.
+
+## 1. Find what's unreleased
+
+The fork lives at `~/dev/plugin-hub` (`origin` = `TheHolyWaffle/plugin-hub`, `upstream` = `runelite/plugin-hub`).
+If it's missing, `gh repo clone TheHolyWaffle/plugin-hub ~/dev/plugin-hub` (adds `upstream`).
+
+```sh
+git -C ~/dev/plugin-hub fetch -q upstream
+git -C ~/dev/plugin-hub show upstream/master:plugins/pre-hover   # commit= is what players have
+gh pr list -R runelite/plugin-hub --author @me --state open      # an update still open? update it, don't open another
+git log --format='%h %s%n%b' <published>..main                     # what changed since
+```
+
+`main` must be clean and pushed. Nothing since the published commit means nothing to release.
+
+## 2. Check the build like a reviewer would
+
+- Build with JDK 11 (see `docs/agents/build-and-run.md`): `JAVA_HOME=$(/usr/libexec/java_home -v 11) ./gradlew build`.
+- Look for deprecation warnings: put
+  `allprojects { tasks.withType(JavaCompile).configureEach { options.compilerArgs << "-Xlint:deprecation" } }` in an
+  init script in the scratchpad and run `./gradlew compileJava --rerun-tasks -I <script>`. Fix any in `src/main` in a
+  commit of its own before releasing (2026-12-15: `LocalPoint.isInScene` → `WorldView.contains`).
+- Read the diff since the published commit against `docs/agents/hub-restrictions.md`, `file-io.md` (all file access
+  through `Filepath`, `Filepath.Chooser` for dialogs), `http-json.md`, `resources.md` and `build.gradle` (new
+  dependencies need extra review). Anything new of that kind must be named in the PR description (step 4).
+
+## 3. Write the changelog for players
+
+Add a section at the top of `CHANGELOG.md`, dated like `## December 15, 2026`, with `### New`, `### Changed` and
+`### Fixed` as needed.
+
+- Write for players, not developers: what they see or can now do, where to find it (setting name, side panel tab,
+  menu entry), and whether it's off by default. No class names, no internal refactors, tests or docs.
+- Only claim what the `src/main` diff shows. New test fixtures or replay recordings can be regression tests of
+  behaviour that didn't change: if you can't confirm a change in the code, leave the line out.
+- Keep the README's feature list in step with new features. Links in the README must be absolute
+  (`https://github.com/TheHolyWaffle/pre-hover/blob/main/...`): runelite.net renders it, and relative links break there.
+- Commit as `Changelog for the <Month D> update` and push `main`. The commit the Hub gets must be on `origin`.
+
+## 4. Open the plugin-hub PR
+
+```sh
+SHA=$(git rev-parse HEAD)   # full 40 characters, already pushed
+cd ~/dev/plugin-hub
+git checkout -q -b pre-hover-$(date +%F) upstream/master
+sed -i '' "s/^commit=.*/commit=$SHA/" plugins/pre-hover
+git diff                    # exactly one line changes
+git commit -qam "Update Pre-Hover"
+git push -q -u origin pre-hover-$(date +%F)
+gh pr create -R runelite/plugin-hub --base master --head TheHolyWaffle:pre-hover-$(date +%F) \
+  --title "Update Pre-Hover" --body-file <scratchpad>/body.md
+```
+
+It's a cross-repo PR from the fork, so use `gh`, then link it to the thread. The body:
+
+```
+Updates Pre-Hover. Changelog: https://github.com/TheHolyWaffle/pre-hover/blob/main/CHANGELOG.md
+
+New:
+- <one line per changelog item, shorter than the changelog>
+
+Fixed:
+- ...
+
+<one line for the reviewer on what the plugin touches, kept true: e.g. "Still only an overlay plus client-only menu
+entries. No new dependencies or HTTP calls." Name anything new: file I/O and what it writes, sounds, dialogs.>
+
+Generated-by: Claude Code
+```
+
+The `Generated-by` footer is required (`docs/agents/submitting.md`).
+
+## 5. See it through
+
+Watch the PR until it merges. The `runelite-github-app` comment (`<!-- rlphc -->`, a compare link between the two
+commits) is automatic and needs nothing. For a reviewer's request: fix it in this repo, push `main`, then move the
+same branch's `commit=` to the new SHA and push; don't open a second PR. Once merged, players get the update the next
+time the Hub refreshes.
