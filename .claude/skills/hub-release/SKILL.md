@@ -79,8 +79,9 @@ New:
 Fixed:
 - ...
 
-<one line for the reviewer on what the plugin touches, kept true: e.g. "Still only an overlay plus client-only menu
-entries. No new dependencies or HTTP calls." Name anything new: file I/O and what it writes, sounds, dialogs.>
+<only if this update adds something a reviewer checks: name it, e.g. new file I/O and what it writes, sounds,
+dialogs, a dependency. Leave the section out otherwise. Never restate what hasn't changed ("still no new dependencies
+or HTTP calls", "menu entries are client-only"): it's noise to the reviewer.>
 
 Generated-by: Claude Code
 ```
