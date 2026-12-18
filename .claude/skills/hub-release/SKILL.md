@@ -35,6 +35,11 @@ git log --format='%h %s%n%b' <published>..main                     # what change
 - Read the diff since the published commit against `docs/agents/hub-restrictions.md`, `file-io.md` (all file access
   through `Filepath`, `Filepath.Chooser` for dialogs), `http-json.md`, `resources.md` and `build.gradle` (new
   dependencies need extra review). Anything new of that kind must be named in the PR description (step 4).
+- The Hub's API scan (a `runelite-github-app` comment starting `<!-- RL CHECKS -->`) rejects classes RuneLite wraps,
+  even when the build check passes. Known: any `javax.sound` use other than the exceptions `AudioPlayer.play` throws
+  → `net.runelite.client.audio.AudioPlayer` (2026-12-18: a WAV header check through `AudioSystem` had to become a
+  hand-written RIFF parser). Grep the diff for `javax.sound`, `java.io.File`, `java.nio.file.Files`, `JFileChooser`
+  and `HttpURLConnection` before opening the PR.
 
 ## 3. Write the changelog for players
 
@@ -85,6 +90,7 @@ The `Generated-by` footer is required (`docs/agents/submitting.md`).
 ## 5. See it through
 
 Watch the PR until it merges. The `runelite-github-app` comment (`<!-- rlphc -->`, a compare link between the two
-commits) is automatic and needs nothing. For a reviewer's request: fix it in this repo, push `main`, then move the
+commits) is automatic and needs nothing. Its `<!-- RL CHECKS -->` comment lists API uses to fix: fix them like a
+reviewer's request, and the scan runs again on the push. For a reviewer's request: fix it in this repo, push `main`, then move the
 same branch's `commit=` to the new SHA and push; don't open a second PR. Once merged, players get the update the next
 time the Hub refreshes.
