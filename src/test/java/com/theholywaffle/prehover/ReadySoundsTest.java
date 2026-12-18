@@ -4,6 +4,10 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.sound.sampled.AudioFileFormat;
 import javax.sound.sampled.AudioFormat;
@@ -76,6 +80,55 @@ public class ReadySoundsTest
 			ReadySounds.MAX_CUSTOM_SECONDS + 1)).contains("seconds"));
 		assertTrue(ReadySounds.unplayable(wav(new AudioFormat(AudioFormat.Encoding.PCM_FLOAT, 8000, 32, 1, 4, 8000,
 			false), 1)).contains("16-bit"));
+	}
+
+	@Test
+	public void theHeaderIsReadPastOtherChunksAndExtensiblePcm() throws Exception
+	{
+		// 1 s of 16-bit mono at 8 kHz after a LIST chunk of odd length, which RIFF pads to even.
+		assertNull(ReadySounds.unplayable(rawWav(1, 16, 16000, true, false)));
+		assertNull(ReadySounds.unplayable(rawWav(0xFFFE, 16, 16000, false, true)));
+		assertTrue(ReadySounds.unplayable(rawWav(0xFFFE, 16, 16000 * (ReadySounds.MAX_CUSTOM_SECONDS + 1), false, true))
+			.contains("seconds"));
+		// IEEE float.
+		assertTrue(ReadySounds.unplayable(rawWav(3, 32, 16000, false, false)).contains("16-bit"));
+		byte[] whole = readAll(rawWav(1, 16, 16000, true, false));
+		assertTrue(ReadySounds.unplayable(new ByteArrayInputStream(Arrays.copyOf(whole, 30))).contains("WAV"));
+		assertTrue(ReadySounds.unplayable(new ByteArrayInputStream(new byte[0])).contains("WAV"));
+	}
+
+	/** A mono 8 kHz WAV's header and {@code dataBytes} of silence, written by hand. */
+	private static InputStream rawWav(int encoding, int bits, int dataBytes, boolean listChunk, boolean extensible)
+	{
+		int fmtSize = extensible ? 40 : 16;
+		ByteBuffer b = ByteBuffer.allocate(12 + 8 + fmtSize + (listChunk ? 8 + 4 : 0) + 8 + dataBytes)
+			.order(ByteOrder.LITTLE_ENDIAN);
+		b.put("RIFF".getBytes(StandardCharsets.US_ASCII)).putInt(b.capacity() - 8).put("WAVE".getBytes(StandardCharsets.US_ASCII));
+		b.put("fmt ".getBytes(StandardCharsets.US_ASCII)).putInt(fmtSize);
+		int frame = bits / 8;
+		b.putShort((short) encoding).putShort((short) 1).putInt(8000).putInt(8000 * frame).putShort((short) frame)
+			.putShort((short) bits);
+		if (extensible)
+		{
+			b.putShort((short) 22).putShort((short) bits).putInt(0).putShort((short) 1).put(new byte[14]);
+		}
+		if (listChunk)
+		{
+			b.put("LIST".getBytes(StandardCharsets.US_ASCII)).putInt(3).put(new byte[4]);
+		}
+		b.put("data".getBytes(StandardCharsets.US_ASCII)).putInt(dataBytes);
+		return new ByteArrayInputStream(b.array());
+	}
+
+	private static byte[] readAll(InputStream in) throws Exception
+	{
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		byte[] buf = new byte[8192];
+		for (int n; (n = in.read(buf)) > 0; )
+		{
+			out.write(buf, 0, n);
+		}
+		return out.toByteArray();
 	}
 
 	/** {@code seconds} of silence in {@code format}, as a WAV file. */

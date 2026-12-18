@@ -2,16 +2,16 @@ package com.theholywaffle.prehover;
 
 import java.awt.Component;
 import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioInputStream;
-import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.UnsupportedAudioFileException;
 import javax.swing.JOptionPane;
@@ -33,6 +33,8 @@ class ReadySounds
 	/** A custom sound plays whole, loaded into memory: keep it short. */
 	static final int MAX_CUSTOM_SECONDS = 5;
 	private static final String CUSTOM_FILE = "custom-sound.wav";
+	private static final int WAVE_FORMAT_PCM = 1;
+	private static final int WAVE_FORMAT_EXTENSIBLE = 0xFFFE;
 
 	private final Client client;
 	private final AudioPlayer audioPlayer;
@@ -203,27 +205,109 @@ class ReadySounds
 		}
 	}
 
-	/** Why Pre-Hover can't use {@code in} as its custom sound; null when it can. */
+	/**
+	 * Why Pre-Hover can't use {@code in} as its custom sound; null when it can. Reads the WAV's own header: the Plugin
+	 * Hub allows sound only through {@link AudioPlayer}, which can't say what a file holds before it plays it.
+	 */
 	static String unplayable(InputStream in) throws IOException
 	{
-		try (AudioInputStream audio = AudioSystem.getAudioInputStream(in))
+		String notWav = "Pre-Hover can only play WAV files, not MP3 or others. Convert it to WAV and pick it again.";
+		DataInputStream data = new DataInputStream(in);
+		try
 		{
-			AudioFormat format = audio.getFormat();
-			boolean pcm = AudioFormat.Encoding.PCM_SIGNED.equals(format.getEncoding())
-				|| AudioFormat.Encoding.PCM_UNSIGNED.equals(format.getEncoding());
-			if (!pcm || format.getSampleSizeInBits() > 16)
+			if (!"RIFF".equals(chunkId(data)))
 			{
-				return "Pre-Hover can't play this kind of WAV. Save it as 16-bit PCM and pick it again.";
+				return notWav;
 			}
-			if (audio.getFrameLength() > format.getFrameRate() * MAX_CUSTOM_SECONDS)
+			uint32(data);
+			if (!"WAVE".equals(chunkId(data)))
 			{
-				return "Pick a sound of " + MAX_CUSTOM_SECONDS + " seconds or less.";
+				return notWav;
 			}
-			return null;
+			long bytesPerSecond = -1;
+			while (true)
+			{
+				String id = chunkId(data);
+				long size = uint32(data);
+				if ("fmt ".equals(id))
+				{
+					if (size < 16)
+					{
+						return notWav;
+					}
+					byte[] fmt = new byte[(int) size];
+					data.readFully(fmt);
+					skip(data, size & 1);
+					int encoding = uint16(fmt, 0);
+					if (encoding == WAVE_FORMAT_EXTENSIBLE && size >= 26)
+					{
+						// The sub-format's GUID starts with the encoding.
+						encoding = uint16(fmt, 24);
+					}
+					int bits = uint16(fmt, 14);
+					if (encoding != WAVE_FORMAT_PCM || bits == 0 || bits > 16)
+					{
+						return "Pre-Hover can't play this kind of WAV. Save it as 16-bit PCM and pick it again.";
+					}
+					// Sample rate times bytes per frame.
+					bytesPerSecond = (uint16(fmt, 4) | (long) uint16(fmt, 6) << 16) * uint16(fmt, 12);
+				}
+				else if ("data".equals(id))
+				{
+					if (bytesPerSecond <= 0)
+					{
+						return notWav;
+					}
+					if (size > bytesPerSecond * MAX_CUSTOM_SECONDS)
+					{
+						return "Pick a sound of " + MAX_CUSTOM_SECONDS + " seconds or less.";
+					}
+					return null;
+				}
+				else
+				{
+					skip(data, size + (size & 1));
+				}
+			}
 		}
-		catch (UnsupportedAudioFileException e)
+		catch (EOFException e)
 		{
-			return "Pre-Hover can only play WAV files, not MP3 or others. Convert it to WAV and pick it again.";
+			return notWav;
+		}
+	}
+
+	private static String chunkId(DataInputStream in) throws IOException
+	{
+		byte[] id = new byte[4];
+		in.readFully(id);
+		return new String(id, StandardCharsets.US_ASCII);
+	}
+
+	/** A little-endian unsigned 32-bit number, as RIFF stores them. */
+	private static long uint32(DataInputStream in) throws IOException
+	{
+		return Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
+	}
+
+	private static int uint16(byte[] bytes, int at)
+	{
+		return (bytes[at] & 0xFF) | (bytes[at + 1] & 0xFF) << 8;
+	}
+
+	private static void skip(DataInputStream in, long bytes) throws IOException
+	{
+		for (long left = bytes; left > 0; )
+		{
+			long skipped = in.skip(left);
+			if (skipped <= 0)
+			{
+				if (in.read() < 0)
+				{
+					throw new EOFException();
+				}
+				skipped = 1;
+			}
+			left -= skipped;
 		}
 	}
 
