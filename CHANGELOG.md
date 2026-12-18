@@ -1,5 +1,20 @@
 # Changelog
 
+## December 18, 2026
+
+### New
+
+- **Hear when to click.** Turn on **Play a sound** in the new **Sound** section of the settings
+  to hear a sound the moment a highlight starts to glow. Pick one of four chimes, one of the
+  game's own sounds, or **Custom** for a WAV file of your own, and set its volume. It plays even
+  with the game's sound effects muted. Off by default.
+- Each object can have its own sound, or none, under **Style** in the side panel.
+
+### Fixed
+
+- With Menu Entry Swapper on, its shift-click entries for one object no longer end up among
+  another object's in the right-click menu.
+
 ## December 15, 2026
 
 ### New
