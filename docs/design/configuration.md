@@ -28,7 +28,10 @@ counts for that destination. It must be an object, not walking, an NPC or an ite
 
 ## 2. Shift-right-click on an object (manual)
 
-These entries are client-only, like Object Markers, and never sent to the server:
+These entries are client-only, like Object Markers, and never sent to the server. Each object's go just above its
+Examine, with its other entries. They're added after every other plugin's (`onMenuOpened` at priority -1): Menu
+Entry Swapper inserts at the indexes the menu had when it opened, so its `Swap left-click` entries would otherwise
+land among another object's.
 
 - `Pre-hover` (when you're at a known destination): adds the object as a target for that
   destination.

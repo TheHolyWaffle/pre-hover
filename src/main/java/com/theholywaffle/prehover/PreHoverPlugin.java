@@ -635,7 +635,12 @@ public class PreHoverPlugin extends Plugin
 			FocalPointModel.pitchFloor(SceneReader.ground(client, at, plane), floorTop));
 	}
 
-	@Subscribe
+	/**
+	 * After every other plugin: Menu Entry Swapper inserts at the indexes the event's snapshot gave, so entries added
+	 * before it would push its own in among another object's. Run last, ours go above each object's Examine in the
+	 * menu as it ends up.
+	 */
+	@Subscribe(priority = -1)
 	public void onMenuOpened(MenuOpened event)
 	{
 		routes.menuOpened();
