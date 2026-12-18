@@ -69,7 +69,15 @@ public class PreHoverPanelTest
 	private final Map<String, String> config = new HashMap<>();
 	private final FakeUi ui = new FakeUi();
 	private final Style defaults = new Style(Color.CYAN.getRGB(), true, Color.WHITE.getRGB(), LabelPosition.CENTER,
-		null);
+		null, false, ReadySound.CHIME_1);
+	/** Sounds the panel played, as the player picked them. */
+	private final List<ReadySound> heard = new ArrayList<>();
+	/** How often the panel asked for the custom sound's file. */
+	private int customPicks;
+	/** Whether asking for it picks none: cancelled, or a file that can't play. */
+	private boolean customNotPicked;
+	/** Whether a custom sound from before still plays. */
+	private boolean customKept;
 	private final Map<String, Image> pictures = new HashMap<>();
 	private int routesChanged;
 	private boolean unseen;
@@ -141,7 +149,26 @@ public class PreHoverPanelTest
 			.when(configManager).setConfiguration(eq(PreHoverConfig.GROUP), anyString(), anyString());
 		PanelActions actions = new PanelActions(gson, Runnable::run, Runnable::run, () -> routesChanged++,
 			b -> pictures, unseen -> this.unseen = unseen);
-		panel = new PreHoverPanel(actions, ui, () -> defaults.copy(),
+		PreHoverPanel.Sounds sounds = new PreHoverPanel.Sounds()
+		{
+			@Override
+			public void preview(ReadySound sound)
+			{
+				heard.add(sound);
+			}
+
+			@Override
+			public void chooseCustom(Component parent, boolean replacing, Runnable notPicked)
+			{
+				customPicks++;
+				// As ReadySounds decides.
+				if (customNotPicked && (!replacing || !customKept))
+				{
+					notPicked.run();
+				}
+			}
+		};
+		panel = new PreHoverPanel(actions, ui, () -> defaults.copy(), sounds,
 			() -> !"false".equals(config.get(PreHoverConfig.GUIDE_KEY)), () ->
 			{
 				// As the plugin's settings change, which redraws the panel.
@@ -427,6 +454,107 @@ public class PreHoverPanelTest
 		assertEquals("Default (Show)", combo(guild, "showLabel").getSelectedItem());
 		assertEquals("Default (Center)", combo(guild, "labelPosition").getSelectedItem());
 		assertTrue(named(destination(guild), "highlightColorReset").isEmpty());
+	}
+
+	@Test
+	public void aTargetsSoundCanBeTurnedOffOrPickedAndIsPlayedAsItsPicked()
+	{
+		openStyle(guild, 1);
+		assertEquals("Default (Off)", combo(guild, "sound").getSelectedItem());
+
+		combo(guild, "sound").setSelectedItem(ReadySound.TINKLE);
+		Style bank = stored().getTargets().get(1).getStyle();
+		assertEquals(Boolean.TRUE, bank.getPlaySound());
+		assertEquals(ReadySound.TINKLE, bank.getSound());
+		assertEquals(ReadySound.TINKLE, combo(guild, "sound").getSelectedItem());
+		assertEquals(List.of(ReadySound.TINKLE), heard);
+
+		combo(guild, "sound").setSelectedItem("Off");
+		bank = stored().getTargets().get(1).getStyle();
+		assertEquals(Boolean.FALSE, bank.getPlaySound());
+		assertNull(bank.getSound());
+		assertEquals("Off", combo(guild, "sound").getSelectedItem());
+		assertEquals(List.of(ReadySound.TINKLE), heard);
+
+		defaults.setPlaySound(true);
+		defaults.setSound(ReadySound.CHIME_3);
+		panel.redraw();
+		combo(guild, "sound").setSelectedIndex(0);
+		assertEquals("Default (Chime 3)", combo(guild, "sound").getSelectedItem());
+		assertEquals(new Style(), stored().getTargets().get(1).getStyle());
+		assertEquals(List.of(ReadySound.TINKLE, ReadySound.CHIME_3), heard);
+	}
+
+	@Test
+	public void pickingCustomAsksForItsFileAndItsButtonAsksAgain()
+	{
+		openStyle(guild, 1);
+		assertTrue(named(destination(guild), "customSound").isEmpty());
+
+		combo(guild, "sound").setSelectedItem(ReadySound.CUSTOM);
+		assertEquals(ReadySound.CUSTOM, stored().getTargets().get(1).getStyle().getSound());
+		assertEquals(1, customPicks);
+		assertTrue(heard.isEmpty());
+
+		button(destination(guild), "customSound", 0).doClick();
+		assertEquals(2, customPicks);
+
+		combo(guild, "sound").setSelectedItem("Off");
+		assertTrue(named(destination(guild), "customSound").isEmpty());
+		assertEquals(2, customPicks);
+	}
+
+	@Test
+	public void customNotPickedPutsBackTheSoundBeforeEvenWithOneFromBefore()
+	{
+		openStyle(guild, 1);
+		combo(guild, "sound").setSelectedItem(ReadySound.TINKLE);
+		customNotPicked = true;
+		// Picking Custom asks for a file now, even with one from before.
+		customKept = true;
+
+		combo(guild, "sound").setSelectedItem(ReadySound.CUSTOM);
+		assertEquals(1, customPicks);
+		assertEquals(ReadySound.TINKLE, stored().getTargets().get(1).getStyle().getSound());
+		assertEquals(ReadySound.TINKLE, combo(guild, "sound").getSelectedItem());
+
+		combo(guild, "sound").setSelectedIndex(0);
+		combo(guild, "sound").setSelectedItem(ReadySound.CUSTOM);
+		assertEquals(new Style(), stored().getTargets().get(1).getStyle());
+		assertEquals("Default (Off)", combo(guild, "sound").getSelectedItem());
+	}
+
+	@Test
+	public void anotherFileNotPickedKeepsTheCustomSoundUnlessItsGone()
+	{
+		openStyle(guild, 1);
+		combo(guild, "sound").setSelectedItem(ReadySound.CUSTOM);
+		customNotPicked = true;
+		customKept = true;
+
+		// Cancelled with one from before: it keeps that one.
+		button(destination(guild), "customSound", 0).doClick();
+		assertEquals(ReadySound.CUSTOM, stored().getTargets().get(1).getStyle().getSound());
+
+		customKept = false;
+		button(destination(guild), "customSound", 0).doClick();
+		assertEquals(new Style(), stored().getTargets().get(1).getStyle());
+		assertTrue(named(destination(guild), "customSound").isEmpty());
+	}
+
+	@Test
+	public void aTargetFollowingACustomDefaultCanPickItsFileButPickingDefaultDoesntAsk()
+	{
+		defaults.setPlaySound(true);
+		defaults.setSound(ReadySound.CUSTOM);
+		openStyle(guild, 1);
+		assertEquals("Default (Custom)", combo(guild, "sound").getSelectedItem());
+		assertEquals(1, named(destination(guild), "customSound").size());
+
+		combo(guild, "sound").setSelectedItem(ReadySound.BELL);
+		combo(guild, "sound").setSelectedIndex(0);
+		assertEquals(0, customPicks);
+		assertEquals(List.of(ReadySound.BELL, ReadySound.CUSTOM), heard);
 	}
 
 	@Test

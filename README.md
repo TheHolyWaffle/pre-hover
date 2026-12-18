@@ -24,12 +24,13 @@ mouse or clicks for you.
 - From then on, the object is highlighted from the moment you teleport there. Random landing
   spots get the screen spot that hits the object from most of them.
 - **The highlight glows once a click on it would work.** Until then the game would ignore the
-  click, for example while a climb or landing animation is still playing.
+  click, for example while a climb or landing animation is still playing. Turn on **Play a sound**
+  in the settings to hear a chime, a game sound or a WAV of your own at that moment too.
 
 ## Side panel
 
-- **Shown**: your objects per destination, with a search box to find one quickly. Turn them on or off, and give each its own colour
-  and label text.
+- **Shown**: your objects per destination, with a search box to find one quickly. Turn them on or off, and give each its own colour,
+  label text and sound.
 - **Suggested**: suggestions to add, hide or dismiss. Below them, a folded **Hidden** section
   lists objects and places you never want suggested again.
 - **Sets**: group objects ("Bossing", "Skilling") and switch them on and off together.

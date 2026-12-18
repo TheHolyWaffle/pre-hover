@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover;
 
+import com.google.common.base.Enums;
 import com.google.gson.Gson;
 import com.google.inject.Provides;
 import com.theholywaffle.prehover.landing.LandingArea;
@@ -19,6 +20,7 @@ import com.theholywaffle.prehover.route.Target;
 import com.theholywaffle.prehover.route.Tile;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Graphics2D;
 import java.awt.Image;
 import java.awt.Polygon;
@@ -28,6 +30,7 @@ import java.awt.event.KeyEvent;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,6 +41,7 @@ import java.util.function.DoubleFunction;
 import java.util.function.Function;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
@@ -69,6 +73,7 @@ import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.input.KeyListener;
@@ -84,6 +89,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @Slf4j
 @PluginDescriptor(
 	name = "Pre-Hover",
+	internalName = "pre-hover",
 	description = "Highlights chosen objects during teleports and loading transitions",
 	tags = {"teleport", "highlight", "loading", "transition", "hover"}
 )
@@ -101,6 +107,10 @@ public class PreHoverPlugin extends Plugin
 	private static final double EASE_MIDPOINT_MS = 215;
 	private static final double TICK_MS = 600;
 	private static final int NAV_PRIORITY = 7;
+	/** A profile switch says so right after changing the settings; wait this long to tell it from the player. */
+	private static final int SOUND_SETTING_SETTLE_MS = 250;
+	private static final Set<String> SOUND_KEYS = Set.of(PreHoverConfig.PLAY_SOUND_KEY, PreHoverConfig.SOUND_KEY,
+		PreHoverConfig.SOUND_VOLUME_KEY);
 	/** Local units per ms, walking and running. */
 	private static final double WALK_SPEED = 128 / TICK_MS;
 	private static final double RUN_SPEED = 256 / TICK_MS;
@@ -146,6 +156,16 @@ public class PreHoverPlugin extends Plugin
 
 	@Inject
 	private ColorPickerManager colorPickerManager;
+
+	@Inject
+	private ReadySounds sounds;
+	/** Profile switches so far, written on whichever thread switched. */
+	private volatile int profileChanges;
+	/** The last sound setting changed, and {@link #profileChanges} then, for {@link #soundSettingSettle}. */
+	private volatile ConfigChanged soundSetting;
+	private volatile int soundSettingProfile;
+	/** Fires once sound settings stop changing for a moment. */
+	private Timer soundSettingSettle;
 
 	private FocalPointCalibration calibration;
 	private CameraState lastFrameCamera;
@@ -197,6 +217,17 @@ public class PreHoverPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		soundSetting = null;
+		soundSettingSettle = new Timer(SOUND_SETTING_SETTLE_MS, e -> soundSettingSettled());
+		soundSettingSettle.setRepeats(false);
+		try
+		{
+			sounds.setFolder(getPluginDirectory());
+		}
+		catch (IOException e)
+		{
+			log.warn("No folder for the custom sound", e);
+		}
 		calibration = new FocalPointCalibration(FocalPointModel.DEFAULT);
 		lastFrameCamera = null;
 		stillFrames = 0;
@@ -211,7 +242,28 @@ public class PreHoverPlugin extends Plugin
 		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute,
 			this::icons, this::unseenSuggestions);
 		panel = new PreHoverPanel(actions, PreHoverPanel.swing(colorPickerManager), this::defaultStyle,
-			config::showGuide,
+			new PreHoverPanel.Sounds()
+			{
+				@Override
+				public void preview(ReadySound sound)
+				{
+					clientThread.invoke(() -> sounds.play(sound, config.soundVolume()));
+				}
+
+				@Override
+				public void chooseCustom(Component parent, boolean replacing, Runnable notPicked)
+				{
+					sounds.chooseCustom(parent, config.soundVolume(), replacing, () ->
+					{
+						notPicked.run();
+						// The settings' Custom too, once there's no file left that plays.
+						if (!sounds.hasCustom())
+						{
+							restoreSound(null);
+						}
+					});
+				}
+			}, config::showGuide,
 			() -> configManager.setConfiguration(PreHoverConfig.GROUP, PreHoverConfig.GUIDE_KEY, false));
 		badged = false;
 		wantBadge = false;
@@ -256,6 +308,7 @@ public class PreHoverPlugin extends Plugin
 	@Override
 	protected void shutDown()
 	{
+		soundSettingSettle.stop();
 		keyManager.unregisterKeyListener(keys);
 		overlayManager.remove(overlay);
 		clientToolbar.removeNavigation(navButton);
@@ -438,7 +491,13 @@ public class PreHoverPlugin extends Plugin
 	private Style defaultStyle()
 	{
 		return new Style(config.highlightColor().getRGB(), config.showLabels(), config.labelColor().getRGB(),
-			config.labelPosition(), null);
+			config.labelPosition(), null, config.playSound(), config.sound());
+	}
+
+	/** The settings' sound, as a style for {@link Style#playedSound}. */
+	private Style soundDefaults()
+	{
+		return new Style(null, null, null, null, null, config.playSound(), config.sound());
 	}
 
 	@Subscribe
@@ -447,6 +506,75 @@ public class PreHoverPlugin extends Plugin
 		if (PreHoverConfig.GROUP.equals(event.getGroup()) && !Routes.CONFIG_KEY.equals(event.getKey()))
 		{
 			SwingUtilities.invokeLater(panel::redraw);
+		}
+		if (PreHoverConfig.GROUP.equals(event.getGroup()) && SOUND_KEYS.contains(event.getKey()))
+		{
+			// A profile switch changes the settings too, then says so: only the player's own changes play. A burst
+			// (a held volume arrow) plays once, for its last change.
+			soundSetting = event;
+			soundSettingProfile = profileChanges;
+			soundSettingSettle.restart();
+		}
+	}
+
+	/** Swing thread, once sound settings stopped changing. */
+	private void soundSettingSettled()
+	{
+		ConfigChanged event = soundSetting;
+		if (event != null && soundSettingProfile == profileChanges)
+		{
+			soundSettingChanged(event);
+		}
+	}
+
+	/**
+	 * Swing thread. The custom sound can't play: the setting goes back from Custom to {@code previous} (as stored), or
+	 * to the default.
+	 */
+	private void restoreSound(String previous)
+	{
+		if (config.sound() != ReadySound.CUSTOM)
+		{
+			return;
+		}
+		ReadySound to = soundBefore(previous);
+		if (to == null)
+		{
+			configManager.unsetConfiguration(PreHoverConfig.GROUP, PreHoverConfig.SOUND_KEY);
+		}
+		else
+		{
+			configManager.setConfiguration(PreHoverConfig.GROUP, PreHoverConfig.SOUND_KEY, to);
+		}
+	}
+
+	/** The sound to go back to from Custom: {@code previous} as stored, or null (the default) when that's no other sound. */
+	static ReadySound soundBefore(String previous)
+	{
+		ReadySound before = previous == null ? null : Enums.getIfPresent(ReadySound.class, previous).orNull();
+		return before == ReadySound.CUSTOM ? null : before;
+	}
+
+	@Subscribe
+	public void onProfileChanged(ProfileChanged event)
+	{
+		profileChanges++;
+	}
+
+	/**
+	 * Swing thread. Lets the player hear what they picked, or pick the custom sound: when that leaves none to play,
+	 * the sound they had before comes back.
+	 */
+	private void soundSettingChanged(ConfigChanged event)
+	{
+		String key = event.getKey();
+		if (PreHoverConfig.SOUND_KEY.equals(key) && config.sound() == ReadySound.CUSTOM)
+		{
+			sounds.chooseCustom(null, config.soundVolume(), false, () -> restoreSound(event.getOldValue()));
+		}
+		else if (!PreHoverConfig.PLAY_SOUND_KEY.equals(key) || config.playSound())
+		{
+			clientThread.invoke(() -> sounds.play(config.sound(), config.soundVolume()));
 		}
 	}
 
@@ -788,6 +916,42 @@ public class PreHoverPlugin extends Plugin
 	 */
 	public List<Prediction> predict()
 	{
+		List<Prediction> shown = predictTargets();
+		if (!shown.isEmpty())
+		{
+			soundWhenClickable();
+		}
+		return shown;
+	}
+
+	/**
+	 * Once per arrival for each target, as its highlight starts to glow: one sound however many start together, the
+	 * first one's that has a sound.
+	 */
+	private void soundWhenClickable()
+	{
+		ReadySound play = null;
+		for (Aimed a : aimed)
+		{
+			if (a.lastShown == null || !a.lastShown.isClickable() || a.soundedOn == routeArrivalTick)
+			{
+				continue;
+			}
+			a.soundedOn = routeArrivalTick;
+			ReadySound own = a.target.getStyle().playedSound(soundDefaults());
+			if (play == null)
+			{
+				play = own;
+			}
+		}
+		if (play != null)
+		{
+			sounds.play(play, config.soundVolume());
+		}
+	}
+
+	private List<Prediction> predictTargets()
+	{
 		if (route == null || aimed.isEmpty())
 		{
 			return List.of();
@@ -1117,6 +1281,8 @@ public class PreHoverPlugin extends Plugin
 		Prediction lastShown;
 		/** As {@link Prediction#isFleeting()} for the landings last worked out. */
 		boolean fleeting;
+		/** The arrival tick its sound last played for. */
+		int soundedOn = -1;
 
 		Aimed(Target target, RoutePlan plan)
 		{

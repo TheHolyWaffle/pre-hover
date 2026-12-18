@@ -6,10 +6,12 @@ import com.theholywaffle.prehover.route.ClickKey;
 import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
+import com.theholywaffle.prehover.route.Style;
 import com.theholywaffle.prehover.route.Tile;
 import java.awt.Rectangle;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 import net.runelite.api.ActorSpotAnim;
 import net.runelite.api.Client;
 import net.runelite.api.CollisionData;
@@ -44,7 +46,12 @@ import static org.junit.Assert.assertTrue;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Crossing a boulder whose target is already on screen: the live clickbox from the click on, not a predicted one. */
@@ -62,6 +69,7 @@ public class ShortHopPredictionTest
 	private final ConfigManager configManager = mock(ConfigManager.class);
 	private final Gson gson = new Gson();
 	private final PreHoverConfig config = mock(PreHoverConfig.class);
+	private final ReadySounds sounds = mock(ReadySounds.class);
 
 	private final Rectangle live = new Rectangle(441, 215, 39, 53);
 	private final Player player = mock(Player.class);
@@ -223,6 +231,54 @@ public class ShortHopPredictionTest
 	}
 
 	@Test
+	public void theSoundPlaysOnceAsTheHighlightStartsToGlow()
+	{
+		soundOn();
+		Tile upstairs = new Tile(EAST.getX(), EAST.getY(), 1);
+		restartWith(1, 0, upstairs);
+		tick(1);
+		events.post(crossClick());
+		plugin.predict();
+		verify(sounds, never()).play(any(), anyInt());
+
+		standAt(upstairs, 0);
+		tick(2);
+		assertTrue(plugin.predict().get(0).isClickable());
+		plugin.predict();
+		tick(3);
+		plugin.predict();
+		verify(sounds, times(1)).play(ReadySound.CHIME_2, 40);
+	}
+
+	@Test
+	public void aTargetCanTurnItsSoundOffOrPickItsOwn()
+	{
+		soundOn();
+		Tile upstairs = new Tile(EAST.getX(), EAST.getY(), 1);
+		restartWith(1, 0, upstairs, style -> style.setPlaySound(false));
+		tick(1);
+		events.post(crossClick());
+		standAt(upstairs, 0);
+		tick(2);
+		assertTrue(plugin.predict().get(0).isClickable());
+		verify(sounds, never()).play(any(), anyInt());
+
+		when(config.playSound()).thenReturn(false);
+		standAt(WEST, 0);
+		restartWith(1, 0, upstairs, style ->
+		{
+			style.setPlaySound(true);
+			style.setSound(ReadySound.BOOP);
+		});
+		tick(4);
+		events.post(crossClick());
+		standAt(upstairs, 0);
+		tick(5);
+		assertTrue(plugin.predict().get(0).isClickable());
+		verify(sounds).play(ReadySound.BOOP, 40);
+	}
+
+	@Test
 	public void aCrossingWhoseMovementWasNeverMeasuredIsAimedAhead()
 	{
 		// Learned before the movement was measured, or stored by a version that didn't keep it: maybe a tightrope.
@@ -264,10 +320,16 @@ public class ShortHopPredictionTest
 	/** As {@link #restartWith(int, Integer)}, the route landing on {@code landing}. */
 	private void restartWith(int tailTicks, Integer moveTicks, Tile landing)
 	{
+		restartWith(tailTicks, moveTicks, landing, style -> { });
+	}
+
+	/** As {@link #restartWith(int, Integer, Tile)}, the target's style set by {@code style}. */
+	private void restartWith(int tailTicks, Integer moveTicks, Tile landing, Consumer<Style> style)
+	{
 		RouteBook book = new RouteBook();
 		ClickKey rope = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
 		Destination far = book.record(List.of(rope), null, WEST, landing, tailTicks, moveTicks, true);
-		book.addManual(far, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
+		style.accept(book.addManual(far, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE))).getStyle());
 		String json = gson.toJson(book);
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(json);
 		events.unregister(plugin);
@@ -281,6 +343,15 @@ public class ShortHopPredictionTest
 		AnimationChanged e = new AnimationChanged();
 		e.setActor(player);
 		return e;
+	}
+
+	/** Highlights kept after arrival, glowing once clickable, with Chime 2 at 40% as the settings' sound. */
+	private void soundOn()
+	{
+		when(config.showAfterArrival()).thenReturn(5000);
+		when(config.playSound()).thenReturn(true);
+		when(config.sound()).thenReturn(ReadySound.CHIME_2);
+		when(config.soundVolume()).thenReturn(40);
 	}
 
 	/** On {@code tile}, drawn {@code behind} local units west of it. */
@@ -334,6 +405,7 @@ public class ShortHopPredictionTest
 			binder.bind(ItemManager.class).toProvider(() -> mock(ItemManager.class));
 			binder.bind(SpriteManager.class).toProvider(() -> mock(SpriteManager.class));
 			binder.bind(ColorPickerManager.class).toProvider(() -> mock(ColorPickerManager.class));
+			binder.bind(ReadySounds.class).toInstance(sounds);
 		}).injectMembers(plugin);
 		plugin.startUp();
 		return plugin;

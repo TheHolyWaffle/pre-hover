@@ -86,6 +86,7 @@ class PreHoverPanel extends PluginPanel
 {
 	private static final long serialVersionUID = 1L;
 	private static final String DEFAULT = "Default";
+	private static final String OFF = "Off";
 	/** Pictures are scaled to fit this square, in px. */
 	private static final int ICON = 20;
 	/** Room for a destination's name beside its picture and menu button, in px. */
@@ -176,6 +177,19 @@ class PreHoverPanel extends PluginPanel
 		String ask(Component parent, String question, String initial);
 	}
 
+	/** Lets the player hear a sound picked for a target, and pick the custom one. Swing thread. */
+	interface Sounds
+	{
+		void preview(ReadySound sound);
+
+		/**
+		 * Asks for the WAV the custom sound plays, and plays it. When none that plays is picked, {@code notPicked}
+		 * runs to put back what was picked before: always when Custom was just picked, only when there's no custom
+		 * sound left when {@code replacing} it.
+		 */
+		void chooseCustom(Component parent, boolean replacing, Runnable notPicked);
+	}
+
 	static Ui swing(ColorPickerManager colorPicker)
 	{
 		return new Ui()
@@ -211,6 +225,7 @@ class PreHoverPanel extends PluginPanel
 	private final Ui ui;
 	/** The plugin's settings, as a style with every field set. */
 	private final Supplier<Style> defaults;
+	private final Sounds sounds;
 	private final BooleanSupplier showGuide;
 	/** Turns the getting-started card off in the plugin's settings, which redraws the panel. */
 	private final Runnable hideGuide;
@@ -314,8 +329,10 @@ class PreHoverPanel extends PluginPanel
 		}
 	}
 
-	PreHoverPanel(Actions actions, Ui ui, Supplier<Style> defaults, BooleanSupplier showGuide, Runnable hideGuide)
+	PreHoverPanel(Actions actions, Ui ui, Supplier<Style> defaults, Sounds sounds, BooleanSupplier showGuide,
+		Runnable hideGuide)
 	{
+		this.sounds = sounds;
 		this.hideGuide = hideGuide;
 		this.actions = actions;
 		this.ui = ui;
@@ -1228,6 +1245,9 @@ class PreHoverPanel extends PluginPanel
 		grid.add(colorChooser(t, "highlightColor", "Highlight color", true, s.getHighlightColor(),
 			d.getHighlightColor(), Style::setHighlightColor));
 
+		grid.add(small("Sound"));
+		grid.add(soundChooser(t, s, d));
+
 		JComboBox<String> show = new JComboBox<>(new String[]{
 			byDefault(d.getShowLabel() ? "Show" : "Hide"), "Show", "Hide"});
 		show.setName("showLabel");
@@ -1266,6 +1286,77 @@ class PreHoverPanel extends PluginPanel
 		grid.add(small("Label position"));
 		grid.add(position);
 		return out;
+	}
+
+	/**
+	 * Default (the settings' sound, or Off), Off, or one of the sounds, played as it's picked; Custom asks for its file
+	 * instead. A target can play a sound with the setting off. While it plays the custom sound, a button beside it
+	 * picks another file.
+	 */
+	private JPanel soundChooser(TargetRow t, Style s, Style d)
+	{
+		JComboBox<Object> sound = new JComboBox<>();
+		sound.setName("sound");
+		sound.setToolTipText("Played as its highlight starts to glow, once a click on it would work");
+		sound.addItem(byDefault(d.getPlaySound() ? d.getSound().toString() : OFF));
+		sound.addItem(OFF);
+		for (ReadySound r : ReadySound.values())
+		{
+			sound.addItem(r);
+		}
+		ReadySound plays = s.playedSound(d);
+		if (s.getPlaySound() == null)
+		{
+			sound.setSelectedIndex(0);
+		}
+		else
+		{
+			sound.setSelectedItem(plays == null ? OFF : plays);
+		}
+		sound.addActionListener(e ->
+		{
+			Object picked = sound.getSelectedItem();
+			ReadySound chosen = picked instanceof ReadySound ? (ReadySound) picked : null;
+			boolean byDefault = sound.getSelectedIndex() == 0;
+			restyle(t, soundTo(byDefault ? null : chosen != null, chosen));
+			ReadySound heard = byDefault ? d.playedSound(d) : chosen;
+			if (heard == ReadySound.CUSTOM && !byDefault)
+			{
+				// No file to play: back to what it had.
+				sounds.chooseCustom(sound, false, () -> restyle(t, soundTo(s.getPlaySound(), s.getSound())));
+			}
+			else if (heard != null)
+			{
+				sounds.preview(heard);
+			}
+		});
+		JPanel out = new JPanel(new BorderLayout(2, 0));
+		out.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		out.add(sound, BorderLayout.CENTER);
+		if (plays == ReadySound.CUSTOM)
+		{
+			JButton file = smallButton("...", "customSound", "Pick the WAV file the custom sound plays");
+			// No file to play: a target of its own goes back to the default; the settings' Custom goes back itself.
+			file.addActionListener(e -> sounds.chooseCustom(file, true, () ->
+			{
+				if (s.getSound() == ReadySound.CUSTOM)
+				{
+					restyle(t, soundTo(null, null));
+				}
+			}));
+			out.add(file, BorderLayout.EAST);
+		}
+		return out;
+	}
+
+	/** Sets a style's sound fields. */
+	private static Consumer<Style> soundTo(Boolean play, ReadySound sound)
+	{
+		return style ->
+		{
+			style.setPlaySound(play);
+			style.setSound(sound);
+		};
 	}
 
 	/**
@@ -1339,12 +1430,20 @@ class PreHoverPanel extends PluginPanel
 	/** A small "x" that undoes one of the target's own style settings. */
 	private JButton reset(TargetRow t, String name, String tooltip, Consumer<Style> clear)
 	{
-		JButton reset = new JButton("x");
-		reset.setName(name);
-		reset.setToolTipText(tooltip);
-		reset.setPreferredSize(new Dimension(24, 20));
+		JButton reset = smallButton("x", name, tooltip);
 		reset.addActionListener(e -> restyle(t, clear));
 		return reset;
+	}
+
+	/** A small button beside one of a target's style settings. */
+	private static JButton smallButton(String text, String name, String tooltip)
+	{
+		JButton button = new JButton(text);
+		button.setName(name);
+		button.setToolTipText(tooltip);
+		button.setPreferredSize(new Dimension(24, 20));
+		button.setMargin(new Insets(0, 0, 0, 0));
+		return button;
 	}
 
 	private void restyle(TargetRow t, Consumer<Style> change)

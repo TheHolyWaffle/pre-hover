@@ -93,9 +93,10 @@ The panel is narrow (~225 px), so every row keeps one control beside its name an
   the dot only changes while the panel is closed.
 - The Hidden section: hidden targets with Restore, muted destinations with "Suggest here again", and hidden destinations with
   "Show here again".
-- Per target, under Style: label text, then highlight colour, label on/off, label colour and label position. Each starts at
+- Per target, under Style: label text, then highlight colour, sound, label on/off, label colour and label position. Each starts at
   the default, which follows the global setting and shows its value ("Default (Show)", a button in the default
-  colour). The label text starts as the target's name; changed, it replaces the name in the game and in the panel
+  colour). The sound is Default, Off or one of the sounds, played as it's picked; a target can play one with the
+  setting off. The label text starts as the target's name; changed, it replaces the name in the game and in the panel
   (the original stays in the row's tooltip), and an × beside it, or clearing it, goes back to the name. The label
   colour and position are hidden while the label is. Stored in the target (`Style`), so it travels
   with the routes in the RuneLite profile (synced across machines like any config).
@@ -134,6 +135,22 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
   with a dashed edge has no part that stays clickable through the ease: it's where the target is at one moment only
   (as clicks start to work, else once the camera settles).
   A tile, too small to stay put while the camera eases, is shown where it settles.
+- Sound (off by default): `Play a sound` as a highlight starts to glow, once per target per arrival, and one sound
+  however many targets start together. `Sound` picks one of four chimes shipped as WAVs (16-bit PCM mono: Java Sound
+  can't decode MP3 without a library), a game sound effect (Boop, Bloop, Pop, Plop, Tinkle, Twinkle, Ding, Bell), or
+  Custom: one WAV of the player's own. Picking Custom (in the settings, or for an object) opens a file dialog; a 16-bit
+  or 8-bit PCM WAV of at most 5 seconds is copied into the plugin's folder (`custom-sound.wav`, through `Filepath`) and
+  played, anything else is refused with why (an MP3: convert it). Picking Custom again in the settings, or an object's
+  "..." beside its sound, picks another. Picking Custom from a list keeps it only once a file that plays is picked:
+  cancelled, refused or not copied, the choice goes back, even with a custom sound kept from before (the setting to
+  the sound it had, or the default; an object to what it had). Its "..." only replaces the file: not picking one keeps
+  the custom sound there was, or, with none, puts the object back to Default (and the setting, if it's on Custom). A copy goes by way of a temporary file, so a failed
+  one keeps the old sound. A custom sound that can't play when due (never picked, or gone since) plays the default
+  chime. The file stays on that computer; the setting syncs with the profile.
+  A profile switch changes these settings too, then posts `ProfileChanged`: a change is only played (or asks for a
+  file) once 250 ms pass without one.
+  `Volume` 0–100% (default 50): gain on the chimes, the volume passed to the game's sounds, so a muted game still
+  plays them. Changing the sound or volume plays it. Each target can override the sound and turn it on or off.
 - Minimum arrivals before predicting a destination (default 1).
 - `Highlight color`, `Show labels` (on), `Label color` (white) and `Label position` (center by default, top,
   bottom, left or right): defaults for every target, each overridable per target in the panel. Built.

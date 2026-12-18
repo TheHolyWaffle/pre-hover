@@ -131,6 +131,7 @@ public class ScriptedMenuPredictionTest
 			binder.bind(ItemManager.class).toProvider(() -> mock(ItemManager.class));
 			binder.bind(SpriteManager.class).toProvider(() -> mock(SpriteManager.class));
 			binder.bind(ColorPickerManager.class).toProvider(() -> mock(ColorPickerManager.class));
+			binder.bind(ReadySounds.class).toProvider(() -> mock(ReadySounds.class));
 		}).injectMembers(plugin);
 		plugin.startUp();
 		return plugin;

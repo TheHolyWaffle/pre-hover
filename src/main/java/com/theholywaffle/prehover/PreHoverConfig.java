@@ -5,6 +5,7 @@ import net.runelite.client.config.Alpha;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Range;
 import net.runelite.client.config.Units;
 
@@ -13,6 +14,16 @@ public interface PreHoverConfig extends Config
 {
 	String GROUP = "pre-hover";
 	String GUIDE_KEY = "showGuide";
+	String PLAY_SOUND_KEY = "playSound";
+	String SOUND_KEY = "sound";
+	String SOUND_VOLUME_KEY = "soundVolume";
+
+	@ConfigSection(
+		name = "Sound",
+		description = "A sound as a highlight starts to glow, once a click on it would work",
+		position = 9
+	)
+	String SOUND_SECTION = "soundSection";
 
 	@Alpha
 	@ConfigItem(
@@ -119,5 +130,45 @@ public interface PreHoverConfig extends Config
 	default boolean showGuide()
 	{
 		return true;
+	}
+
+	@ConfigItem(
+		keyName = PLAY_SOUND_KEY,
+		name = "Play a sound",
+		description = "Play a sound as a highlight starts to glow, once a click on it would work. Needs 'Show after"
+			+ " arrival' above 0. Objects can override it in the side panel.",
+		position = 10,
+		section = SOUND_SECTION
+	)
+	default boolean playSound()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = SOUND_KEY,
+		name = "Sound",
+		description = "Which sound. Chimes come with the plugin, the rest are the game's own. Custom asks for a WAV"
+			+ " file of your own; pick Custom again to change it. Objects can override it in the side panel.",
+		position = 11,
+		section = SOUND_SECTION
+	)
+	default ReadySound sound()
+	{
+		return ReadySound.DEFAULT;
+	}
+
+	@Units(Units.PERCENT)
+	@Range(max = 100)
+	@ConfigItem(
+		keyName = SOUND_VOLUME_KEY,
+		name = "Volume",
+		description = "How loud the sound plays. The game's own sound effect volume doesn't apply.",
+		position = 12,
+		section = SOUND_SECTION
+	)
+	default int soundVolume()
+	{
+		return 50;
 	}
 }

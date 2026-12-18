@@ -26,7 +26,7 @@ account banned.
   `removeSet`); `destination:<id>` with `header` (click folds), `name`, `origin`, `icon` and `menu` (popup `rename`,
   `mute`, `hideDestination`, `reset`, `forget`); `target:<id>` with `enabled` and `targetMenu` (popup `style`, `sets` → `set:<id>` /
   `newSet`, `hide`, `remove`); on Suggested `suggestion`, `add`, `hide`, `dismiss`, `dismissAll`; its folded `hiddenSection` with
-  `hidden`, `restore`, `unmute`, `unhide`; `search` (the Shown tab's filter); `guide` with `hideGuide`; style settings `labelText` (`labelTextReset`), `highlightColor`, `showLabel`, `labelColor`, `labelPosition`. Add a test for every new panel
+  `hidden`, `restore`, `unmute`, `unhide`; `search` (the Shown tab's filter); `guide` with `hideGuide`; style settings `labelText` (`labelTextReset`), `highlightColor`, `sound` (`customSound`), `showLabel`, `labelColor`, `labelPosition`. Add a test for every new panel
   action.
 - `PerformanceBudgetTest` holds the per-frame prediction to time budgets (see [performance.md](performance.md)).
 - For behaviour in the game, launch the client with `./gradlew run`, give the user a concrete
