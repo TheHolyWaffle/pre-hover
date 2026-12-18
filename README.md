@@ -2,7 +2,7 @@
 
 See where to click before a teleport finishes.
 
-![Pre-Hover: the pool is highlighted during Teleport to House and clicked the moment the house loads](https://raw.githubusercontent.com/TheHolyWaffle/pre-hover/main/docs/demo.webp)
+![Pre-Hover on a nature rune trip: the ladder, ruins, altar and bank chest are highlighted during each teleport and climb, and clicked the moment the scene appears](https://raw.githubusercontent.com/TheHolyWaffle/pre-hover/main/docs/demo.webp)
 
 While a teleport, loading screen or fade is still playing, Pre-Hover highlights where the
 objects you usually click first will be once you arrive. Move your cursor there during the
