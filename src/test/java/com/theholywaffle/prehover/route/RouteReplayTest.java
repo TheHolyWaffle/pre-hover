@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover.route;
 
+import com.google.gson.Gson;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,37 @@ public class RouteReplayTest
 			Map.of(145, r.predictedAfterClick.get(145), 146, r.predictedAfterClick.get(146),
 				148, r.predictedAfterClick.get(148), 149, r.predictedAfterClick.get(149),
 				152, r.predictedAfterClick.get(152), 153, r.predictedAfterClick.get(153)));
+	}
+
+	/** A new place has the fewest landings, so a full store would drop it before it could get its first target. */
+	@Test
+	public void aPlaceJustLandedOnStaysInAFullStoreAndCanGetATarget() throws Exception
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		ClickKey known = new ClickKey(ClickKey.Kind.ITEM, 1, "Teleport", null);
+		for (int i = 0; i < 3; i++)
+		{
+			book.record(List.of(known), null, null, new Tile(2000, 3000, 0), 3);
+		}
+		Replay r = Replay.of(book, "transition-ectophial.json");
+		Destination landedAt = r.learner.getLandedAt();
+
+		book.toJson(gson, 10);
+		assertSame(landedAt, r.learner.getLandedAt());
+		assertEquals(List.of(landedAt), book.getDestinations());
+
+		book.addManual(landedAt, "Ectofuntus", List.of(new ObjectSnapshot(16648, r.learner.getLastLanded().getLanding())));
+		RouteBook loaded = RouteBook.fromJson(gson, book.toJson(gson, 10));
+		assertEquals(1, loaded.targetsOf(loaded.destination(landedAt.getId())).size());
+	}
+
+	@Test
+	public void aPlaceThePlayerRemovedAfterLandingThereGetsNoTargets() throws Exception
+	{
+		Replay r = Replay.of("transition-ectophial.json");
+		r.book.forget(r.learner.getLandedAt());
+		assertNull(r.learner.getLandedAt());
 	}
 
 	@Test

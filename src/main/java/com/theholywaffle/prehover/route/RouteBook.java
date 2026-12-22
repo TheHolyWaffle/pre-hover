@@ -47,6 +47,8 @@ public class RouteBook
 	@Getter
 	private List<TargetSet> sets = new ArrayList<>();
 	private int nextId = 1;
+	/** Where the player landed last: it can still get a target, so it's kept however big the book is. */
+	private transient Destination lastRecorded;
 
 	@Value
 	public static class Route
@@ -539,6 +541,7 @@ public class RouteBook
 		}
 		d.getLandings().merge(landing.key(), 1, Integer::sum);
 		d.setAnchor(null);
+		lastRecorded = d;
 		evict(d);
 		Destination.TriggerStats stats = d.getTriggers().computeIfAbsent(wayIn, k -> new Destination.TriggerStats());
 		stats.setTailTicks(mean(stats.getTailTicks(), stats.getCount(), (double) tailTicks, 1));
@@ -1152,7 +1155,7 @@ public class RouteBook
 	 * walkability surveyed around destinations without targets, where nothing is predicted; they're surveyed again
 	 * when landed on. If it's still too big, the least landed on destinations without targets are forgotten, then the
 	 * countdown timings of the least landed on others, and only then destinations without targets the player hid or
-	 * muted: relearning the route doesn't bring that choice back.
+	 * muted: relearning the route doesn't bring that choice back. Never the one landed on last.
 	 */
 	public String toJson(Gson gson)
 	{
@@ -1164,8 +1167,9 @@ public class RouteBook
 		String json = serialise(gson);
 		while (json.length() > maxChars)
 		{
-			if (!forgetLeastLandedOn(d -> targetsOf(d).isEmpty() && !d.isHidden() && !d.isMuted())
-				&& !forgetLeastTimed() && !forgetLeastLandedOn(d -> targetsOf(d).isEmpty()))
+			Predicate<Destination> spare = d -> d != lastRecorded && targetsOf(d).isEmpty();
+			if (!forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) && !forgetLeastTimed()
+				&& !forgetLeastLandedOn(spare))
 			{
 				break;
 			}

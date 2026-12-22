@@ -23,7 +23,6 @@ public class RouteLearner
 	@Getter
 	private Arrival lastLanded;
 	/** Where {@link #lastLanded} was recorded. */
-	@Getter
 	private Destination landedAt;
 	/** What {@link #lastLanded} was recorded under, until the ticks it took to free the player are counted; else null. */
 	private Destination.TriggerStats uncountedStats;
@@ -34,6 +33,12 @@ public class RouteLearner
 	{
 		this.tracker = tracker;
 		this.book = book;
+	}
+
+	/** Where {@link #getLastLanded()} was recorded; null before the first, or once the player removed it. */
+	public Destination getLandedAt()
+	{
+		return landedAt == null || book.destination(landedAt.getId()) == null ? null : landedAt;
 	}
 
 	/** Before the tracker sees the click; null for a walk. */
