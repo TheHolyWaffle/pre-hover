@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
@@ -924,5 +925,35 @@ public class RouteBookTest
 		book.record(List.of(CAPE), viaSpell, null, new Tile(1249, 3725, 0), 3);
 		book.record(List.of(CAPE), viaSpell, null, new Tile(1247, 3724, 0), 3);
 		assertEquals(3, book.predict(List.of(CAPE), viaPortal, 1).getLandings().size());
+	}
+
+	@Test
+	public void storesFromBeforeFreeTicksStillLoadAndStoredOnesSurvive()
+	{
+		Gson gson = new Gson();
+		RouteBook book = learned();
+		String key = book.getDestinations().get(0).getTriggers().keySet().iterator().next();
+		String old = book.toJson(gson);
+		assertFalse(old.contains("freeTicks"));
+		RouteBook loaded = RouteBook.fromJson(gson, old);
+		Destination.TriggerStats stats = loaded.getDestinations().get(0).getTriggers().get(key);
+		assertNull(stats.getFreeTicks());
+
+		FreeTicks free = new FreeTicks();
+		free.add(new Progress(10, new Tile(1, 2, 0), 9, false, 11, 14), 15, true);
+		stats.setFreeTicks(free);
+		RouteBook again = RouteBook.fromJson(gson, loaded.toJson(gson));
+		assertEquals(free, again.getDestinations().get(0).getTriggers().get(key).getFreeTicks());
+	}
+
+	@Test
+	public void brokenFreeTicksAreFilledInOrDropped()
+	{
+		RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":1,\"landings\":{\"1,2,0\":1},"
+			+ "\"triggers\":{\"TAB:1:Cast\":{\"count\":1,\"freeTicks\":{\"counts\":{\"LATER\":{\"1\":2},\"ARRIVAL\":{\"1\":2,"
+			+ "\"2\":-4}}}}}}],\"targets\":[]}");
+		FreeTicks free = book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks();
+		assertEquals(Map.of(FreeTicks.From.ARRIVAL, Map.of(1, 2)), free.getCounts());
+		assertEquals(Set.of(), free.getStarts());
 	}
 }

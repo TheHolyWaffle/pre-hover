@@ -67,8 +67,9 @@
   with no animation started on its tick frees the player on that tick, though the climb's animation plays on (a rope
   ladder: clicks right after it climbed again every time); one that starts a landing animation then (a jump down, a
   wall) holds them. A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
-  the way. Measured per tick at runtime, never stored: how long a transition holds the player differs per obstacle
-  (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. Where the camera looks then,
+  the way. Always measured per tick at runtime, never taken from what's stored: how long a transition holds the player
+  differs per obstacle (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. What's
+  stored only feeds the countdown's estimate, see "Expecting the free tick". Where the camera looks then,
   from the player's tile in local units, is stored per destination (`freeFocus`): after a balance it's still catching
   up (about 340 short off the Seers' tightrope). Earlier clicks don't work, so a target is aimed at the part of its
   clickbox that holds from that camera until the camera settles, for quick and slow clicks alike; where none does,
@@ -131,11 +132,33 @@
   screen alone is far too short to aim in, so the marker must appear from the trigger click or
   cast animation onwards, not from `LOADING`.
 
+## Expecting the free tick
+
+For the countdown (`FreeTicks`, `Progress`). An estimate only: nothing glows or sounds because of it.
+
+- Per trigger, how many ticks after each of three moments the game took clicks again: the **start** (the player stands
+  where the transition starts, the tick before the click at the earliest), its **animation** starting, and the
+  **arrival**. Each is a histogram (`ticks → count`, halved past 20). A number counts once it was timed twice and it
+  holds 80% of the counts; from the start, a tick more counts as the same, as the server gets a click made late in a
+  tick on the next one. Counted whether or not the countdown is on, so it works as soon as it's turned on.
+- The estimate counts from the latest moment reached, so a late click or a lag spike puts it right as soon as the
+  animation, or else the arrival, is seen. A moment that should have come by now comes next tick at the earliest;
+  more than 2 ticks behind, there's no estimate any more.
+- The start is the tile the *walk* ended on, the last 8 per trigger, not the departure: a forced first step (onto a
+  tightrope, into a fairy ring) is part of the transition. Its walk is redone every tick, from where the player is to
+  the nearest start: a breadth-first search over the scene's collision map (`Walkable.steps`) by the game's rules, 2
+  tiles a tick running, 1 walking. When the energy won't last there's no estimate, as there's no telling where the
+  player slows down. Once the player stands still for 2 ticks the walk is over.
+- Spells and items start where they're clicked, and a menu's last pick starts the count again. While a menu or dialog
+  is still open there's no estimate. NPCs move about, so those count from the animation or the arrival only.
+- No estimate for a transition over within a tick of its click.
+
 ## Stored data (JSON in config group `pre-hover`, via the injected `Gson`)
 
 ```
 Destination { id, name, iconItemId, iconSpriteId, plane, landingTiles: {WorldPoint: count},
-              triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}, landingsFrom: {WorldPoint: {...}}}} }
+              triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}, landingsFrom: {WorldPoint: {...}},
+                         freeTicks: {counts: {START|ANIMATION|ARRIVAL: {ticks: count}}, starts: [WorldPoint]}}} }
 Destination { ..., firstClickArrivals: {click: [arrival]}, muted, standIn: [dx, dy], freeFocus: [dx, dy] }
 Target      { id, destinationId, name, objects: [ObjectSnapshot], option, style, sets: [setId],
               state: SUGGESTED|ON|OFF|HIDDEN, source: MANUAL|LEARNED, suggestedMs, suggestedAfter, seen }

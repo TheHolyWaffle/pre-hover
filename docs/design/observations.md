@@ -216,6 +216,44 @@ RuneLite or the game changes.
 - At the lowest pitch the game raised the camera on landing by higher roof (to 1308/8 off the gap jump down to the
   tightrope roof), and falls back over ~10 ticks: predictions 10–14 px off until modelled (see projection.md).
 
+## 2026-12-22
+
+**How well the free tick can be expected** (62 recorded sessions, 1,053 transitions with a known free tick)
+
+Each session was replayed in order, each estimate using only what came before it; "early" is an outline that reached
+the highlight before clicks worked, and waited there.
+
+- Ticks from the animation to the free tick, same number every time or nearly: wall climb 4 (107 of 107), gap down 4
+  (94 of 96), roof edge 2 (82 of 82), roof gap 2 (80 of 80), gap jump 3 (68 of 68), Teleport to House 5 (76 of 76), rope
+  ladder 1 (101 of 101), Troll Stronghold rocks 6 (44 of 44), Farming cape 4 (14 of 17). Fairy ring CIS took 6 or 7.
+  A tightrope has no animation: 7 after the arrival (91 of 91), and constant from the tile the walk ended on.
+- The walk: a breadth-first search over the collision map gave the exact ticks to the start at the click for 417 of 470
+  walks (47 of the others a tick short: clicked more than about 485 ms into the tick) and on 2,712 of 2,779 ticks
+  under way. A straight-line distance did much worse. All recordings were made running: walking and running out of
+  energy are only unit-tested.
+- Estimates exact on 97% of all ticks (7,925 of 8,173) and 98% of the last 3 (2,500 of 2,555). After 2 uses 89%, 3 to 5
+  92%, 6 or more 98%. Right after the click about 1 in 10 was a tick early, put right by the next tick.
+
+| Way in | Transitions | With a countdown | Exact, last 3 ticks |
+| --- | --- | --- | --- |
+| Wall climb, walked up to | 108 | 106 | 318 of 318 |
+| Rope ladder | 101 | 97 | 281 of 291 |
+| Troll Stronghold rocks | 98 | 89 | 258 of 264 |
+| Roof gap down | 96 | 94 | 279 of 282 |
+| Tightrope | 92 | 89 | 267 of 267 |
+| Teleport to House | 87 | 75 | 221 of 223 |
+| Other teleports | 83 | 50 | 109 of 131 |
+| Gap jump | 83 | 80 | 231 of 238 |
+| Roof edge | 82 | 80 | 240 of 240 |
+| Roof gap | 81 | 78 | 234 of 234 |
+| Fairy ring | 25 | 11 | 33 of 33 |
+| Ladder | 14 | 5 | 10 of 15 |
+
+- Wrong by more: the rocks clicked again on the way (3 of 94, 4 ticks late), and one lap with a lag spike (7).
+- Clicks may work a tick sooner after a teleport than the glow says: all 8 made right after landing worked on the tick
+  after the arrival, the tick "Free" only starts on. A teleport that changes plane is free on arrival by the ladder's
+  rule instead, so one cast from the ground and from roofs (Camelot) has two timings and often no countdown.
+
 ## Live scenarios still to run
 
 Steps 6 and 7 (side panel, suggestions, sets) and the aim margin are built and unit-tested but not yet confirmed in
@@ -259,4 +297,8 @@ checks that the box still follows smoothly enough.
 13. **Sets**: make a set from a target's "⋯" menu, turn the chip off: that target stops drawing, others don't. Turn it
     on again, then delete the set: the target stays and draws.
 14. **Same names**: the two "Magic Mushtree > Mushroom Meadow" rows say which Mushtree they start from.
+15. **Countdown**: set `Countdown` to Outline and number and do each of these three times, as the first two only time it:
+    a Seers' lap from the walk back to the wall, a rope ladder, Teleport to House. Look for: the number falls by one a
+    tick and gives way to the outline at 3; the outline arrives as the glow starts, without waiting or being cut off;
+    clicking as it lands works. Then the same lap walking instead of running, once with low energy.
 

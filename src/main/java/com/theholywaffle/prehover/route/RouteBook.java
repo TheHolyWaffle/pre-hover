@@ -117,6 +117,10 @@ public class RouteBook
 				stats.getLandingsAfter().replaceAll((before, landings) -> orEmpty(landings, "trigger landing"));
 				stats.setLandingsFrom(orEmpty(stats.getLandingsFrom(), "trigger landing"));
 				stats.getLandingsFrom().replaceAll((start, landings) -> orEmpty(landings, "trigger landing"));
+				if (stats.getFreeTicks() != null)
+				{
+					stats.getFreeTicks().normalise();
+				}
 			}
 			boolean hadTriggers = !d.getTriggers().isEmpty();
 			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
@@ -383,6 +387,18 @@ public class RouteBook
 		b.getLandingsFrom().forEach((start, landings) -> from.merge(start, landings, RouteBook::sum));
 		out.setLandingsFrom(from);
 		out.setLandingsAfter(after);
+		if (a.getFreeTicks() != null || b.getFreeTicks() != null)
+		{
+			FreeTicks free = new FreeTicks();
+			for (FreeTicks f : new FreeTicks[]{a.getFreeTicks(), b.getFreeTicks()})
+			{
+				if (f != null)
+				{
+					free.addAll(f);
+				}
+			}
+			out.setFreeTicks(free);
+		}
 		return out;
 	}
 

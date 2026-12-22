@@ -17,6 +17,9 @@ account banned.
   Every `transition-*` fixture is also checked against general rules
   (`everyRecordedLandingIsWhereThePlayerFirstComesToRest`), so a rule fitted to one course or teleport fails on the
   recordings of others.
+- Any change to when clicks are expected to work again (`FreeTicks`, `Progress`, the walk) needs a `countdown-*` fixture,
+  which adds the collision map round the walk. `CountdownReplayTest` holds the estimate after every tick to the tick
+  the game really took clicks.
 - Any change to how the camera is modelled (`FocalPointModel`: the focal point's trail and height, the pitch the game
   holds a low camera at) needs the same: a `camera-*` fixture of the camera per tick and per client cycle, replayed
   by `CameraReplayTest` against the model's own functions, with thresholds set from what the recording gives.

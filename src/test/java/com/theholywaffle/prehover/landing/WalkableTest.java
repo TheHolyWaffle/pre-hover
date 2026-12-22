@@ -2,6 +2,7 @@ package com.theholywaffle.prehover.landing;
 
 import java.util.List;
 import net.runelite.api.CollisionDataFlag;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -70,5 +71,48 @@ public class WalkableTest
 		flags[1][1] |= CollisionDataFlag.BLOCK_MOVEMENT_WEST;
 		assertTrue(Walkable.inOneTick(flags, 0, 0, 1, 1));
 		assertFalse(Walkable.inOneTick(flags, 0, 1, 1, 1));
+	}
+
+	@Test
+	public void theFewestStepsGoDiagonallyWhereTheGameLetsThem()
+	{
+		int[][] flags = new int[8][8];
+		assertEquals(0, Walkable.steps(flags, 1, 1, List.of(new int[]{1, 1})));
+		assertEquals(5, Walkable.steps(flags, 1, 1, List.of(new int[]{6, 3})));
+		// The nearest of several.
+		assertEquals(2, Walkable.steps(flags, 1, 1, List.of(new int[]{6, 3}, new int[]{3, 0}, new int[]{99, 0})));
+
+		// A full tile: the diagonal past it isn't free, so it's a step more round it.
+		flags[2][1] = CollisionDataFlag.BLOCK_MOVEMENT_OBJECT;
+		assertEquals(2, Walkable.steps(flags, 1, 1, List.of(new int[]{2, 2})));
+		// A pillar on the corner stops the diagonal alone.
+		flags[2][1] = 0;
+		flags[2][2] = CollisionDataFlag.BLOCK_MOVEMENT_SOUTH_WEST;
+		assertEquals(2, Walkable.steps(flags, 1, 1, List.of(new int[]{2, 2})));
+	}
+
+	@Test
+	public void theWayRoundAWallCounts()
+	{
+		int[][] flags = new int[5][5];
+		for (int y = 0; y < 4; y++)
+		{
+			flags[1][y] |= CollisionDataFlag.BLOCK_MOVEMENT_EAST;
+			flags[2][y] |= CollisionDataFlag.BLOCK_MOVEMENT_WEST;
+		}
+		assertEquals(9, Walkable.steps(flags, 1, 0, List.of(new int[]{2, 0})));
+		flags[1][4] |= CollisionDataFlag.BLOCK_MOVEMENT_EAST;
+		assertEquals(-1, Walkable.steps(flags, 1, 0, List.of(new int[]{2, 0})));
+		assertEquals(-1, Walkable.steps(flags, 1, 0, List.of()));
+	}
+
+	@Test
+	public void runningTakesHalfTheTicksWhileTheEnergyLasts()
+	{
+		assertEquals(7, Walkable.ticks(7, 0));
+		assertEquals(4, Walkable.ticks(7, 100));
+		assertEquals(4, Walkable.ticks(8, 4));
+		assertEquals(-1, Walkable.ticks(9, 4));
+		assertEquals(0, Walkable.ticks(0, 100));
 	}
 }

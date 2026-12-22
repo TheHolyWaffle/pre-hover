@@ -17,6 +17,7 @@ import com.theholywaffle.prehover.route.Tile;
 import com.theholywaffle.prehover.route.TransitionTracker;
 import java.awt.Color;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -45,12 +46,14 @@ import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.Scene;
 import net.runelite.api.ScriptEvent;
+import net.runelite.api.Skill;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.ScriptPreFired;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.chat.ChatMessageManager;
@@ -83,6 +86,8 @@ public class Routes implements TransitionTracker.Listener
 	/** Learn the first object clicked within this many ticks of arriving. */
 	private static final int FIRST_CLICK_TICKS = 10;
 	private static final int MAX_LABELS = 32;
+	/** Heavier than this, in kg, running costs no more energy. */
+	private static final int MAX_RUN_WEIGHT = 64;
 	private static final Color WAY_IN_COLOR = new Color(0xa0a0a0);
 	/** As the game colours an object's name in a menu. */
 	private static final Color TILE_COLOR = new Color(0x00ffff);
@@ -233,6 +238,8 @@ public class Routes implements TransitionTracker.Listener
 	/** Learning from a click that came before the arrival it follows had landed. */
 	private Runnable heldLearn;
 	private WorldPoint lastPlayerTile;
+	/** Tiles the player moved on the last tick. */
+	private int stepTiles;
 	/** {@link #lastPlayerTile} as departures are keyed: the template tile in instances. */
 	private Tile lastPlayerKey;
 
@@ -722,6 +729,9 @@ public class Routes implements TransitionTracker.Listener
 		WorldPoint world = player.getWorldLocation();
 		lastPlayerKey = keyTile(world);
 		tracker.tick(client.getTickCount(), tile(world), lastPlayerKey, signals(player, lastPlayerTile));
+		learner.ticked();
+		stepTiles = lastPlayerTile == null || lastPlayerTile.getPlane() != world.getPlane() ? 0
+			: lastPlayerTile.distanceTo2D(world);
 		lastPlayerTile = world;
 		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons())
 		{
@@ -873,6 +883,50 @@ public class Routes implements TransitionTracker.Listener
 	RouteBook.Route predict()
 	{
 		return learner.predict(config.minArrivals(), lastPlayerKey);
+	}
+
+	/** As {@link RouteLearner#expectedFreeTick}. */
+	int expectedFreeTick(Destination d, int now, boolean covered)
+	{
+		return learner.expectedFreeTick(d, now, covered, this::walkTicks);
+	}
+
+	/** Ticks for the player to get to the nearest of {@code tiles} (tile keys) on foot; -1 when unknown. */
+	private int walkTicks(Collection<String> tiles)
+	{
+		WorldView worldView = client.getTopLevelWorldView();
+		CollisionData[] maps = worldView.getCollisionMaps();
+		LocalPoint from = lastPlayerTile == null ? null : SceneReader.local(worldView, lastPlayerTile);
+		int plane = lastPlayerTile == null ? -1 : lastPlayerTile.getPlane();
+		if (from == null || maps == null || maps[plane] == null)
+		{
+			return -1;
+		}
+		List<int[]> to = new ArrayList<>();
+		for (String key : tiles)
+		{
+			WorldPoint world = worldTile(Tile.parse(key));
+			LocalPoint local = world == null || world.getPlane() != plane ? null : SceneReader.local(worldView, world);
+			if (local != null)
+			{
+				to.add(new int[]{local.getSceneX(), local.getSceneY()});
+			}
+		}
+		int steps = Walkable.steps(maps[plane].getFlags(), from.getSceneX(), from.getSceneY(), to);
+		return steps < 0 ? -1 : Walkable.ticks(steps, runTicks());
+	}
+
+	/** Ticks the player's energy lasts running, without what makes it last longer; 0 when they walk. */
+	private int runTicks()
+	{
+		// Ctrl-clicking runs without the setting.
+		if (client.getVarpValue(VarPlayerID.OPTION_RUN) == 0 && stepTiles < 2)
+		{
+			return 0;
+		}
+		int weight = Math.max(0, Math.min(MAX_RUN_WEIGHT, client.getWeight()));
+		double lost = (60 + 67.0 * weight / MAX_RUN_WEIGHT) * (1 - client.getBoostedSkillLevel(Skill.AGILITY) / 300.0);
+		return (int) Math.ceil(client.getEnergy() / lost);
 	}
 
 	/** Whether the last arrival hasn't landed yet: a climb or a teleport's animation still playing. */

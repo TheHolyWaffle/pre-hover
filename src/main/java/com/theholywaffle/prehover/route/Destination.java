@@ -35,6 +35,8 @@ public class Destination
 		Map<String, Map<String, Integer>> landingsAfter = new LinkedHashMap<>();
 		/** The same, per tile key the player stood on when it moved them: a gap's jump lands in line with its start. */
 		Map<String, Map<String, Integer>> landingsFrom = new LinkedHashMap<>();
+		/** How long until the game took clicks again; null before it was measured. */
+		FreeTicks freeTicks;
 
 		/** Where this trigger lands after an arrival by {@code before}: {@link #apart}, else all its landings. */
 		public Map<String, Integer> landingsAfter(String before)
@@ -202,7 +204,7 @@ public class Destination
 		return count(landings);
 	}
 
-	static int count(Map<String, Integer> landings)
+	static int count(Map<?, Integer> landings)
 	{
 		int n = 0;
 		for (int c : landings.values())

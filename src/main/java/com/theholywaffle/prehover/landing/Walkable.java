@@ -79,6 +79,86 @@ public final class Walkable
 		return false;
 	}
 
+	/**
+	 * Fewest steps to walk from {@code (fromX, fromY)} to the nearest of {@code to} ({x, y} into {@code flags}),
+	 * straight or diagonal, as the game's route goes; -1 when there's no way.
+	 */
+	public static int steps(int[][] flags, int fromX, int fromY, List<int[]> to)
+	{
+		int width = flags.length;
+		int height = width == 0 ? 0 : flags[0].length;
+		if (!inside(fromX, fromY, width, height))
+		{
+			return -1;
+		}
+		boolean[][] wanted = new boolean[width][height];
+		boolean any = false;
+		for (int[] t : to)
+		{
+			if (inside(t[0], t[1], width, height))
+			{
+				wanted[t[0]][t[1]] = true;
+				any = true;
+			}
+		}
+		if (!any)
+		{
+			return -1;
+		}
+		// The queue holds each tile once; steps are kept one up, 0 for not seen.
+		int[][] seen = new int[width][height];
+		int[] queue = new int[width * height];
+		int head = 0;
+		int tail = 0;
+		queue[tail++] = fromX * height + fromY;
+		seen[fromX][fromY] = 1;
+		while (head < tail)
+		{
+			int x = queue[head] / height;
+			int y = queue[head++] % height;
+			if (wanted[x][y])
+			{
+				return seen[x][y] - 1;
+			}
+			for (int dx = -1; dx <= 1; dx++)
+			{
+				for (int dy = -1; dy <= 1; dy++)
+				{
+					int nx = x + dx;
+					int ny = y + dy;
+					if (inside(nx, ny, width, height) && seen[nx][ny] == 0 && step(flags, x, y, nx, ny)
+						&& (dx == 0 || dy == 0 || (flags[nx][ny] & corner(dx, dy)) == 0))
+					{
+						seen[nx][ny] = seen[x][y] + 1;
+						queue[tail++] = nx * height + ny;
+					}
+				}
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * Ticks to walk {@code steps}, running for up to {@code runTicks} of them (0: walking); -1 when the energy runs out
+	 * on the way, as there's no telling where. An odd last step takes a tick of its own.
+	 */
+	public static int ticks(int steps, int runTicks)
+	{
+		if (runTicks <= 0)
+		{
+			return steps;
+		}
+		int ticks = (steps + 1) / 2;
+		return ticks > runTicks ? -1 : ticks;
+	}
+
+	/** The flag of a pillar or wall corner that stops a diagonal step onto its tile. */
+	private static int corner(int dx, int dy)
+	{
+		return dx > 0 ? dy > 0 ? CollisionDataFlag.BLOCK_MOVEMENT_SOUTH_WEST : CollisionDataFlag.BLOCK_MOVEMENT_NORTH_WEST
+			: dy > 0 ? CollisionDataFlag.BLOCK_MOVEMENT_SOUTH_EAST : CollisionDataFlag.BLOCK_MOVEMENT_NORTH_EAST;
+	}
+
 	/** One step to a neighbouring tile; a diagonal one needs both straight ways round it free. */
 	private static boolean step(int[][] flags, int fromX, int fromY, int toX, int toY)
 	{

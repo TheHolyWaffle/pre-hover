@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover.projection;
 
 import com.theholywaffle.prehover.landing.LandingArea;
+import com.theholywaffle.prehover.landing.Walkable;
 import java.awt.Shape;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -104,5 +105,13 @@ public class PerformanceBudgetTest
 	public void recomputeWithAnEasingCamera()
 	{
 		assertWithin(50, () -> recompute(false));
+	}
+
+	@Test
+	public void theWalkUpToAnObstacleAcrossTheScene()
+	{
+		// Once a tick with the countdown on, over the whole scene at worst: nowhere to be found.
+		int[][] flags = new int[104][104];
+		assertWithin(5, () -> Walkable.steps(flags, 0, 0, List.of(new int[]{103, 103})));
 	}
 }

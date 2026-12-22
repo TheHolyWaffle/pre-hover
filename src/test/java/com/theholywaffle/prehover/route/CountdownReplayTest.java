@@ -1,0 +1,102 @@
+package com.theholywaffle.prehover.route;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import org.junit.Test;
+
+/** Recorded sessions replayed: the free tick expected after each tick and click against the one the game gave. */
+public class CountdownReplayTest
+{
+	@Test
+	public void aWallWalkedUpToCountsDownToTheRealFreeTick() throws Exception
+	{
+		// The third lap's walk back takes 20 ticks.
+		assertEquals(1, check(Replay.of("countdown-seers-laps.json"), "Climb-up"));
+	}
+
+	@Test
+	public void aTightropeCountsDownToTheRealFreeTick() throws Exception
+	{
+		assertEquals(1, check(Replay.of("countdown-seers-laps.json"), "Cross"));
+	}
+
+	@Test
+	public void roofGapsAndEdgesCountDownToTheRealFreeTick() throws Exception
+	{
+		assertEquals(4, check(Replay.of("countdown-seers-laps.json"), "Jump"));
+	}
+
+	@Test
+	public void aLadderCountsDownToTheRealFreeTick() throws Exception
+	{
+		Replay r = Replay.of("countdown-rope-ladder.json");
+		assertEquals(3, check(r, "Climb-up"));
+		assertEquals(3, check(r, "Climb-down"));
+	}
+
+	@Test
+	public void aTeleportCountsDownToTheRealFreeTick() throws Exception
+	{
+		assertEquals(4, check(Replay.of("countdown-teleport-house.json"), "Cast Teleport to House"));
+	}
+
+	@Test
+	public void aHopOverInATickHasNoCountdown() throws Exception
+	{
+		Replay r = Replay.of("transition-boulder.json");
+		assertTrue(r.expectedAfterClick.values().stream().allMatch(t -> t == -1));
+		// But for the last tick of one clicked a tick before the game got to it, which is too short to show.
+		r.expectedAfterTick.forEach((tick, expected) -> assertTrue(expected == -1
+			|| expected == tick + 1 && r.freedOn.contains(expected)));
+	}
+
+	/**
+	 * Holds every transition whose first click was {@code option} to its real free tick, and returns how many had been
+	 * timed before. After a tick: exact. After the click: at most a tick early, for one the server got a tick later.
+	 * The first two times nothing is expected.
+	 */
+	private static int check(Replay r, String option)
+	{
+		Map<String, Integer> seen = new HashMap<>();
+		int counted = 0;
+		int previousFree = 0;
+		for (Arrival a : r.arrived)
+		{
+			int free = r.freedOn.stream().filter(t -> t >= a.getTick()).findFirst().orElseThrow(AssertionError::new);
+			int before = seen.merge(RouteBook.chainKey(a.getTrigger()), 1, Integer::sum) - 1;
+			if (a.getTrigger().get(0).getOption().equals(option))
+			{
+				int click = a.getTick();
+				List<String> wrong = new ArrayList<>();
+				for (int t = previousFree + 1; t <= a.getTick(); t++)
+				{
+					if (r.expectedAfterClick.containsKey(t))
+					{
+						click = Math.min(click, t);
+						int expected = r.expectedAfterClick.get(t);
+						if (before < FreeTicks.MIN_COUNT ? expected != -1 : expected != free && expected != free - 1)
+						{
+							wrong.add("click " + t + ": " + expected);
+						}
+					}
+				}
+				for (int t = click; t < free; t++)
+				{
+					int expected = r.expectedAfterTick.get(t);
+					if (expected != (before < FreeTicks.MIN_COUNT ? -1 : free))
+					{
+						wrong.add("tick " + t + ": " + expected);
+					}
+				}
+				assertEquals("freed on " + free, List.of(), wrong);
+				counted += before < FreeTicks.MIN_COUNT ? 0 : 1;
+			}
+			previousFree = free;
+		}
+		return counted;
+	}
+}
