@@ -955,5 +955,28 @@ public class RouteBookTest
 		FreeTicks free = book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks();
 		assertEquals(Map.of(FreeTicks.From.ARRIVAL, Map.of(1, 2)), free.getCounts());
 		assertEquals(Set.of(), free.getStarts());
+
+		book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":1,\"landings\":{\"1,2,0\":1},"
+			+ "\"triggers\":{\"TAB:1:Cast\":{\"count\":1,\"freeTicks\":{\"starts\":[null,\"1,2\",\"a,b,c\",\"3,4,0\"]}}}}],"
+			+ "\"targets\":[]}");
+		assertEquals(Set.of("3,4,0"), book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks().getStarts());
+	}
+
+	@Test
+	public void ticksFromTheClickBeforeAMissedPickAreForgottenOnceThePickIsKnown()
+	{
+		ClickKey nexus = new ClickKey(ClickKey.Kind.OBJECT, 33410, "Teleport Menu", new Tile(1948, 7108, 2));
+		ClickKey weiss = new ClickKey(ClickKey.Kind.PICK, 17, "Weiss", null);
+		Tile landing = new Tile(2847, 3939, 0);
+		RouteBook book = new RouteBook();
+		FreeTicks free = new FreeTicks();
+		free.add(new Progress(10, new Tile(1950, 7108, 2), 9, false, 21, 24), 25, true);
+		book.record(List.of(nexus), null, null, landing, 3).getTriggers().values().iterator().next().setFreeTicks(free);
+
+		Destination d = book.record(List.of(nexus, weiss), null, null, landing, 3);
+		FreeTicks kept = d.getTriggers().get(RouteBook.chainKey(List.of(nexus, weiss))).getFreeTicks();
+		assertEquals(Map.of(FreeTicks.From.ANIMATION, Map.of(4, 1), FreeTicks.From.ARRIVAL, Map.of(1, 1)),
+			kept.getCounts());
+		assertEquals(Set.of(), kept.getStarts());
 	}
 }

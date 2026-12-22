@@ -489,6 +489,21 @@ public class ShortHopPredictionTest
 		assertNull(plugin.countdown());
 	}
 
+	@Test
+	public void aJumpBeforeTheClickIsNotRunning()
+	{
+		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
+		restartWithCountdown();
+		standAt(new Tile(WEST.getX() - 20, WEST.getY(), 0), 0);
+		tick(1);
+		// A teleport put the player here, with running off.
+		when(client.getEnergy()).thenReturn(10_000);
+		standAt(new Tile(WEST.getX() - 7, WEST.getY(), 0), 0);
+		tick(2);
+		clickBefore(3);
+		assertEquals(7 + 6, plugin.countdown().getTicks());
+	}
+
 	/** The boulder's route learned as taking clicks 6 ticks after the walk to it, 4 after landing. */
 	private void restartWithCountdown()
 	{

@@ -198,9 +198,8 @@ public class PreHoverPlugin extends Plugin
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
 	private boolean houseLoading;
-	/** The tick the transition should free the player on, as known after game tick {@link #countedTick}; -1 for none. */
-	private int expectedFreeTick;
-	private int countedTick;
+	/** Ticks from the last game tick until the transition should free the player; null when unknown. */
+	private Integer ticksLeft;
 	/** Tiles the player moved on the last tick: 2 when running. */
 	private int stepTiles;
 	private long tickMs;
@@ -698,7 +697,7 @@ public class PreHoverPlugin extends Plugin
 		lastTile = tile;
 		calibrate(player);
 		routes.tick(player);
-		if (routes.getTracker().getFreeTick() == client.getTickCount() && !routes.getTracker().isFreeingTeleport())
+		if (routes.getTracker().getFreeTick() == client.getTickCount())
 		{
 			int[] focus = focusFrom(player);
 			if (focus != null)
@@ -885,21 +884,25 @@ public class PreHoverPlugin extends Plugin
 	{
 		int expected = config.countdown() == CountdownStyle.OFF || route == null || aimed.isEmpty() ? -1
 			: routes.expectedFreeTick(route.getDestination(), tick, sceneHidden());
+		int left = expected - tick;
 		// One that starts on the last tick is only a flash.
-		expectedFreeTick = expectedFreeTick < 0 && expected - tick <= 1 ? -1 : expected;
-		countedTick = tick;
+		ticksLeft = expected < 0 || ticksLeft == null && left <= 1 ? null : left;
 	}
 
 	/** How long until clicks on what's shown should work; null when that's unknown or they do. */
 	Countdown countdown()
 	{
-		return expectedFreeTick < 0 ? null
-			: Countdown.at(expectedFreeTick, countedTick, System.currentTimeMillis() - tickMs);
+		return ticksLeft == null ? null : Countdown.at(ticksLeft, System.currentTimeMillis() - tickMs);
 	}
 
 	/** Shows {@code next}'s targets from now on. */
 	private void follow(RouteBook.Route next)
 	{
+		if (route == null || route.getDestination() != next.getDestination())
+		{
+			// Another transition: the count so far isn't its own.
+			ticksLeft = null;
+		}
 		List<Aimed> targets = new ArrayList<>();
 		for (Target t : routes.getBook().targetsAt(next.getDestination()))
 		{
@@ -927,7 +930,7 @@ public class PreHoverPlugin extends Plugin
 		routeArrivalTick = -1;
 		arrivalKind = null;
 		visibleSinceMs = 0;
-		expectedFreeTick = -1;
+		ticksLeft = null;
 		resetAim();
 	}
 

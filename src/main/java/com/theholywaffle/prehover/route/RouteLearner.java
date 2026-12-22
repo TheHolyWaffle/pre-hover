@@ -25,9 +25,7 @@ public class RouteLearner
 	/** Where {@link #lastLanded} was recorded. */
 	@Getter
 	private Destination landedAt;
-	/** The last arrival, until the ticks it took to free the player are counted; else null. */
-	private Arrival uncounted;
-	/** What {@link #uncounted} was recorded under, once it landed; else null. */
+	/** What {@link #lastLanded} was recorded under, until the ticks it took to free the player are counted; else null. */
 	private Destination.TriggerStats uncountedStats;
 
 	public RouteLearner(TransitionTracker tracker, RouteBook book)
@@ -59,24 +57,28 @@ public class RouteLearner
 		arrivalMenuShown = menuShown;
 		menuShown = false;
 		arriving = arrival;
-		uncounted = arrival;
 		uncountedStats = null;
 	}
 
-	/** After the tracker saw a game tick: counts how long the last arrival took to free the player, once it did. */
-	public void ticked()
+	/**
+	 * After the tracker saw a game tick: counts how long the last arrival took to free the player, once it did. Returns
+	 * whether it counted, which needs storing.
+	 */
+	public boolean ticked()
 	{
-		if (uncountedStats != null && tracker.getFreeTick() >= 0)
+		if (uncountedStats == null || tracker.getFreeTick() < 0)
 		{
-			if (uncountedStats.getFreeTicks() == null)
-			{
-				uncountedStats.setFreeTicks(new FreeTicks());
-			}
-			uncountedStats.getFreeTicks().add(tracker.getArrivalProgress(), tracker.getFreeTick(),
-				startsAtObject(uncounted.getTrigger()));
-			uncounted = null;
-			uncountedStats = null;
+			return false;
 		}
+		if (uncountedStats.getFreeTicks() == null)
+		{
+			uncountedStats.setFreeTicks(new FreeTicks());
+		}
+		List<ClickKey> clicks = lastLanded.getTrigger();
+		uncountedStats.getFreeTicks().add(timed(tracker.getArrivalProgress(), clicks), tracker.getFreeTick(),
+			startsAtObject(clicks));
+		uncountedStats = null;
+		return true;
 	}
 
 	/**
@@ -87,8 +89,8 @@ public class RouteLearner
 	 */
 	public int expectedFreeTick(Destination d, int now, boolean covered, FreeTicks.Walk walk)
 	{
-		boolean arrived = isHeld();
-		List<ClickKey> clicks = arrived ? uncounted.getTrigger() : tracker.getPending();
+		boolean arrived = tracker.holdsPlayer();
+		List<ClickKey> clicks = arrived ? (arriving == null ? lastLanded : arriving).getTrigger() : tracker.getPending();
 		Progress p = arrived ? tracker.getArrivalProgress() : tracker.getPendingProgress();
 		if (p == null || !arrived && p.getAnimationTick() < 0 && !covered && tracker.chainInterfaceOpen())
 		{
@@ -99,28 +101,13 @@ public class RouteLearner
 		{
 			return -1;
 		}
-		// An NPC moves about, so there's no telling where the walk up to it ends.
-		boolean npc = clicks.get(0).getKind() == ClickKey.Kind.NPC;
-		return stats.getFreeTicks().expected(p, now, npc ? null : walk, npc || startsAtObject(clicks));
+		return stats.getFreeTicks().expected(timed(p, clicks), now, startsAtObject(clicks) ? walk : tiles -> 0);
 	}
 
-	/**
-	 * The last arrival hasn't freed the player yet. A teleport cast since shows it did, though nothing told: an
-	 * animation that went on right into the cast's, as planting a seed right before it.
-	 */
-	boolean isHeld()
+	/** {@code p} with only the moments to count from: an NPC moves about, so where the walk up to it ended isn't one. */
+	private static Progress timed(Progress p, List<ClickKey> clicks)
 	{
-		if (uncounted == null || tracker.getFreeTick() >= 0)
-		{
-			return false;
-		}
-		Progress next = tracker.getPendingProgress();
-		if (next == null || next.getAnimationTick() <= tracker.getArrivalProgress().getArrivalTick())
-		{
-			return true;
-		}
-		ClickKey.Kind kind = tracker.getPending().get(0).getKind();
-		return kind != ClickKey.Kind.TAB && kind != ClickKey.Kind.ITEM;
+		return clicks.get(0).getKind() == ClickKey.Kind.NPC ? p.withStartTick(-1) : p;
 	}
 
 	/** The player walks up to an object clicked, but not once a menu it opened was picked from. */
@@ -137,12 +124,9 @@ public class RouteLearner
 		arriving = null;
 		landedAt = book.record(arrival.getTrigger(), before, arrival.getFrom(), arrival.getLanding(),
 			arrival.getTailTicks(), arrival.getMoveTicks(), arrivalMenuShown);
-		if (uncounted != null)
-		{
-			// Null when filed under another way in, as a pick went unseen: its ticks would count from the wrong click.
-			uncountedStats = landedAt.getTriggers().get(RouteBook.chainKey(arrival.getTrigger()));
-			ticked();
-		}
+		// Null when filed under another way in, as a pick went unseen: its ticks would count from the wrong click.
+		uncountedStats = landedAt.getTriggers().get(RouteBook.chainKey(arrival.getTrigger()));
+		ticked();
 		return landedAt;
 	}
 

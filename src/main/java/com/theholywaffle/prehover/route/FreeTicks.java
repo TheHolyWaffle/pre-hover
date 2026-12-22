@@ -88,8 +88,7 @@ public class FreeTicks
 	/** Adds what {@code other} counted. */
 	void addAll(FreeTicks other)
 	{
-		other.counts.forEach((from, c) -> c.forEach((ticks, n) ->
-			counts.computeIfAbsent(from, k -> new LinkedHashMap<>()).merge(ticks, n, Integer::sum)));
+		other.counts.forEach((from, c) -> counts.merge(from, c, RouteBook::sum));
 		starts.addAll(other.starts);
 		trimStarts();
 	}
@@ -102,7 +101,26 @@ public class FreeTicks
 		counts.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null);
 		counts.values().forEach(c -> c.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null
 			|| e.getValue() <= 0));
-		starts.forEach(Tile::parse);
+		starts.removeIf(key -> !isTile(key));
+	}
+
+	private static boolean isTile(String key)
+	{
+		try
+		{
+			return key != null && Tile.parse(key) != null;
+		}
+		catch (NumberFormatException | IndexOutOfBoundsException e)
+		{
+			return false;
+		}
+	}
+
+	/** Forgets what was counted from the start: the way in turned out to have another click, which starts it. */
+	void forgetStart()
+	{
+		counts.remove(From.START);
+		starts.clear();
 	}
 
 	private int total(From from)
@@ -137,10 +155,10 @@ public class FreeTicks
 
 	/**
 	 * The tick the transition should free the player on, as known after game tick {@code now}; -1 when there's no
-	 * telling, or when it's over right after the click. Counted from the latest moment reached. {@code walk} is only asked for one that starts at an object
-	 * and isn't under way; null when where it starts moves about (an NPC).
+	 * telling, or when it's over right after the click. Counted from the latest moment reached. {@code walk} is only asked
+	 * while the player may still be walking up to it.
 	 */
-	int expected(Progress p, int now, Walk walk, boolean object)
+	int expected(Progress p, int now, Walk walk)
 	{
 		Integer fromArrival = usual(From.ARRIVAL);
 		if (p.getArrivalTick() >= 0)
@@ -157,12 +175,12 @@ public class FreeTicks
 		else
 		{
 			Integer fromStart = usual(From.START);
-			if (fromStart == null || p.getStartTick() < 0 || object && walk == null)
+			if (fromStart == null || p.getStartTick() < 0)
 			{
 				return -1;
 			}
 			// Once the player stands still they've got to where it starts, on a tile it hasn't started from before.
-			boolean walking = object && !p.isForced() && p.getAnimationTick() < 0
+			boolean walking = !p.isForced() && p.getAnimationTick() < 0
 				&& now - p.getStartTick() < STANDING_TICKS;
 			int steps = walking ? walk.ticks(starts) : 0;
 			if (steps < 0)

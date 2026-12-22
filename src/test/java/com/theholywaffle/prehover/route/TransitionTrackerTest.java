@@ -302,7 +302,7 @@ public class TransitionTrackerTest
 		// Every hop in the recording, including the second of each same-tick double click and the one followed by a
 		// walk click in its own tick.
 		assertEquals(List.of(137, 140, 145, 146, 148, 149, 150, 152, 153),
-			r.arrived.stream().map(Arrival::getTick).collect(Collectors.toList()));
+			r.arrivalTicks());
 		for (Arrival a : r.arrived)
 		{
 			assertEquals(Arrival.Reason.JUMP, a.getReason());
@@ -374,7 +374,7 @@ public class TransitionTrackerTest
 	{
 		Replay r = Replay.of("transition-stile.json");
 		// The map reloaded at 254 as the player ran up to it: no arrival, and the run isn't followed.
-		assertEquals(List.of(262, 269, 275), r.arrived.stream().map(Arrival::getTick).collect(Collectors.toList()));
+		assertEquals(List.of(262, 269, 275), r.arrivalTicks());
 		for (Arrival a : r.arrived)
 		{
 			assertEquals(Arrival.Reason.JUMP, a.getReason());

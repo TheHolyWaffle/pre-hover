@@ -46,6 +46,23 @@ public class CountdownReplayTest
 	}
 
 	@Test
+	public void theNextCastCountsDownAfterOneThatLandedWhereItWasCast() throws Exception
+	{
+		// Landing on the same tile is only told as the next cast's animation starts.
+		Replay r = Replay.of("transition-cape-spam.json");
+		int i = 0;
+		while (r.arrived.get(i).getReason() != Arrival.Reason.CAST_SAME_TILE)
+		{
+			i++;
+		}
+		int next = r.arrived.get(i + 1).getTick();
+		for (int t = r.arrived.get(i).getTick(); t < next; t++)
+		{
+			assertEquals("tick " + t, Integer.valueOf(next), r.expectedAfterTick.get(t));
+		}
+	}
+
+	@Test
 	public void aHopOverInATickHasNoCountdown() throws Exception
 	{
 		Replay r = Replay.of("transition-boulder.json");

@@ -73,7 +73,8 @@
   the way. Always measured per tick at runtime, never taken from what's stored: how long a transition holds the player
   differs per obstacle (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. What's
   stored only feeds the countdown's estimate, see "Expecting the free tick". Where the camera looks then,
-  from the player's tile in local units, is stored per destination (`freeFocus`): after a balance it's still catching
+  from the player's tile in local units, is stored per destination (`freeFocus`), but not for a teleport that frees the
+  player as it lands, before the camera has followed: after a balance it's still catching
   up (about 340 short off the Seers' tightrope). Earlier clicks don't work, so a target is aimed at the part of its
   clickbox that holds from that camera until the camera settles, for quick and slow clicks alike; where none does,
   where it is from that camera, as a quick click finds it.

@@ -668,7 +668,12 @@ public class Routes implements TransitionTracker.Listener
 			d.setStandIn(arrival.getStandIn());
 		}
 		Tile landing = arrival.getLanding();
-		if (freeFocus != null && freeTile.getPlane() == landing.getPlane())
+		if (tracker.isFreeingTeleport())
+		{
+			// Free before the camera has followed: where it looks then says nothing about the landing.
+			d.setFreeFocus(null);
+		}
+		else if (freeFocus != null && freeTile.getPlane() == landing.getPlane())
 		{
 			d.setFreeFocus(new int[]{freeFocus[0] + (freeTile.getX() - landing.getX()) * Perspective.LOCAL_TILE_SIZE,
 				freeFocus[1] + (freeTile.getY() - landing.getY()) * Perspective.LOCAL_TILE_SIZE, freeFocus[2]});
@@ -729,11 +734,11 @@ public class Routes implements TransitionTracker.Listener
 		WorldPoint world = player.getWorldLocation();
 		lastPlayerKey = keyTile(world);
 		tracker.tick(client.getTickCount(), tile(world), lastPlayerKey, signals(player, lastPlayerTile));
-		learner.ticked();
+		boolean counted = learner.ticked();
 		stepTiles = lastPlayerTile == null || lastPlayerTile.getPlane() != world.getPlane() ? 0
 			: lastPlayerTile.distanceTo2D(world);
 		lastPlayerTile = world;
-		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons())
+		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons() || counted)
 		{
 			save();
 		}
@@ -902,25 +907,16 @@ public class Routes implements TransitionTracker.Listener
 		{
 			return -1;
 		}
-		List<int[]> to = new ArrayList<>();
-		for (String key : tiles)
-		{
-			WorldPoint world = worldTile(Tile.parse(key));
-			LocalPoint local = world == null || world.getPlane() != plane ? null : SceneReader.local(worldView, world);
-			if (local != null)
-			{
-				to.add(new int[]{local.getSceneX(), local.getSceneY()});
-			}
-		}
-		int steps = Walkable.steps(maps[plane].getFlags(), from.getSceneX(), from.getSceneY(), to);
+		int steps = Walkable.steps(maps[plane].getFlags(), from.getSceneX(), from.getSceneY(),
+			sceneTiles(tiles, worldView, plane));
 		return steps < 0 ? -1 : Walkable.ticks(steps, runTicks());
 	}
 
 	/** Ticks the player's energy lasts running, without what makes it last longer; 0 when they walk. */
 	private int runTicks()
 	{
-		// Ctrl-clicking runs without the setting.
-		if (client.getVarpValue(VarPlayerID.OPTION_RUN) == 0 && stepTiles < 2)
+		// Ctrl-clicking runs without the setting. Farther in a tick was a teleport or a jump.
+		if (client.getVarpValue(VarPlayerID.OPTION_RUN) == 0 && stepTiles != 2)
 		{
 			return 0;
 		}
@@ -1134,7 +1130,7 @@ public class Routes implements TransitionTracker.Listener
 		// In an instance the template plane isn't the plane the tile is on today.
 		int plane = here == null ? -1 : here.getPlane();
 		boolean[][] reachable = plane < 0 || maps == null || maps[plane] == null ? null
-			: Walkable.reachable(maps[plane].getFlags(), sceneTiles(d, worldView, plane));
+			: Walkable.reachable(maps[plane].getFlags(), sceneTiles(d.getLandings().keySet(), worldView, plane));
 		int minX = landing.getX();
 		int minY = landing.getY();
 		int maxX = minX;
@@ -1175,11 +1171,11 @@ public class Routes implements TransitionTracker.Listener
 		}
 	}
 
-	/** Scene {x, y} of the destination's landings that are in the scene on {@code plane}. */
-	private List<int[]> sceneTiles(Destination d, WorldView worldView, int plane)
+	/** Scene {x, y} of the {@code tiles} (tile keys) that are in the scene on {@code plane}. */
+	private List<int[]> sceneTiles(Collection<String> tiles, WorldView worldView, int plane)
 	{
 		List<int[]> out = new ArrayList<>();
-		for (String key : d.getLandings().keySet())
+		for (String key : tiles)
 		{
 			WorldPoint world = worldTile(Tile.parse(key));
 			LocalPoint local = world == null || world.getPlane() != plane ? null : SceneReader.local(worldView, world);

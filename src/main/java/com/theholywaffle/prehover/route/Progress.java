@@ -1,9 +1,11 @@
 package com.theholywaffle.prehover.route;
 
 import lombok.Value;
+import lombok.With;
 
 /** How far a transition has got: the game ticks its free tick can be counted from. -1 for one not reached or unknown. */
 @Value
+@With
 public class Progress
 {
 	/** The first of the clicks on the same thing that led to it. */

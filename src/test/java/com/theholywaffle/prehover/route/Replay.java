@@ -189,7 +189,7 @@ final class Replay implements TransitionTracker.Listener
 
 	private int expected(int now)
 	{
-		if (!learner.isHeld())
+		if (!tracker.holdsPlayer())
 		{
 			heading = predicted();
 		}

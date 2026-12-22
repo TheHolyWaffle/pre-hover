@@ -112,8 +112,6 @@ public class TransitionTracker
 	/** A click came while {@link #unsettled} could still be moved by its load, so the player may walk off instead. */
 	private boolean clickedWhileSettling;
 	private int arrivalTick = -1;
-	/** The last arrival is a change of plane with no animation started on its tick: free on it. */
-	private boolean freeOnArrival;
 	/** The last arrival is a teleport that frees the player as it lands. */
 	private boolean freeingTeleport;
 	private int animationStartTick = -1000;
@@ -164,7 +162,7 @@ public class TransitionTracker
 	}
 
 	/** Whether the last arrival still holds the player: the game drops clicks until {@link #getFreeTick()}. */
-	private boolean holdsPlayer()
+	boolean holdsPlayer()
 	{
 		return arrivalTick >= 0 && freeTick < 0;
 	}
@@ -260,11 +258,16 @@ public class TransitionTracker
 		castPending = true;
 		castPlaying = true;
 		castSpotAnim = spotAnim;
-		flightProgress = goesOn ? flightProgress : new Progress(progress.getClickTick(), progress.getStart(),
-			progress.getStartTick(), progress.isForced(), tick, -1);
+		flightProgress = goesOn ? flightProgress : progress.withAnimationTick(tick);
 		flight = new ArrayList<>(chain);
 		flightClickTick = lastClickTick;
 		chain.clear();
+		if (holdsPlayer() && flight.get(0).isCast())
+		{
+			// Casting takes a free player, so the last arrival let go unseen: its animation went on right into this
+			// one, as planting a seed right before a teleport.
+			arrivalTick = -1;
+		}
 	}
 
 	public void animationEnded(int tick)
@@ -413,13 +416,12 @@ public class TransitionTracker
 					blockedStepFrom = lastKey;
 					if (!chain.isEmpty())
 					{
-						progress = new Progress(progress.getClickTick(), progress.getStart(), progress.getStartTick(), true,
-							-1, -1);
+						progress = progress.withForced(true);
 					}
 				}
 				else if (!chain.isEmpty())
 				{
-					progress = new Progress(progress.getClickTick(), key, tick, false, -1, -1);
+					progress = progress.withStart(key).withStartTick(tick).withForced(false);
 				}
 			}
 		}
@@ -440,7 +442,7 @@ public class TransitionTracker
 		}
 		// The game ignores clicks until the transition's animation and forced steps are over, including the step off
 		// a balance's end that may follow a still tick (climbing down the Troll Stronghold rocks).
-		if (freeTick < 0 && arrivalTick >= 0 && (tick > arrivalTick && !animating || freeOnArrival) && !forcedStep
+		if (holdsPlayer() && tick > arrivalTick && !animating && !forcedStep
 			&& (balanceStep == null || unsettled == null))
 		{
 			freeTick = tick;
@@ -501,8 +503,7 @@ public class TransitionTracker
 	private boolean castDidNotStart(int tick)
 	{
 		ClickKey last = chain.get(chain.size() - 1);
-		return (last.getKind() == ClickKey.Kind.TAB || last.getKind() == ClickKey.Kind.ITEM)
-			&& tick - lastClickTick > ANIMATION_AFTER_CLICK_TICKS;
+		return last.isCast() && tick - lastClickTick > ANIMATION_AFTER_CLICK_TICKS;
 	}
 
 	/**
@@ -555,9 +556,7 @@ public class TransitionTracker
 		castPlaying = false;
 		List<ClickKey> trigger;
 		int clickTick;
-		Progress p = getPendingProgress();
-		arrivalProgress = new Progress(p.getClickTick(), p.getStart(), p.getStartTick(), p.isForced(),
-			p.getAnimationTick(), tick);
+		arrivalProgress = getPendingProgress().withArrivalTick(tick);
 		if (flight != null)
 		{
 			trigger = flight;
@@ -588,10 +587,11 @@ public class TransitionTracker
 		clickedWhileSettling = false;
 		arrivalTick = tick;
 		freeingTeleport = freesOnLanding(trigger, world, landing);
-		freeTick = freeingTeleport ? tick : -1;
+		castSpotAnim = false;
 		// A ladder's climb plays on past its change of plane, yet the game takes clicks from then; a jump down or a
 		// wall starts a landing animation on that tick, which holds the player.
-		freeOnArrival = reason == Arrival.Reason.PLANE && animationStartTick < tick;
+		boolean climbed = reason == Arrival.Reason.PLANE && animationStartTick < tick;
+		freeTick = freeingTeleport || climbed ? tick : -1;
 		listener.arrived(unsettled);
 	}
 
@@ -603,8 +603,8 @@ public class TransitionTracker
 	private boolean freesOnLanding(List<ClickKey> trigger, Tile world, Tile landing)
 	{
 		ClickKey first = trigger.get(0);
-		return castSpotAnim && !animating && world.equals(landing) && (first.getKind() == ClickKey.Kind.TAB
-			|| first.getKind() == ClickKey.Kind.ITEM && first.getId() != ItemID.ECTOPHIAL);
+		boolean ectophial = first.getKind() == ClickKey.Kind.ITEM && first.getId() == ItemID.ECTOPHIAL;
+		return castSpotAnim && !animating && world.equals(landing) && first.isCast() && !ectophial;
 	}
 
 	private void land()

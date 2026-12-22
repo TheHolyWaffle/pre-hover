@@ -402,9 +402,9 @@ public class RouteBook
 		return out;
 	}
 
-	private static Map<String, Integer> sum(Map<String, Integer> a, Map<String, Integer> b)
+	static <K> Map<K, Integer> sum(Map<K, Integer> a, Map<K, Integer> b)
 	{
-		Map<String, Integer> out = new LinkedHashMap<>(a);
+		Map<K, Integer> out = new LinkedHashMap<>(a);
 		b.forEach((t, n) -> out.merge(t, n, Integer::sum));
 		return out;
 	}
@@ -529,7 +529,12 @@ public class RouteBook
 			{
 				// Its pick was missed before: now it's known. Without a menu then, the pick is optional (a
 				// warning), and both ways in stay.
-				d.getTriggers().put(wayIn, d.getTriggers().remove(known));
+				Destination.TriggerStats missed = d.getTriggers().remove(known);
+				if (missed.getFreeTicks() != null)
+				{
+					missed.getFreeTicks().forgetStart();
+				}
+				d.getTriggers().put(wayIn, missed);
 			}
 			else if (!picksKnown && menuShown && !sameRing(wayIn, known))
 			{

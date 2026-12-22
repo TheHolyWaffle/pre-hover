@@ -33,8 +33,8 @@ public class FreeTicksTest
 	@Test
 	public void expectsNothingUntilTimedTwice()
 	{
-		assertEquals(-1, learned(1).expected(clicked(100), 99, THERE, true));
-		assertEquals(104, learned(2).expected(clicked(100), 99, THERE, true));
+		assertEquals(-1, learned(1).expected(clicked(100), 99, THERE));
+		assertEquals(104, learned(2).expected(clicked(100), 99, THERE));
 	}
 
 	@Test
@@ -45,12 +45,10 @@ public class FreeTicksTest
 		{
 			assertEquals(Set.of(START.key()), Set.copyOf(tiles));
 			return 6;
-		}, true));
+		}));
 		// No way there, or no telling where it starts.
-		assertEquals(-1, f.expected(clicked(100), 99, tiles -> -1, true));
-		assertEquals(-1, f.expected(clicked(100), 99, null, true));
-		// A spell starts anywhere.
-		assertEquals(104, f.expected(clicked(100), 99, null, false));
+		assertEquals(-1, f.expected(clicked(100), 99, tiles -> -1));
+		assertEquals(-1, f.expected(clicked(100).withStartTick(-1), 99, THERE));
 	}
 
 	@Test
@@ -58,20 +56,20 @@ public class FreeTicksTest
 	{
 		FreeTicks f = learned(2);
 		// The server got the click a tick later: the animation should have started by now.
-		assertEquals(105, f.expected(clicked(100), 101, THERE, true));
-		assertEquals(105, f.expected(new Progress(100, START, 99, false, 102, -1), 102, THERE, true));
-		assertEquals(106, f.expected(new Progress(100, START, 99, false, 102, 105), 105, THERE, true));
+		assertEquals(105, f.expected(clicked(100), 101, THERE));
+		assertEquals(105, f.expected(new Progress(100, START, 99, false, 102, -1), 102, THERE));
+		assertEquals(106, f.expected(new Progress(100, START, 99, false, 102, 105), 105, THERE));
 	}
 
 	@Test
 	public void givesUpOnATransitionThatFallsBehind()
 	{
 		FreeTicks f = learned(2);
-		assertEquals(106, f.expected(clicked(100), 102, THERE, true));
-		assertEquals(-1, f.expected(clicked(100), 103, THERE, true));
+		assertEquals(106, f.expected(clicked(100), 102, THERE));
+		assertEquals(-1, f.expected(clicked(100), 103, THERE));
 		Progress arrived = new Progress(100, START, 99, false, 101, 103);
-		assertEquals(104, f.expected(arrived, 106, THERE, true));
-		assertEquals(-1, f.expected(arrived, 107, THERE, true));
+		assertEquals(104, f.expected(arrived, 106, THERE));
+		assertEquals(-1, f.expected(arrived, 107, THERE));
 	}
 
 	@Test
@@ -84,7 +82,7 @@ public class FreeTicksTest
 		}
 		assertNull(f.usual(FreeTicks.From.START));
 		assertNull(f.usual(FreeTicks.From.ARRIVAL));
-		assertEquals(-1, f.expected(clicked(100), 99, THERE, true));
+		assertEquals(-1, f.expected(clicked(100), 99, THERE));
 	}
 
 	@Test
@@ -102,11 +100,11 @@ public class FreeTicksTest
 		FreeTicks f = new FreeTicks();
 		f.add(new Progress(10, START, 9, false, -1, 10), 11, true);
 		f.add(new Progress(10, START, 9, false, -1, 10), 11, true);
-		assertEquals(-1, f.expected(clicked(100), 99, THERE, true));
+		assertEquals(-1, f.expected(clicked(100), 99, THERE));
 		// Nor once it's late: the click may have come to nothing.
-		assertEquals(-1, f.expected(clicked(100), 101, THERE, true));
+		assertEquals(-1, f.expected(clicked(100), 101, THERE));
 		// But the walk up to it is worth counting.
-		assertEquals(106, f.expected(clicked(100), 99, tiles -> 5, true));
+		assertEquals(106, f.expected(clicked(100), 99, tiles -> 5));
 	}
 
 	@Test
