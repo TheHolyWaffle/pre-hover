@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import net.runelite.api.Client;
 import net.runelite.api.Point;
+import net.runelite.api.geometry.SimplePolygon;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
@@ -249,13 +250,13 @@ public class PreHoverOverlayTest
 	}
 
 	@Test
-	public void theNumberCountsAllTheWayUnlessTheOutlineTakesOver()
+	public void theNumberCountsAllTheWayAlsoWithTheOutline()
 	{
-		assertTrue(PreHoverOverlay.counts(CountdownStyle.NUMBER, new Countdown(12, 11.5)));
-		assertTrue(PreHoverOverlay.counts(CountdownStyle.NUMBER, new Countdown(1, 0.5)));
-		assertTrue(PreHoverOverlay.counts(CountdownStyle.OUTLINE_AND_NUMBER, new Countdown(4, 3.5)));
-		assertFalse(PreHoverOverlay.counts(CountdownStyle.OUTLINE_AND_NUMBER, new Countdown(3, 3)));
-		assertFalse(PreHoverOverlay.counts(CountdownStyle.OUTLINE, new Countdown(12, 11.5)));
+		Prediction p = prediction(box, null, null, false);
+		Countdown last = new Countdown(1, 0.5);
+		BufferedImage none = render(CountdownStyle.NUMBER, null, p);
+		assertFalse(same(none, render(CountdownStyle.NUMBER, last, p)));
+		assertFalse(same(render(CountdownStyle.OUTLINE, last, p), render(CountdownStyle.OUTLINE_AND_NUMBER, last, p)));
 
 		assertEquals("Tightrope 12", PreHoverOverlay.labelText("Tightrope", 12));
 		assertEquals("Tightrope", PreHoverOverlay.labelText("Tightrope", 0));
@@ -300,6 +301,14 @@ public class PreHoverOverlayTest
 	{
 		assertEquals(new Rectangle(95, 195, 60, 60), PreHoverOverlay.grown(new Rectangle(100, 200, 50, 50), 5)
 			.getBounds());
+
+		// The game's own shape, whose path ends in its first corner without closing.
+		SimplePolygon box = new SimplePolygon(new int[]{100, 150, 150, 100}, new int[]{200, 200, 250, 250}, 4);
+		Shape round = PreHoverOverlay.grown(box, 20);
+		for (int[] corner : new int[][]{{88, 188}, {162, 188}, {162, 262}, {88, 262}})
+		{
+			assertTrue(round.contains(corner[0], corner[1]));
+		}
 
 		Area parts = new Area(new Rectangle(0, 0, 100, 100));
 		parts.add(new Area(new Rectangle(200, 0, 100, 100)));

@@ -90,8 +90,8 @@ public interface PreHoverConfig extends Config
 		keyName = "countdown",
 		name = "Countdown",
 		description = "Count down to when clicks start to work: an outline that closes in on the highlight over the"
-			+ " last 3 ticks, the ticks left next to its name, or the number first and then the outline. Shows once a"
-			+ " way of travelling has been timed twice.",
+			+ " last 3 ticks, the ticks left next to its name, or both. Shows once a way of"
+			+ " travelling has been timed twice.",
 		position = 5
 	)
 	default CountdownStyle countdown()

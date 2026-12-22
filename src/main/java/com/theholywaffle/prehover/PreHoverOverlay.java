@@ -45,7 +45,7 @@ class PreHoverOverlay extends Overlay
 	private static final double CORNER_FLATNESS = 2;
 	/** Ticks left as it starts to fade in, and at which it has. */
 	private static final double COUNTDOWN_FADE_FROM = 3.6;
-	static final int COUNTDOWN_TICKS = 3;
+	private static final int COUNTDOWN_TICKS = 3;
 	/** Gap between a highlight's edge and its label, in px. */
 	private static final int LABEL_GAP = 4;
 	/** A label kept in view this far from its edge, with its arrow this far beyond the text, in px. */
@@ -102,15 +102,9 @@ class PreHoverOverlay extends Overlay
 		// Labels last, so no highlight covers one.
 		for (Prediction p : predictions)
 		{
-			label(graphics, p, p == counted && counts(style, countdown) ? countdown.getTicks() : 0);
+			label(graphics, p, p == counted && style.isNumber() ? countdown.getTicks() : 0);
 		}
 		return null;
-	}
-
-	/** Whether the number shows: not while the outline does. */
-	static boolean counts(CountdownStyle style, Countdown countdown)
-	{
-		return style.isNumber() && (!style.isOutline() || countdown.getTicks() > COUNTDOWN_TICKS);
 	}
 
 	/**
@@ -190,8 +184,9 @@ class PreHoverOverlay extends Overlay
 	{
 		// Its round corners as straight pieces: joining curves takes up to 100 ms on a large object, this a few at most.
 		Path2D band = new Path2D.Double();
-		band.append(outline((float) (2 * gap), null).createStrokedShape(shape).getPathIterator(null, CORNER_FLATNESS), false);
+		// Round the area: a clickbox's own path ends where it starts without closing, which leaves a notch there.
 		Area out = new Area(shape);
+		band.append(outline((float) (2 * gap), null).createStrokedShape(out).getPathIterator(null, CORNER_FLATNESS), false);
 		out.add(new Area(band));
 		return out;
 	}

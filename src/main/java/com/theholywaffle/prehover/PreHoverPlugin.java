@@ -203,6 +203,8 @@ public class PreHoverPlugin extends Plugin
 	/** Tiles the player moved on the last tick: 2 when running. */
 	private int stepTiles;
 	private long tickMs;
+	/** {@link #tickMs} for the countdown, as {@link Countdown#tickCame} has it. */
+	private long countedMs;
 	/**
 	 * The pitch, in radians, the game holds the camera at least at near higher ground, followed every client cycle by
 	 * the game's rule: the camera's own pitch can't tell it from the player still turning it.
@@ -677,6 +679,7 @@ public class PreHoverPlugin extends Plugin
 	public void onGameTick(GameTick event)
 	{
 		tickMs = System.currentTimeMillis();
+		countedMs = Countdown.tickCame(countedMs, tickMs);
 		Player player = client.getLocalPlayer();
 		if (player == null)
 		{
@@ -892,7 +895,7 @@ public class PreHoverPlugin extends Plugin
 	/** How long until clicks on what's shown should work; null when that's unknown or they do. */
 	Countdown countdown()
 	{
-		return ticksLeft == null ? null : Countdown.at(ticksLeft, System.currentTimeMillis() - tickMs);
+		return ticksLeft == null ? null : Countdown.at(ticksLeft, System.currentTimeMillis() - countedMs);
 	}
 
 	/** Shows {@code next}'s targets from now on. */
