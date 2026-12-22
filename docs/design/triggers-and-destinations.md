@@ -144,7 +144,10 @@ For the countdown (`FreeTicks`, `Progress`). An estimate only: nothing glows or 
   where the transition starts, the tick before the click at the earliest), its **animation** starting, and the
   **arrival**. Each is a histogram (`ticks → count`, halved past 20). A number counts once it was timed twice and it
   holds 80% of the counts; from the start, a tick more counts as the same, as the server gets a click made late in a
-  tick on the next one. Counted whether or not the countdown is on, so it works as soon as it's turned on.
+  tick on the next one. Counted whether or not the countdown is on, so it works as soon as it's turned on. When the
+  client hangs it may skip ticks, and the count comes out too low (climbs down the Troll Stronghold rocks, 3.6 s each:
+  6 ticks, but 2 and 5 across gaps of over a second, 2026-12-22). So a count across a gap of a second or more only adds
+  to one that's there already, or is the first.
 - The estimate counts from the latest moment reached, so a late click or a lag spike puts it right as soon as the
   animation, or else the arrival, is seen. A moment that should have come by now comes next tick at the earliest;
   more than 2 ticks behind, there's no estimate any more.
@@ -181,4 +184,6 @@ ground and walkability survey is stored only for destinations with targets (surv
 gets a target), fights (NPC Attack, spells on NPCs) aren't learned as routes, and past 160,000 characters the least
 landed on destinations without targets are dropped, then the countdown timings of the least landed on others. Routes that read fine but would be stored differently now (an
 older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
-store that can't be read is never overwritten.
+store that can't be read isn't stored again on load. Countdown timings that can't be read are dropped on their own, so
+they don't take the routes with them. RuneLite keeps the plugin running through a profile switch, so `ProfileChanged`
+loads the new profile's routes: the old ones would be stored over them at the next landing.

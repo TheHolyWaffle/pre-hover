@@ -112,6 +112,8 @@ public class TransitionTracker
 	/** A click came while {@link #unsettled} could still be moved by its load, so the player may walk off instead. */
 	private boolean clickedWhileSettling;
 	private int arrivalTick = -1;
+	/** The last game tick that came after the client hung; ticks before it may have been skipped. */
+	private int hitchTick = -1;
 	/** The last arrival is a teleport that frees the player as it lands. */
 	private boolean freeingTeleport;
 	private int animationStartTick = -1000;
@@ -161,8 +163,20 @@ public class TransitionTracker
 		return freeingTeleport;
 	}
 
+	/** The client hung before game tick {@code tick}, so counting ticks across it comes out too low. */
+	public void hitch(int tick)
+	{
+		hitchTick = tick;
+	}
+
+	/** The last tick given to {@link #hitch}; -1 for none. */
+	int getHitchTick()
+	{
+		return hitchTick;
+	}
+
 	/** Whether the last arrival still holds the player: the game drops clicks until {@link #getFreeTick()}. */
-	boolean holdsPlayer()
+	public boolean holdsPlayer()
 	{
 		return arrivalTick >= 0 && freeTick < 0;
 	}
@@ -241,17 +255,19 @@ public class TransitionTracker
 
 	public void animationStarted(int tick, boolean spotAnim)
 	{
-		animating = true;
-		animationStartTick = tick;
-		if (tick - Math.max(lastClickTick, approachTick) > ANIMATION_AFTER_CLICK_TICKS || chain.isEmpty())
-		{
-			return;
-		}
+		boolean clicked = tick - Math.max(lastClickTick, approachTick) <= ANIMATION_AFTER_CLICK_TICKS && !chain.isEmpty();
 		// Spam-casting starts the next cast before the end-of-cast check would have run. Not on a load tick: the
 		// old cast's end and the new scene's animation can come together there.
-		if (!loading)
+		if (clicked && !loading)
 		{
+			// Before this animation counts as playing: it doesn't hold a player the old cast let go.
 			resolveSameTile(tick);
+		}
+		animating = true;
+		animationStartTick = tick;
+		if (!clicked)
+		{
+			return;
 		}
 		// Clicked again on the way: the same transition goes on.
 		boolean goesOn = castPending && chain.equals(flight);

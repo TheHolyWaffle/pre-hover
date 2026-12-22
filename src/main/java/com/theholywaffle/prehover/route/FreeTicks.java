@@ -48,12 +48,16 @@ public class FreeTicks
 	/** Tile keys the walk up to it ended on, latest last. Objects only. */
 	Set<String> starts = new LinkedHashSet<>();
 
-	/** Counts a transition that freed the player on {@code free}. */
-	void add(Progress p, int free, boolean object)
+	/**
+	 * Counts a transition that freed the player on {@code free}. The client hung before game tick {@code hitch} (-1 for
+	 * never) and may have skipped ticks, so a count across it only adds to one that's there already: a long scene load
+	 * skips none mostly, and may be all there is to go by.
+	 */
+	void add(Progress p, int free, boolean object, int hitch)
 	{
-		add(From.START, p.getStartTick(), free);
-		add(From.ANIMATION, p.getAnimationTick(), free);
-		add(From.ARRIVAL, p.getArrivalTick(), free);
+		add(From.START, p.getStartTick(), free, hitch);
+		add(From.ANIMATION, p.getAnimationTick(), free, hitch);
+		add(From.ARRIVAL, p.getArrivalTick(), free, hitch);
 		if (object && p.getStart() != null && p.getStartTick() >= 0)
 		{
 			String key = p.getStart().key();
@@ -71,11 +75,13 @@ public class FreeTicks
 		}
 	}
 
-	private void add(From from, int tick, int free)
+	private void add(From from, int tick, int free, int hitch)
 	{
-		if (tick >= 0)
+		Map<Integer, Integer> c = counts.getOrDefault(from, Map.of());
+		boolean contradicts = tick <= hitch && !c.isEmpty() && !c.containsKey(free - tick);
+		if (tick >= 0 && !contradicts)
 		{
-			Map<Integer, Integer> c = counts.computeIfAbsent(from, k -> new LinkedHashMap<>());
+			c = counts.computeIfAbsent(from, k -> new LinkedHashMap<>());
 			c.merge(free - tick, 1, Integer::sum);
 			if (total(from) > MAX_COUNT)
 			{
@@ -201,10 +207,7 @@ public class FreeTicks
 		{
 			earliest = Math.max(earliest, now + 1 + fromAnimation);
 		}
-		if (fromArrival != null)
-		{
-			earliest = Math.max(earliest, now + 1 + fromArrival);
-		}
+		earliest = Math.max(earliest, now + 1 + (fromArrival == null ? 0 : fromArrival));
 		return earliest - expected > MAX_LATE_TICKS ? -1 : earliest;
 	}
 

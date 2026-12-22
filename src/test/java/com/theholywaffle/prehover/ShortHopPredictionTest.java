@@ -40,6 +40,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.input.KeyManager;
@@ -59,6 +60,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -84,6 +86,7 @@ public class ShortHopPredictionTest
 
 	private final Rectangle live = new Rectangle(441, 215, 39, 53);
 	private final Player player = mock(Player.class);
+	private final ClientThread clientThread = mock(ClientThread.class);
 	private WorldView view;
 	private PreHoverPlugin plugin;
 	private EventBus events;
@@ -341,6 +344,11 @@ public class ShortHopPredictionTest
 		Destination far = book.record(List.of(rope), null, WEST, landing, tailTicks, moveTicks, true);
 		style.accept(book.addManual(far, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE))).getStyle());
 		far.getTriggers().values().forEach(stats -> stats.setFreeTicks(free));
+		restartWith(book);
+	}
+
+	private void restartWith(RouteBook book)
+	{
 		String json = gson.toJson(book);
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(json);
 		events.unregister(plugin);
@@ -411,7 +419,7 @@ public class ShortHopPredictionTest
 			binder.bind(PreHoverOverlay.class).toProvider(() -> mock(PreHoverOverlay.class));
 			binder.bind(ChatMessageManager.class).toProvider(() -> mock(ChatMessageManager.class));
 			binder.bind(ClientToolbar.class).toProvider(() -> mock(ClientToolbar.class));
-			binder.bind(ClientThread.class).toProvider(() -> mock(ClientThread.class));
+			binder.bind(ClientThread.class).toProvider(() -> clientThread);
 			binder.bind(KeyManager.class).toProvider(() -> mock(KeyManager.class));
 			binder.bind(ItemManager.class).toProvider(() -> mock(ItemManager.class));
 			binder.bind(SpriteManager.class).toProvider(() -> mock(SpriteManager.class));
@@ -462,6 +470,35 @@ public class ShortHopPredictionTest
 		tick(5);
 		tick(6);
 		assertTrue(plugin.predict().get(0).isClickable());
+		assertNull(plugin.countdown());
+	}
+
+	@Test
+	public void clickingBackWhileHeldDoesNotCountDownToTheWayBack()
+	{
+		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
+		when(config.showAfterArrival()).thenReturn(5000);
+		RouteBook book = new RouteBook();
+		ClickKey rope = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
+		for (Tile landing : List.of(EAST, WEST))
+		{
+			Destination side = book.record(List.of(rope), null, landing == EAST ? WEST : EAST, landing, 1, 6, true);
+			book.addManual(side, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
+			side.getTriggers().values().forEach(stats -> stats.setFreeTicks(boulderTiming()));
+		}
+		restartWith(book);
+		tick(1);
+		clickBefore(2);
+		when(client.getTickCount()).thenReturn(2);
+		playing(839);
+		standAt(EAST, 0);
+		tick(2);
+		assertEquals(4, plugin.countdown().getTicks());
+
+		// The game drops this click, and what's shown from here on is for the way back.
+		clickBefore(3);
+		assertNull(plugin.countdown());
+		tick(3);
 		assertNull(plugin.countdown());
 	}
 
@@ -521,6 +558,80 @@ public class ShortHopPredictionTest
 		assertTrue(stored().contains("\"freeTicks\":{\"counts\":{"));
 	}
 
+	@Test
+	public void aCountdownBeforeTheFirstGameTickStartsFromNow()
+	{
+		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
+		RouteBook book = new RouteBook();
+		ClickKey cape = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport", null);
+		Destination guild = book.record(List.of(cape), null, null, EAST, 3);
+		book.addManual(guild, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
+		guild.getTriggers().values().forEach(stats -> stats.setFreeTicks(boulderTiming()));
+		restartWith(book);
+		when(client.getTickCount()).thenReturn(1);
+		MenuEntry click = mock(MenuEntry.class);
+		when(click.getType()).thenReturn(MenuAction.CC_OP);
+		when(click.getOption()).thenReturn("Teleport");
+		when(click.getTarget()).thenReturn("");
+		when(click.getParam0()).thenReturn(-1);
+		when(click.getParam1()).thenReturn(25362448);
+		events.post(new MenuOptionClicked(click));
+		Countdown first = plugin.countdown();
+		assertEquals(first.getTicks(), first.getLeft(), 0.5);
+	}
+
+	@Test
+	public void switchingProfilesNeverStoresTheOldRoutesOverTheNewOnes()
+	{
+		tick(1);
+		events.post(crossClick());
+		standAt(EAST, 0);
+		tick(2);
+		RouteBook other = new RouteBook();
+		ClickKey cape = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport", null);
+		other.record(List.of(cape), null, null, new Tile(1248, 3726, 0), 3).setName("Farming Guild");
+		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(other.toJson(gson));
+		clearInvocations(configManager, clientThread);
+		events.post(new ProfileChanged());
+		ArgumentCaptor<Runnable> reload = ArgumentCaptor.forClass(Runnable.class);
+		verify(clientThread, atLeastOnce()).invoke(reload.capture());
+		reload.getAllValues().forEach(Runnable::run);
+		// The arrival under way was the old profile's.
+		tick(3);
+		tick(4);
+		verify(configManager, never()).setConfiguration(eq(PreHoverConfig.GROUP), eq(Routes.CONFIG_KEY), any(String.class));
+
+		events.post(crossClick());
+		standAt(WEST, 0);
+		tick(5);
+		tick(6);
+		tick(7);
+		assertTrue(stored(), stored().contains("Farming Guild"));
+		assertFalse(stored(), stored().contains("Fire"));
+	}
+
+	@Test
+	public void aTimingAcrossAHangIsNotCountedAgainstTheOthers()
+	{
+		String learned = "\"ARRIVAL\":{\"4\":2}";
+		restartWithCountdown();
+		tick(1);
+		events.post(crossClick());
+		standAt(EAST, 0);
+		tick(2);
+		plugin.tickMs -= 1500;
+		tick(3);
+		assertTrue(stored(), stored().contains(learned));
+
+		standAt(WEST, 0);
+		tick(10);
+		events.post(crossClick());
+		standAt(EAST, 0);
+		tick(11);
+		tick(12);
+		assertFalse(stored(), stored().contains(learned));
+	}
+
 	/** The player starts {@code animation}, without a graphic; -1 as it ends. */
 	private void playing(int animation)
 	{
@@ -544,10 +655,15 @@ public class ShortHopPredictionTest
 	/** The boulder's route learned as taking clicks 6 ticks after the walk to it, 4 after landing. */
 	private void restartWithCountdown()
 	{
+		restartWith(1, 6, EAST, style -> { }, boulderTiming());
+	}
+
+	private static FreeTicks boulderTiming()
+	{
 		FreeTicks free = new FreeTicks();
 		free.setCounts(new EnumMap<>(Map.of(FreeTicks.From.START, Map.of(6, 2), FreeTicks.From.ARRIVAL, Map.of(4, 2))));
 		free.setStarts(Set.of(WEST.key()));
-		restartWith(1, 6, EAST, style -> { }, free);
+		return free;
 	}
 
 	/** A click on the boulder between two game ticks, the next one {@code tick}. */

@@ -76,7 +76,7 @@ public class RouteLearner
 		}
 		List<ClickKey> clicks = lastLanded.getTrigger();
 		uncountedStats.getFreeTicks().add(timed(tracker.getArrivalProgress(), clicks), tracker.getFreeTick(),
-			startsAtObject(clicks));
+			startsAtObject(clicks), tracker.getHitchTick());
 		uncountedStats = null;
 		return true;
 	}

@@ -942,7 +942,7 @@ public class RouteBookTest
 		assertNull(stats.getFreeTicks());
 
 		FreeTicks free = new FreeTicks();
-		free.add(new Progress(10, new Tile(1, 2, 0), 9, false, 11, 14), 15, true);
+		free.add(new Progress(10, new Tile(1, 2, 0), 9, false, 11, 14), 15, true, -1);
 		stats.setFreeTicks(free);
 		RouteBook again = RouteBook.fromJson(gson, loaded.toJson(gson));
 		assertEquals(free, again.getDestinations().get(0).getTriggers().get(key).getFreeTicks());
@@ -980,7 +980,7 @@ public class RouteBookTest
 			}
 			book.addManual(d, "Shelves", List.of(new ObjectSnapshot(34506, landing)));
 			FreeTicks free = new FreeTicks();
-			free.add(new Progress(10, landing, 9, false, 11, 14), 14, false);
+			free.add(new Progress(10, landing, 9, false, 11, 14), 14, false, -1);
 			d.getTriggers().get(RouteBook.chainKey(List.of(cape))).setFreeTicks(free);
 		}
 		int size = book.toJson(gson).length();
@@ -1001,6 +1001,21 @@ public class RouteBookTest
 	}
 
 	@Test
+	public void unreadableTimingsDontTakeTheRoutesDown()
+	{
+		for (String broken : List.of("{\"counts\":{\"ARRIVAL\":{\"oops\":2}}}", "{\"starts\":7}", "{\"counts\":[1]}",
+			"{\"counts\":{\"START\":\"x\"}}", "\"x\"", "[]"))
+		{
+			RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":1,\"landings\":{\"1,2,0\":1},"
+				+ "\"triggers\":{\"TAB:1:Cast\":{\"count\":1,\"freeTicks\":" + broken + "}}},{\"id\":2,"
+				+ "\"landings\":{\"9,9,0\":1},\"triggers\":{\"TAB:2:Cast\":{\"count\":1,\"freeTicks\":{\"counts\":"
+				+ "{\"ARRIVAL\":{\"1\":2}}}}}}],\"targets\":[]}");
+			assertNull(broken, book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks());
+			assertNotNull(broken, book.destination(2).getTriggers().get("TAB:2:Cast").getFreeTicks());
+		}
+	}
+
+	@Test
 	public void ticksFromTheClickBeforeAMissedPickAreForgottenOnceThePickIsKnown()
 	{
 		ClickKey nexus = new ClickKey(ClickKey.Kind.OBJECT, 33410, "Teleport Menu", new Tile(1948, 7108, 2));
@@ -1008,7 +1023,7 @@ public class RouteBookTest
 		Tile landing = new Tile(2847, 3939, 0);
 		RouteBook book = new RouteBook();
 		FreeTicks free = new FreeTicks();
-		free.add(new Progress(10, new Tile(1950, 7108, 2), 9, false, 21, 24), 25, true);
+		free.add(new Progress(10, new Tile(1950, 7108, 2), 9, false, 21, 24), 25, true, -1);
 		book.record(List.of(nexus), null, null, landing, 3).getTriggers().values().iterator().next().setFreeTicks(free);
 
 		Destination d = book.record(List.of(nexus, weiss), null, null, landing, 3);

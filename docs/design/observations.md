@@ -307,8 +307,8 @@ checks that the box still follows smoothly enough.
 14. **Same names**: the two "Magic Mushtree > Mushroom Meadow" rows say which Mushtree they start from.
 15. **Countdown**: set `Countdown` to Outline and number and do each of these three times, as the first two only time it:
     a Seers' lap from the walk back to the wall, a rope ladder, Teleport to House. Look for: the number falls by one a
-    tick and gives way to the outline at 3; the outline arrives as the glow starts, without waiting or being cut off;
-    clicking as it lands works. Then the same lap walking instead of running, once with low energy.
+    tick until clicks work, with the outline closing in from 3; the outline arrives as the glow starts, without waiting
+    or being cut off; clicking as it lands works. Then the same lap walking instead of running, once with low energy.
 16. **Teleports glow on landing**: cast Camelot from the ground and from a roof, Varrock, the Farming cape and
     the Ardougne cloak, 3 times each, and click the target the moment it glows. Look for: the first click always works, and the glow comes with the
     landing. Then Teleport to House, clicking the ground as early as possible: does a click before the glow work?

@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover.route;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -73,6 +74,7 @@ public class RouteBook
 			{
 				throw new IllegalArgumentException("not a route book");
 			}
+			dropUnreadableTimings(gson, tree.getAsJsonObject().get("destinations"));
 			book = gson.fromJson(tree, RouteBook.class);
 		}
 		catch (JsonParseException | IllegalStateException e)
@@ -81,6 +83,34 @@ public class RouteBook
 		}
 		book.normalise();
 		return book;
+	}
+
+	/** The countdown's timings are learned again in a few trips: broken ones shouldn't cost the player their routes. */
+	private static void dropUnreadableTimings(Gson gson, JsonElement destinations)
+	{
+		for (JsonElement d : destinations.isJsonArray() ? destinations.getAsJsonArray() : new JsonArray())
+		{
+			JsonElement triggers = d.isJsonObject() ? d.getAsJsonObject().get("triggers") : null;
+			if (triggers == null || !triggers.isJsonObject())
+			{
+				continue;
+			}
+			for (Map.Entry<String, JsonElement> stats : triggers.getAsJsonObject().entrySet())
+			{
+				if (!stats.getValue().isJsonObject())
+				{
+					continue;
+				}
+				try
+				{
+					gson.fromJson(stats.getValue().getAsJsonObject().get("freeTicks"), FreeTicks.class);
+				}
+				catch (JsonParseException e)
+				{
+					stats.getValue().getAsJsonObject().remove("freeTicks");
+				}
+			}
+		}
 	}
 
 	/**

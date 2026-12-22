@@ -587,6 +587,30 @@ public class TransitionTrackerTest
 	}
 
 	@Test
+	public void aTeleportOntoTheSameTileIsNotHeldByTheAnimationOfTheNextClick() throws Exception
+	{
+		// Each cast's landing is only told as the next one's animation starts.
+		Replay spam = Replay.of("transition-cape-spam.json");
+		assertEquals(spam.arrivalTicks(), spam.freedOn);
+
+		Recorder r = new Recorder();
+		TransitionTracker t = new TransitionTracker(r);
+		Tile here = new Tile(1248, 3726, 0);
+		t.tick(1, here, here);
+		t.click(new ClickKey(ClickKey.Kind.ITEM, 9810, "Teleport", null), 2);
+		t.animationStarted(2, true);
+		t.tick(2, here, here);
+		t.animationEnded(5);
+		t.tick(5, here, here);
+		t.click(new ClickKey(ClickKey.Kind.OBJECT, 409, "Pray-at", new Tile(1249, 3726, 0)), 6);
+		t.tick(6, here, here);
+		t.animationStarted(7, false);
+		assertEquals(1, r.landed.size());
+		t.tick(7, here, here);
+		assertEquals(7, t.getFreeTick());
+	}
+
+	@Test
 	public void aTeleportThatMovesOrAnimatesThePlayerOnFreesThemAfterThat() throws Exception
 	{
 		// Refilling the ectophial starts the tick after landing.

@@ -106,6 +106,8 @@ public class PreHoverPlugin extends Plugin
 	/** The focal point is halfway through its ease after about eleven client cycles. */
 	private static final double EASE_MIDPOINT_MS = 215;
 	private static final double TICK_MS = 600;
+	/** A game tick this long after the one before came after the client hung: it may have skipped some. */
+	private static final int HITCH_MS = 1000;
 	private static final int NAV_PRIORITY = 7;
 	/** A profile switch says so right after changing the settings; wait this long to tell it from the player. */
 	private static final int SOUND_SETTING_SETTLE_MS = 250;
@@ -186,6 +188,7 @@ public class PreHoverPlugin extends Plugin
 	/** Decoded target pictures by their stored PNG. */
 	private Map<String, Image> modelIcons;
 	private PreHoverPanel panel;
+	private PanelActions actions;
 	private RouteBook.Route route;
 	/** The route's targets, each aimed at on its own. */
 	private List<Aimed> aimed;
@@ -202,7 +205,7 @@ public class PreHoverPlugin extends Plugin
 	private Integer ticksLeft;
 	/** Tiles the player moved on the last tick: 2 when running. */
 	private int stepTiles;
-	private long tickMs;
+	long tickMs;
 	/** {@link #tickMs} for the countdown, as {@link Countdown#tickCame} has it. */
 	private long countedMs;
 	/**
@@ -243,7 +246,8 @@ public class PreHoverPlugin extends Plugin
 		aimed = List.of();
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
-		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute,
+		countedMs = tickMs;
+		actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute,
 			this::icons, this::unseenSuggestions);
 		panel = new PreHoverPanel(actions, PreHoverPanel.swing(colorPickerManager), this::defaultStyle,
 			new PreHoverPanel.Sounds()
@@ -275,8 +279,7 @@ public class PreHoverPlugin extends Plugin
 		navButton = navButton(false);
 		clientToolbar.addNavigation(navButton);
 		modelIcons = new HashMap<>();
-		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
-		actions.attach(routes, panel);
+		loadRoutes();
 		clientThread.invokeLater(() -> actions.refresh());
 		clearRoute();
 		overlayManager.add(overlay);
@@ -307,6 +310,13 @@ public class PreHoverPlugin extends Plugin
 			}
 		};
 		keyManager.registerKeyListener(keys);
+	}
+
+	/** Starts over with the routes stored in the profile that's on. */
+	private void loadRoutes()
+	{
+		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
+		actions.attach(routes, panel);
 	}
 
 	@Override
@@ -563,6 +573,13 @@ public class PreHoverPlugin extends Plugin
 	public void onProfileChanged(ProfileChanged event)
 	{
 		profileChanges++;
+		// The plugin keeps running: the old profile's routes would be stored over this one's at the next landing.
+		clientThread.invoke(() ->
+		{
+			loadRoutes();
+			clearRoute();
+			actions.refresh();
+		});
 	}
 
 	/**
@@ -678,7 +695,12 @@ public class PreHoverPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
-		tickMs = System.currentTimeMillis();
+		long now = System.currentTimeMillis();
+		if (now - tickMs >= HITCH_MS)
+		{
+			routes.getTracker().hitch(client.getTickCount());
+		}
+		tickMs = now;
 		countedMs = Countdown.tickCame(countedMs, tickMs);
 		Player player = client.getLocalPlayer();
 		if (player == null)
@@ -885,7 +907,9 @@ public class PreHoverPlugin extends Plugin
 	/** Works out again when clicks should start to work, as known after game tick {@code tick}. */
 	private void updateCountdown(int tick)
 	{
-		int expected = config.countdown() == CountdownStyle.OFF || route == null || aimed.isEmpty() ? -1
+		// Clicked on while the last arrival still holds the player: the route is the next one, the hold isn't its own.
+		boolean heldBefore = routeArrivalTick < 0 && routes.getTracker().holdsPlayer();
+		int expected = config.countdown() == CountdownStyle.OFF || route == null || aimed.isEmpty() || heldBefore ? -1
 			: routes.expectedFreeTick(route.getDestination(), tick, sceneHidden());
 		int left = expected - tick;
 		// One that starts on the last tick is only a flash.
