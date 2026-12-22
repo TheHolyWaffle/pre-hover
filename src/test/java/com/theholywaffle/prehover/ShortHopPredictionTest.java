@@ -47,13 +47,17 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -301,18 +305,12 @@ public class ShortHopPredictionTest
 		events.post(crossClick());
 		standAt(EAST, 0);
 		// A drop off a roof: on the landing tile, drawn there, while its animation still plays.
-		when(player.getAnimation()).thenReturn(2588);
-		@SuppressWarnings("unchecked")
-		IterableHashTable<ActorSpotAnim> none = mock(IterableHashTable.class);
-		when(none.iterator()).thenReturn(Collections.emptyIterator());
-		when(player.getSpotAnims()).thenReturn(none);
-		events.post(animationChanged());
+		playing(2588);
 		tick(2);
 		tick(3);
 		assertEquals(1, plugin.predict().size());
 
-		when(player.getAnimation()).thenReturn(-1);
-		events.post(animationChanged());
+		playing(-1);
 		tick(4);
 		tick(5);
 		assertTrue(plugin.predict().isEmpty());
@@ -425,9 +423,9 @@ public class ShortHopPredictionTest
 	}
 
 	@Test
-	public void theCountdownIsOffByDefault()
+	public void theCountdownIsOnByDefaultAndCanBeTurnedOff()
 	{
-		assertEquals(CountdownStyle.OFF, mock(PreHoverConfig.class, CALLS_REAL_METHODS).countdown());
+		assertEquals(CountdownStyle.OUTLINE_AND_NUMBER, mock(PreHoverConfig.class, CALLS_REAL_METHODS).countdown());
 
 		when(config.countdown()).thenReturn(CountdownStyle.OFF);
 		restartWithCountdown();
@@ -502,6 +500,45 @@ public class ShortHopPredictionTest
 		tick(2);
 		clickBefore(3);
 		assertEquals(7 + 6, plugin.countdown().getTicks());
+	}
+
+	@Test
+	public void aTimingCountedAfterTheLandingWasStoredIsStoredToo()
+	{
+		tick(1);
+		events.post(crossClick());
+		when(client.getTickCount()).thenReturn(2);
+		playing(839);
+		standAt(EAST, 0);
+		tick(2);
+		// The next click lands it while the animation still holds the player: stored without a timing.
+		clickBefore(3);
+		assertFalse(stored().contains("freeTicks"));
+
+		when(client.getTickCount()).thenReturn(4);
+		playing(-1);
+		tick(4);
+		assertTrue(stored().contains("\"freeTicks\":{\"counts\":{"));
+	}
+
+	/** The player starts {@code animation}, without a graphic; -1 as it ends. */
+	private void playing(int animation)
+	{
+		@SuppressWarnings("unchecked")
+		IterableHashTable<ActorSpotAnim> none = mock(IterableHashTable.class);
+		when(none.iterator()).thenReturn(Collections.emptyIterator());
+		when(player.getSpotAnims()).thenReturn(none);
+		when(player.getAnimation()).thenReturn(animation);
+		events.post(animationChanged());
+	}
+
+	/** The routes as last stored. */
+	private String stored()
+	{
+		ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+		verify(configManager, atLeastOnce()).setConfiguration(eq(PreHoverConfig.GROUP), eq(Routes.CONFIG_KEY),
+			json.capture());
+		return json.getValue();
 	}
 
 	/** The boulder's route learned as taking clicks 6 ticks after the walk to it, 4 after landing. */

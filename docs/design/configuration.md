@@ -135,7 +135,7 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
   with a dashed edge has no part that stays clickable through the ease: it's where the target is at one moment only
   (as clicks start to work, else once the camera settles).
   A tile, too small to stay put while the camera eases, is shown where it settles.
-- `Countdown` (off by default): until clicks should work, as [triggers-and-destinations.md](triggers-and-destinations.md)
+- `Countdown` (`Outline and number` by default): until clicks should work, as [triggers-and-destinations.md](triggers-and-destinations.md)
   expects ("Expecting the free tick"). `Outline`: over the last 3 ticks a white outline closes in on the highlight:
   5 px outside it all round (its hollows too) plus 14 per tick left, fading in from 3.6 to 3 ticks. It waits at 5 px
   until the game really takes clicks; then it's gone and the glow starts, so an estimate never says "click now". It

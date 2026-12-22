@@ -7,8 +7,9 @@
   `ClickboxTest.aDenseModelBecomesFewStrips` guards the clickbox's shortcut. Both run with `./gradlew test`; the
   budgets are skipped when `CI` is set. Keep them passing, and don't raise a budget to make a change fit: make the
   change cheaper.
-- The countdown (off by default) searches the way to the obstacle over the whole scene once per tick and click, never
-  per frame; a frame only scales a shape that's there already.
+- The countdown searches the way to the obstacle over the whole scene once per tick and click, never per frame. In its
+  last 3 ticks each frame works out the outline round one highlight (`Clickbox.grown`), with straight pieces for round
+  corners: joining curves took up to 100 ms.
 - What keeps it cheap: `Clickbox.strips` hands `RectangleUnion` a few strips instead of thousands of face boxes;
   `LandingArea.solve` only visits the cells a landing covers; when the camera jumps, a tile's click moments are one
   landing; each target keeps its own cache key, so one with nothing on screen doesn't redo the others.

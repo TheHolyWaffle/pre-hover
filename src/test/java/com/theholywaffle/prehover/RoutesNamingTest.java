@@ -271,4 +271,23 @@ public class RoutesNamingTest
 		assertEquals(new Tile(2838, 3693, 0), Destination.mostLanded(d.getLandings()));
 		assertArrayEquals(new int[]{99 + 128, -1, 203}, d.getFreeFocus());
 	}
+
+	@Test
+	public void aTeleportThatFreesAsItLandsForgetsTheCameraStoredForItBefore()
+	{
+		Destination d = null;
+		for (int i = 0; i < 2; i++)
+		{
+			tick += 5;
+			standOn(new WorldPoint(2700, 3400, 0));
+			routes.tick(player);
+			click(MenuAction.CC_OP, 1, -1, "Cast", "<col=00ff00>Camelot Teleport", 14286885, null);
+			routes.getTracker().animationStarted(tick, true);
+			d = teleportTo(new WorldPoint(2757, 3478, 0));
+			assertTrue(routes.getTracker().isFreeingTeleport());
+			assertNull(d.getFreeFocus());
+			// As an older version stored it.
+			d.setFreeFocus(new int[]{99, -1, 203});
+		}
+	}
 }

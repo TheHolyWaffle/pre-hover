@@ -108,6 +108,15 @@ public class PerformanceBudgetTest
 	}
 
 	@Test
+	public void theCountdownsOutlineRoundALargeObject()
+	{
+		// Every frame of the last 3 ticks, at its farthest out: the most to join.
+		Shape close = Clickbox.of(Cameras.settledOn(MODEL, 7104, 7104, -200, 0.834f, 0.9f, 1400),
+			Meshes.placedAltar(7104 + 200, 7104 + 256, -200));
+		assertWithin(12, () -> Clickbox.grown(close, 47));
+	}
+
+	@Test
 	public void theWalkUpToAnObstacleAcrossTheScene()
 	{
 		// Once a tick with the countdown on, over the whole scene at worst: nowhere to be found.

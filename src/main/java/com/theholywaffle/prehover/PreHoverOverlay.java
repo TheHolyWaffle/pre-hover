@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.theholywaffle.prehover.landing.LandingArea;
+import com.theholywaffle.prehover.projection.Clickbox;
 import com.theholywaffle.prehover.route.Style;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -11,9 +12,7 @@ import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
-import java.awt.geom.Area;
 import java.awt.geom.Line2D;
-import java.awt.geom.Path2D;
 import java.awt.geom.PathIterator;
 import java.awt.image.BufferedImage;
 import java.util.IdentityHashMap;
@@ -41,8 +40,6 @@ class PreHoverOverlay extends Overlay
 	/** The countdown's outline: this far from the highlight as it should be over, and farther per tick left, in px. */
 	private static final double COUNTDOWN_GAP = 5;
 	private static final double COUNTDOWN_TICK_GAP = 14;
-	/** How far its corners may be off from round, in px. */
-	private static final double CORNER_FLATNESS = 2;
 	/** Ticks left as it starts to fade in, and at which it has. */
 	private static final double COUNTDOWN_FADE_FROM = 3.6;
 	private static final int COUNTDOWN_TICKS = 3;
@@ -176,19 +173,7 @@ class PreHoverOverlay extends Overlay
 		}
 		graphics.setColor(ColorUtil.colorWithAlpha(Color.WHITE, (int) Math.round(255 * shown)));
 		graphics.setStroke(AIMED_OUTLINE);
-		graphics.draw(grown(shape, COUNTDOWN_GAP + COUNTDOWN_TICK_GAP * left));
-	}
-
-	/** The outline {@code gap} px outside {@code shape} all round, also between its parts and in its hollows. */
-	static Shape grown(Shape shape, double gap)
-	{
-		// Its round corners as straight pieces: joining curves takes up to 100 ms on a large object, this a few at most.
-		Path2D band = new Path2D.Double();
-		// Round the area: a clickbox's own path ends where it starts without closing, which leaves a notch there.
-		Area out = new Area(shape);
-		band.append(outline((float) (2 * gap), null).createStrokedShape(out).getPathIterator(null, CORNER_FLATNESS), false);
-		out.add(new Area(band));
-		return out;
+		graphics.draw(Clickbox.grown(shape, COUNTDOWN_GAP + COUNTDOWN_TICK_GAP * left));
 	}
 
 	/**

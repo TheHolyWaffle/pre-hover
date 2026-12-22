@@ -1,8 +1,10 @@
 package com.theholywaffle.prehover.projection;
 
+import java.awt.BasicStroke;
 import java.awt.Rectangle;
 import java.awt.Shape;
 import java.awt.geom.Area;
+import java.awt.geom.Path2D;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -17,6 +19,9 @@ public final class Clickbox
 	private static final int FACE_RADIUS = 5;
 	/** Above this many pixels, joining the face boxes as strips would cost more than it saves. */
 	private static final long MAX_STRIP_CELLS = 4_000_000;
+
+	/** How far a corner of {@link #grown} may be off from round, in px. */
+	private static final double CORNER_FLATNESS = 2;
 
 	private Clickbox()
 	{
@@ -304,6 +309,20 @@ public final class Clickbox
 			}
 			open = next;
 		}
+		return out;
+	}
+
+	/** The outline {@code gap} px outside {@code shape} all round, also between its parts and in its hollows. */
+	public static Shape grown(Shape shape, double gap)
+	{
+		// Round the area: a clickbox's own path ends where it starts without closing, which leaves a notch there.
+		Area out = new Area(shape);
+		Shape stroke = new BasicStroke((float) (2 * gap), BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND)
+			.createStrokedShape(out);
+		// Its round corners as straight pieces: joining curves takes up to 100 ms on a large object, this a few at most.
+		Path2D band = new Path2D.Double();
+		band.append(stroke.getPathIterator(null, CORNER_FLATNESS), false);
+		out.add(new Area(band));
 		return out;
 	}
 }

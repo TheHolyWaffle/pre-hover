@@ -26,9 +26,9 @@ mouse or clicks for you.
 - **The highlight glows once a click on it would work.** Until then the game would ignore the
   click, for example while a climb or landing animation is still playing. Turn on **Play a sound**
   in the settings to hear a chime, a game sound or a WAV of your own at that moment too.
-- **Count down to that moment.** With **Countdown** on in the settings, an outline closes in on the
-  highlight over the last 3 ticks, or the ticks left show next to its name, or both. It needs to
-  have timed a way of travelling twice first.
+- **It counts down to that moment.** The ticks left show next to its name, and an outline closes in
+  on the highlight over the last 3. It needs to have timed a way of travelling twice first. Pick
+  one of the two, or neither, under **Countdown** in the settings.
 
 ## Side panel
 

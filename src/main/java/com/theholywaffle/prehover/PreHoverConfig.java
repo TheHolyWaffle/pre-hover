@@ -96,7 +96,7 @@ public interface PreHoverConfig extends Config
 	)
 	default CountdownStyle countdown()
 	{
-		return CountdownStyle.OFF;
+		return CountdownStyle.OUTLINE_AND_NUMBER;
 	}
 
 	@ConfigItem(
