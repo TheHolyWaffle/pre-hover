@@ -186,6 +186,7 @@ public class PreHoverPlugin extends Plugin
 	/** Decoded target pictures by their stored PNG. */
 	private Map<String, Image> modelIcons;
 	private PreHoverPanel panel;
+	private PanelActions actions;
 	private RouteBook.Route route;
 	/** The route's targets, each aimed at on its own. */
 	private List<Aimed> aimed;
@@ -239,7 +240,7 @@ public class PreHoverPlugin extends Plugin
 		aimed = List.of();
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
-		PanelActions actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute,
+		actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute,
 			this::icons, this::unseenSuggestions);
 		panel = new PreHoverPanel(actions, PreHoverPanel.swing(colorPickerManager), this::defaultStyle,
 			new PreHoverPanel.Sounds()
@@ -271,8 +272,7 @@ public class PreHoverPlugin extends Plugin
 		navButton = navButton(false);
 		clientToolbar.addNavigation(navButton);
 		modelIcons = new HashMap<>();
-		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
-		actions.attach(routes, panel);
+		loadRoutes();
 		clientThread.invokeLater(() -> actions.refresh());
 		clearRoute();
 		overlayManager.add(overlay);
@@ -303,6 +303,13 @@ public class PreHoverPlugin extends Plugin
 			}
 		};
 		keyManager.registerKeyListener(keys);
+	}
+
+	/** Starts over with the routes stored in the profile that's on. */
+	private void loadRoutes()
+	{
+		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
+		actions.attach(routes, panel);
 	}
 
 	@Override
@@ -559,6 +566,13 @@ public class PreHoverPlugin extends Plugin
 	public void onProfileChanged(ProfileChanged event)
 	{
 		profileChanges++;
+		// The plugin keeps running: the old profile's routes would be stored over this one's at the next landing.
+		clientThread.invoke(() ->
+		{
+			loadRoutes();
+			clearRoute();
+			actions.refresh();
+		});
 	}
 
 	/**
