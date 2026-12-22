@@ -42,6 +42,7 @@ public class CountdownReplayTest
 	public void aTeleportCountsDownToTheRealFreeTick() throws Exception
 	{
 		assertEquals(4, check(Replay.of("countdown-teleport-house.json"), "Cast Teleport to House"));
+		assertEquals(2, check(Replay.of("transition-diary-cape-walk-clicks.json"), "Karamja (Shilo)"));
 	}
 
 	@Test
@@ -64,19 +65,20 @@ public class CountdownReplayTest
 		Map<String, Integer> seen = new HashMap<>();
 		int counted = 0;
 		int previousFree = 0;
-		for (Arrival a : r.arrived)
+		for (int i = 0; i < r.arrived.size(); i++)
 		{
+			Arrival a = r.arrived.get(i);
 			int free = r.freedOn.stream().filter(t -> t >= a.getTick()).findFirst().orElseThrow(AssertionError::new);
 			int before = seen.merge(RouteBook.chainKey(a.getTrigger()), 1, Integer::sum) - 1;
 			if (a.getTrigger().get(0).getOption().equals(option))
 			{
-				int click = a.getTick();
+				// Clicked while the one before still held the player, it counts from later on.
+				int click = Math.max(r.clickedOn.get(i), previousFree + 1);
 				List<String> wrong = new ArrayList<>();
-				for (int t = previousFree + 1; t <= a.getTick(); t++)
+				for (int t = click; t <= a.getTick(); t++)
 				{
 					if (r.expectedAfterClick.containsKey(t))
 					{
-						click = Math.min(click, t);
 						int expected = r.expectedAfterClick.get(t);
 						if (before < FreeTicks.MIN_COUNT ? expected != -1 : expected != free && expected != free - 1)
 						{

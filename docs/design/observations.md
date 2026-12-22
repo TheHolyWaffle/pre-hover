@@ -231,7 +231,7 @@ the highlight before clicks worked, and waited there.
   walks (47 of the others a tick short: clicked more than about 485 ms into the tick) and on 2,712 of 2,779 ticks
   under way. A straight-line distance did much worse. All recordings were made running: walking and running out of
   energy are only unit-tested.
-- Estimates exact on 97% of all ticks (7,925 of 8,173) and 98% of the last 3 (2,500 of 2,555). After 2 uses 89%, 3 to 5
+- Estimates exact on 97% of all ticks (8,004 of 8,221) and 99% of the last 3 (2,579 of 2,616). After 2 uses 90%, 3 to 5
   92%, 6 or more 98%. Right after the click about 1 in 10 was a tick early, put right by the next tick.
 
 | Way in | Transitions | With a countdown | Exact, last 3 ticks |
@@ -242,7 +242,7 @@ the highlight before clicks worked, and waited there.
 | Roof gap down | 96 | 94 | 279 of 282 |
 | Tightrope | 92 | 89 | 267 of 267 |
 | Teleport to House | 87 | 75 | 221 of 223 |
-| Other teleports | 83 | 50 | 109 of 131 |
+| Other teleports | 83 | 64 | 188 of 192 |
 | Gap jump | 83 | 80 | 231 of 238 |
 | Roof edge | 82 | 80 | 240 of 240 |
 | Roof gap | 81 | 78 | 234 of 234 |
@@ -250,9 +250,17 @@ the highlight before clicks worked, and waited there.
 | Ladder | 14 | 5 | 10 of 15 |
 
 - Wrong by more: the rocks clicked again on the way (3 of 94, 4 ticks late), and one lap with a lag spike (7).
-- Clicks may work a tick sooner after a teleport than the glow says: all 8 made right after landing worked on the tick
-  after the arrival, the tick "Free" only starts on. A teleport that changes plane is free on arrival by the ladder's
-  rule instead, so one cast from the ground and from roofs (Camelot) has two timings and often no countdown.
+
+**A teleport takes clicks from the tick it lands** (10 landings clicked in the tick after)
+
+- 7 with the Achievement diary cape (6 spam-clicked within the scene, one with a scene load), one Farming cape
+  and 2 casts of Teleport to House onto the tile the player stood on, then into the portal. Each click took effect on
+  the very next tick, one tick before "Free" started until now. The cape and house ones had no other click near.
+- The same for other teleports is inferred: Camelot, Varrock, the Ardougne cloak and Explorer's ring give the same
+  signals, but weren't clicked that early. Not for the house itself (never clicked that early, and it moves the player
+  a tick after its load), nor for the ectophial, whose refill starts an animation the tick after landing (3 of 3).
+- Before, a teleport that changed plane was free on landing by the ladder's rule, others a tick later: Camelot, cast
+  from the ground and from roofs, had two timings and often no countdown. Now it has one.
 
 ## Live scenarios still to run
 
@@ -301,4 +309,7 @@ checks that the box still follows smoothly enough.
     a Seers' lap from the walk back to the wall, a rope ladder, Teleport to House. Look for: the number falls by one a
     tick and gives way to the outline at 3; the outline arrives as the glow starts, without waiting or being cut off;
     clicking as it lands works. Then the same lap walking instead of running, once with low energy.
+16. **Teleports glow on landing**: cast Camelot from the ground and from a roof, Varrock, the Farming cape and
+    the Ardougne cloak, 3 times each, and click the target the moment it glows. Look for: the first click always works, and the glow comes with the
+    landing. Then Teleport to House, clicking the ground as early as possible: does a click before the glow work?
 

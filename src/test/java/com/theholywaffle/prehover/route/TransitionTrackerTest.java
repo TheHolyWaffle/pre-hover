@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -568,6 +569,45 @@ public class TransitionTrackerTest
 		// Up: as the climbing animation ends. Down: the tick after the step off the last rock. Each next climb was
 		// clicked on the tick after, and every one worked.
 		assertEquals(List.of(18, 27, 36, 45, 54, 63, 72, 81, 90, 100), r.freedOn);
+	}
+
+	@Test
+	public void aTeleportTakesClicksFromTheTickItLands() throws Exception
+	{
+		// Walks clicked right after each landing moved the player on the next tick.
+		Replay diary = Replay.of("transition-diary-cape-walk-clicks.json");
+		assertEquals(List.of(760, 766, 772, 779), diary.arrivalTicks());
+		assertEquals(List.of(760, 766, 772, 779), diary.freedOn);
+		assertTrue(diary.tracker.isFreeingTeleport());
+
+		// Landing on the tile it was cast from is only known once the player stays there after the animation.
+		Replay cape = Replay.of("transition-cape-same-tile-walk-click.json");
+		assertEquals(List.of(1126), cape.arrivalTicks());
+		assertEquals(List.of(1126), cape.freedOn);
+	}
+
+	@Test
+	public void aTeleportThatMovesOrAnimatesThePlayerOnFreesThemAfterThat() throws Exception
+	{
+		// Refilling the ectophial starts the tick after landing.
+		Replay ectophial = Replay.of("transition-ectophial.json");
+		assertEquals(List.of(721), ectophial.arrivalTicks());
+		assertEquals(List.of(723), ectophial.freedOn);
+		assertFalse(ectophial.tracker.isFreeingTeleport());
+
+		// The house moves the player again a tick after its load.
+		Replay house = Replay.of("countdown-teleport-house.json");
+		int landings = 0;
+		for (Arrival a : house.arrived)
+		{
+			if (a.getTrigger().get(0).getKind() == ClickKey.Kind.TAB)
+			{
+				assertFalse(house.freedOn.contains(a.getTick()));
+				assertTrue(house.freedOn.contains(a.getTick() + 1));
+				landings++;
+			}
+		}
+		assertEquals(6, landings);
 	}
 
 	@Test

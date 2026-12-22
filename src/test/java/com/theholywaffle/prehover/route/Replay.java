@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import net.runelite.api.MenuAction;
 
 /**
@@ -20,6 +21,8 @@ import net.runelite.api.MenuAction;
 final class Replay implements TransitionTracker.Listener
 {
 	final List<Arrival> arrived = new ArrayList<>();
+	/** The tick each of {@link #arrived} was clicked on. */
+	final List<Integer> clickedOn = new ArrayList<>();
 	final List<Arrival> landed = new ArrayList<>();
 	/** Where each landing was recorded, as {@link #landed}. */
 	final List<Destination> recorded = new ArrayList<>();
@@ -62,6 +65,7 @@ final class Replay implements TransitionTracker.Listener
 	{
 		learner.arrived(arrival);
 		arrived.add(arrival);
+		clickedOn.add(tracker.getArrivalProgress().getClickTick());
 		settlingOnArrival.add(tracker.isSettlingAfterLoad());
 	}
 
@@ -72,6 +76,12 @@ final class Replay implements TransitionTracker.Listener
 		landed.add(arrival);
 		landedOn.add(now);
 		settlingOnLanding.add(tracker.isSettlingAfterLoad());
+	}
+
+	/** The ticks the transitions moved the player on. */
+	List<Integer> arrivalTicks()
+	{
+		return arrived.stream().map(Arrival::getTick).collect(Collectors.toList());
 	}
 
 	static Replay of(String fixture) throws Exception

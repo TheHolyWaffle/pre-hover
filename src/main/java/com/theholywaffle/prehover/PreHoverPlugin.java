@@ -698,7 +698,7 @@ public class PreHoverPlugin extends Plugin
 		lastTile = tile;
 		calibrate(player);
 		routes.tick(player);
-		if (routes.getTracker().getFreeTick() == client.getTickCount())
+		if (routes.getTracker().getFreeTick() == client.getTickCount() && !routes.getTracker().isFreeingTeleport())
 		{
 			int[] focus = focusFrom(player);
 			if (focus != null)

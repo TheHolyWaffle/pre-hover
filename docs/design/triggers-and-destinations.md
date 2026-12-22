@@ -66,7 +66,10 @@
   it on the still tick or the step off's did nothing, from the tick after they work. An arrival by a change of plane
   with no animation started on its tick frees the player on that tick, though the climb's animation plays on (a rope
   ladder: clicks right after it climbed again every time); one that starts a landing animation then (a jump down, a
-  wall) holds them. A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
+  wall) holds them. A teleport by spell, cape, jewellery or other item (its animation with a teleport graphic, over by
+  then) frees the player on the tick it lands: every click made in the tick after worked at once (observations.md,
+  2026-12-22). Except into the house, which moves the player again a tick later, and with the ectophial, which the
+  player refills: those stay with the rule above. A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
   the way. Always measured per tick at runtime, never taken from what's stored: how long a transition holds the player
   differs per obstacle (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. What's
   stored only feeds the countdown's estimate, see "Expecting the free tick". Where the camera looks then,

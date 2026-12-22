@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.Constants;
+import net.runelite.api.gameval.ItemID;
 
 /**
  * Turns clicks, animations, scene loads and the player's tile per tick into arrivals. No client: the plugin feeds it.
@@ -113,6 +114,8 @@ public class TransitionTracker
 	private int arrivalTick = -1;
 	/** The last arrival is a change of plane with no animation started on its tick: free on it. */
 	private boolean freeOnArrival;
+	/** The last arrival is a teleport that frees the player as it lands. */
+	private boolean freeingTeleport;
 	private int animationStartTick = -1000;
 	private int freeTick = -1;
 
@@ -149,6 +152,15 @@ public class TransitionTracker
 	public Progress getArrivalProgress()
 	{
 		return arrivalProgress;
+	}
+
+	/**
+	 * Whether the last arrival is a teleport that frees the player as it lands: before the camera has followed, so where
+	 * it looks then says nothing about the landing.
+	 */
+	public boolean isFreeingTeleport()
+	{
+		return freeingTeleport;
 	}
 
 	/** Whether the last arrival still holds the player: the game drops clicks until {@link #getFreeTick()}. */
@@ -575,11 +587,24 @@ public class TransitionTracker
 		appeared = world;
 		clickedWhileSettling = false;
 		arrivalTick = tick;
-		freeTick = -1;
+		freeingTeleport = freesOnLanding(trigger, world, landing);
+		freeTick = freeingTeleport ? tick : -1;
 		// A ladder's climb plays on past its change of plane, yet the game takes clicks from then; a jump down or a
 		// wall starts a landing animation on that tick, which holds the player.
 		freeOnArrival = reason == Arrival.Reason.PLANE && animationStartTick < tick;
 		listener.arrived(unsettled);
+	}
+
+	/**
+	 * Whether clicks work from the tick this teleport lands, as they do for spells, capes and jewellery. Not into the
+	 * house (an instance: {@code landing} is its template tile), which moves the player again a tick later, nor with
+	 * the ectophial, which the player refills right after landing.
+	 */
+	private boolean freesOnLanding(List<ClickKey> trigger, Tile world, Tile landing)
+	{
+		ClickKey first = trigger.get(0);
+		return castSpotAnim && !animating && world.equals(landing) && (first.getKind() == ClickKey.Kind.TAB
+			|| first.getKind() == ClickKey.Kind.ITEM && first.getId() != ItemID.ECTOPHIAL);
 	}
 
 	private void land()
