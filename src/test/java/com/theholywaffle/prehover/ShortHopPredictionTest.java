@@ -591,7 +591,7 @@ public class ShortHopPredictionTest
 		standAt(EAST, 0);
 		tick(11);
 		tick(12);
-		assertFalse(stored(), stored().contains(learned));
+		assertTrue(stored(), stored().contains("\"ARRIVAL\":{\"4\":1,\"1\":1}"));
 	}
 
 	/** The player starts {@code animation}, without a graphic; -1 as it ends. */

@@ -238,10 +238,10 @@ public class TransitionTracker
 	/** Of the chain as {@code key} is clicked: counted from this click, or from the one it repeats. */
 	private Progress progress(ClickKey key, int tick)
 	{
-		// The game drops a click made while a transition holds the player, so clicking again is the first that counts.
-		// One right before the free tick may still reach it late enough, which shows in the player setting off.
-		boolean dropped = holdsPlayer() || lastClickTick > arrivalTick
-			&& (lastClickTick < freeTick || lastClickTick == freeTick && progress.getStartTick() < 0);
+		// The game drops a click made while a transition plays or holds the player, so clicking again is the first that
+		// counts. One right before the free tick may still reach it late enough, which shows in the player setting off.
+		boolean dropped = flight != null || holdsPlayer() || lastClickTick < freeTick
+			|| lastClickTick == freeTick && progress.getStartTick() < freeTick;
 		boolean again = !dropped && !chain.isEmpty() && key.equals(chain.get(chain.size() - 1));
 		boolean still = again && progress.getStartTick() >= 0 && tick - progress.getStartTick() <= CLICK_REPEAT_TICKS
 			&& (progress.getStart() == null || progress.getStart().equals(lastKey) || blockedStepTick == tick - 1);

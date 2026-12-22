@@ -159,8 +159,8 @@ For the countdown (`FreeTicks`, `Progress`). An estimate only: nothing glows or 
   tiles a tick running, 1 walking. When the energy won't last there's no estimate, as there's no telling where the
   player slows down. Once the player stands still for 2 ticks the walk is over.
 - Clicking the same thing again goes on with the count, unless the game dropped the earlier click because a transition
-  still held the player: then the count starts at the new one. A click on the free tick itself may just have
-  worked; it did when the player set off.
+  was playing or still held the player: then the count starts at the new one. A click on the free tick itself may just
+  have worked; it did when the player set off.
 - Spells and items start where they're clicked, and a menu's last pick starts the count again. While a menu or dialog
   is still open there's no estimate. NPCs move about, so those count from the animation or the arrival only.
 - No estimate for a transition over within a tick of its click.

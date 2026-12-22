@@ -432,7 +432,7 @@ public class TransitionTrackerTest
 				int clicked = r.clickedOn.get(i);
 				int free = r.freedOn.stream().filter(t -> t >= before && t < at).findFirst().orElse(before);
 				assertTrue(fixture + " at " + at + ": clicked on " + clicked + ", free on " + free,
-					clicked <= before || clicked >= free);
+					clicked >= free);
 				checked++;
 			}
 		}
