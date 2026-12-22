@@ -198,6 +198,9 @@ public class PreHoverPlugin extends Plugin
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
 	private boolean houseLoading;
+	/** The tick the transition should free the player on, as known after game tick {@link #countedTick}; -1 for none. */
+	private int expectedFreeTick;
+	private int countedTick;
 	/** Tiles the player moved on the last tick: 2 when running. */
 	private int stepTiles;
 	private long tickMs;
@@ -287,7 +290,7 @@ public class PreHoverPlugin extends Plugin
 				{
 					if (routes.keyTyped(c))
 					{
-						updateRoute();
+						clicked();
 					}
 				});
 			}
@@ -704,6 +707,7 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		updateRoute();
+		updateCountdown(client.getTickCount());
 	}
 
 	/**
@@ -778,7 +782,7 @@ public class PreHoverPlugin extends Plugin
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
 		routes.clicked(event);
-		updateRoute();
+		clicked();
 	}
 
 	@Subscribe
@@ -786,7 +790,7 @@ public class PreHoverPlugin extends Plugin
 	{
 		if (routes.scriptedMenuPick(event))
 		{
-			updateRoute();
+			clicked();
 		}
 	}
 
@@ -869,6 +873,30 @@ public class PreHoverPlugin extends Plugin
 		route = next;
 	}
 
+	private void clicked()
+	{
+		updateRoute();
+		// The tick count is already that of the game tick to come.
+		updateCountdown(client.getTickCount() - 1);
+	}
+
+	/** Works out again when clicks should start to work, as known after game tick {@code tick}. */
+	private void updateCountdown(int tick)
+	{
+		int expected = config.countdown() == CountdownStyle.OFF || route == null || aimed.isEmpty() ? -1
+			: routes.expectedFreeTick(route.getDestination(), tick, sceneHidden());
+		// One that starts on the last tick is only a flash.
+		expectedFreeTick = expectedFreeTick < 0 && expected - tick <= 1 ? -1 : expected;
+		countedTick = tick;
+	}
+
+	/** How long until clicks on what's shown should work; null when that's unknown or they do. */
+	Countdown countdown()
+	{
+		return expectedFreeTick < 0 ? null
+			: Countdown.at(expectedFreeTick, countedTick, System.currentTimeMillis() - tickMs);
+	}
+
 	/** Shows {@code next}'s targets from now on. */
 	private void follow(RouteBook.Route next)
 	{
@@ -899,6 +927,7 @@ public class PreHoverPlugin extends Plugin
 		routeArrivalTick = -1;
 		arrivalKind = null;
 		visibleSinceMs = 0;
+		expectedFreeTick = -1;
 		resetAim();
 	}
 

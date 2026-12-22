@@ -21,7 +21,7 @@ public interface PreHoverConfig extends Config
 	@ConfigSection(
 		name = "Sound",
 		description = "A sound as a highlight starts to glow, once a click on it would work",
-		position = 9
+		position = 10
 	)
 	String SOUND_SECTION = "soundSection";
 
@@ -87,11 +87,24 @@ public interface PreHoverConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "countdown",
+		name = "Countdown",
+		description = "Count down to when clicks start to work: an outline that closes in on the highlight over the"
+			+ " last 3 ticks, the ticks left next to its name, or the number first and then the outline. Shows once a"
+			+ " way of travelling has been timed twice.",
+		position = 5
+	)
+	default CountdownStyle countdown()
+	{
+		return CountdownStyle.OFF;
+	}
+
+	@ConfigItem(
 		keyName = "learning",
 		name = "Learn targets",
 		description = "When the same object is the first thing you click after arriving somewhere 3 times, suggest it"
 			+ " in the side panel, or show it during that transition from then on",
-		position = 5
+		position = 6
 	)
 	default LearnMode learning()
 	{
@@ -102,7 +115,7 @@ public interface PreHoverConfig extends Config
 		keyName = "suggestInChat",
 		name = "Suggestions in chat",
 		description = "Say in chat when an object is suggested, while you're at it",
-		position = 6
+		position = 7
 	)
 	default boolean suggestInChat()
 	{
@@ -114,7 +127,7 @@ public interface PreHoverConfig extends Config
 		keyName = "minArrivals",
 		name = "Arrivals before predicting",
 		description = "How many times a click must have led to the same place before Pre-Hover predicts it",
-		position = 7
+		position = 8
 	)
 	default int minArrivals()
 	{
@@ -125,7 +138,7 @@ public interface PreHoverConfig extends Config
 		keyName = GUIDE_KEY,
 		name = "Show getting started",
 		description = "Show a short guide at the top of the side panel",
-		position = 8
+		position = 9
 	)
 	default boolean showGuide()
 	{
@@ -137,7 +150,7 @@ public interface PreHoverConfig extends Config
 		name = "Play a sound",
 		description = "Play a sound as a highlight starts to glow, once a click on it would work. Needs 'Show after"
 			+ " arrival' above 0. Objects can override it in the side panel.",
-		position = 10,
+		position = 11,
 		section = SOUND_SECTION
 	)
 	default boolean playSound()
@@ -150,7 +163,7 @@ public interface PreHoverConfig extends Config
 		name = "Sound",
 		description = "Which sound. Chimes come with the plugin, the rest are the game's own. Custom asks for a WAV"
 			+ " file of your own; pick Custom again to change it. Objects can override it in the side panel.",
-		position = 11,
+		position = 12,
 		section = SOUND_SECTION
 	)
 	default ReadySound sound()
@@ -164,7 +177,7 @@ public interface PreHoverConfig extends Config
 		keyName = SOUND_VOLUME_KEY,
 		name = "Volume",
 		description = "How loud the sound plays. The game's own sound effect volume doesn't apply.",
-		position = 12,
+		position = 13,
 		section = SOUND_SECTION
 	)
 	default int soundVolume()

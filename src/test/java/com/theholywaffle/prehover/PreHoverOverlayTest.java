@@ -1,5 +1,8 @@
 package com.theholywaffle.prehover;
 
+import com.theholywaffle.prehover.landing.LandingArea;
+import com.theholywaffle.prehover.projection.CameraState;
+import com.theholywaffle.prehover.route.Target;
 import java.awt.Canvas;
 import java.awt.Color;
 import java.awt.Font;
@@ -7,14 +10,24 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Polygon;
 import java.awt.Rectangle;
+import java.awt.Shape;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
+import java.util.Arrays;
+import java.util.List;
+import net.runelite.api.Client;
 import net.runelite.api.Point;
-import com.theholywaffle.prehover.projection.CameraState;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 public class PreHoverOverlayTest
 {
@@ -155,5 +168,134 @@ public class PreHoverOverlayTest
 				}
 			}
 		}
+	}
+
+	private final PreHoverPlugin plugin = mock(PreHoverPlugin.class);
+	private final PreHoverConfig config = mock(PreHoverConfig.class, CALLS_REAL_METHODS);
+	private final Client client = mock(Client.class);
+	/** Off to the right of {@link #box}. */
+	private final Rectangle other = new Rectangle(300, 200, 40, 40);
+
+	/** What {@code predictions} look like with the countdown at {@code style} and {@code countdown}. */
+	private BufferedImage render(CountdownStyle style, Countdown countdown, Prediction... predictions)
+	{
+		doReturn(style).when(config).countdown();
+		when(plugin.predict()).thenReturn(List.of(predictions));
+		when(plugin.countdown()).thenReturn(countdown);
+		when(client.getViewportWidth()).thenReturn(500);
+		when(client.getViewportHeight()).thenReturn(500);
+		BufferedImage image = new BufferedImage(500, 500, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = image.createGraphics();
+		new PreHoverOverlay(plugin, config, client).render(g);
+		g.dispose();
+		return image;
+	}
+
+	private static Prediction prediction(Shape clickbox, Shape outline, List<LandingArea.Copy> copies, boolean clickable)
+	{
+		Target target = new Target(1, 1, "Altar", null, Target.Source.MANUAL, Target.State.ON, List.of());
+		return new Prediction(target, new CameraState(0, 0, 0, 0, 0, 512, 0, 0, 500, 500), clickbox, null, 1, outline,
+			copies, false, clickable);
+	}
+
+	private static boolean same(BufferedImage a, BufferedImage b)
+	{
+		return Arrays.equals(a.getRGB(0, 0, 500, 500, null, 0, 500), b.getRGB(0, 0, 500, 500, null, 0, 500));
+	}
+
+	/** Distance in px from the left edge of {@code box} out to the first white, on its middle row; -1 for none. */
+	private static int whiteBeside(BufferedImage image, Rectangle box)
+	{
+		for (int gap = 1; gap < 90 && gap <= box.x; gap++)
+		{
+			int rgb = image.getRGB(box.x - gap, box.y + box.height / 2);
+			if ((rgb >>> 24) > 40 && (rgb & 0xff0000) >> 16 > 200)
+			{
+				return gap;
+			}
+		}
+		return -1;
+	}
+
+	@Test
+	public void withTheCountdownOffNothingChangesOrIsAskedFor()
+	{
+		Prediction p = prediction(box, null, null, false);
+		BufferedImage off = render(CountdownStyle.OFF, new Countdown(2, 1.5), p);
+		verify(plugin, never()).countdown();
+		// The same as with one that has nothing to tell.
+		assertTrue(same(off, render(CountdownStyle.OUTLINE_AND_NUMBER, null, p)));
+		assertFalse(same(off, render(CountdownStyle.OUTLINE, new Countdown(2, 1.5), p)));
+	}
+
+	@Test
+	public void theOutlineClosesInAndWaitsJustOutside()
+	{
+		Prediction p = prediction(box, null, null, false);
+		// 5 px and 14 more per tick left, less half its width.
+		assertEquals(5 + 3 * 14, whiteBeside(render(CountdownStyle.OUTLINE, new Countdown(3, 3), p), box), 2);
+		assertEquals(5 + 21, whiteBeside(render(CountdownStyle.OUTLINE, new Countdown(2, 1.5), p), box), 2);
+		assertEquals(5, whiteBeside(render(CountdownStyle.OUTLINE, new Countdown(1, 0), p), box), 2);
+	}
+
+	@Test
+	public void theOutlineFadesInJustBeforeTheLastThreeTicks()
+	{
+		Prediction p = prediction(box, null, null, false);
+		BufferedImage none = render(CountdownStyle.OUTLINE, null, p);
+		assertTrue(same(none, render(CountdownStyle.OUTLINE, new Countdown(4, 3.7), p)));
+		assertFalse(same(none, render(CountdownStyle.OUTLINE, new Countdown(4, 3.3), p)));
+	}
+
+	@Test
+	public void theNumberCountsAllTheWayUnlessTheOutlineTakesOver()
+	{
+		assertTrue(PreHoverOverlay.counts(CountdownStyle.NUMBER, new Countdown(12, 11.5)));
+		assertTrue(PreHoverOverlay.counts(CountdownStyle.NUMBER, new Countdown(1, 0.5)));
+		assertTrue(PreHoverOverlay.counts(CountdownStyle.OUTLINE_AND_NUMBER, new Countdown(4, 3.5)));
+		assertFalse(PreHoverOverlay.counts(CountdownStyle.OUTLINE_AND_NUMBER, new Countdown(3, 3)));
+		assertFalse(PreHoverOverlay.counts(CountdownStyle.OUTLINE, new Countdown(12, 11.5)));
+
+		assertEquals("Tightrope 12", PreHoverOverlay.labelText("Tightrope", 12));
+		assertEquals("Tightrope", PreHoverOverlay.labelText("Tightrope", 0));
+		assertEquals("12", PreHoverOverlay.labelText(null, 12));
+		assertEquals("", PreHoverOverlay.labelText(null, 0));
+	}
+
+	@Test
+	public void aHighlightThatTakesClicksHasNoCountdownWhateverWasExpected()
+	{
+		Prediction ready = prediction(box, null, null, true);
+		BufferedImage none = render(CountdownStyle.OUTLINE_AND_NUMBER, null, ready);
+		assertTrue(same(none, render(CountdownStyle.OUTLINE_AND_NUMBER, new Countdown(1, 0.5), ready)));
+		assertTrue(same(none, render(CountdownStyle.NUMBER, new Countdown(5, 4.5), ready)));
+	}
+
+	@Test
+	public void ofSeveralHighlightsOnlyTheOneByTheCursorCountsDown()
+	{
+		Prediction a = prediction(box, null, null, false);
+		Prediction b = prediction(other, null, null, false);
+		assertSame(a, PreHoverOverlay.counted(List.of(a, b), null));
+		assertSame(b, PreHoverOverlay.counted(List.of(a, b), new Point(310, 210)));
+		assertSame(b, PreHoverOverlay.counted(List.of(a, b), new Point(260, 210)));
+		assertSame(a, PreHoverOverlay.counted(List.of(a, b), new Point(180, 210)));
+		// On one that lies within another's bounds.
+		Prediction ring = prediction(new Polygon(new int[]{0, 400, 0}, new int[]{0, 0, 400}, 3), null, null, false);
+		Prediction corner = prediction(new Rectangle(320, 320, 50, 50), null, null, false);
+		assertSame(corner, PreHoverOverlay.counted(List.of(ring, corner), new Point(330, 330)));
+
+		when(client.getMouseCanvasPosition()).thenReturn(new Point(310, 210));
+		BufferedImage image = render(CountdownStyle.OUTLINE, new Countdown(2, 1), a, b);
+		assertEquals(-1, whiteBeside(image, box));
+		assertEquals(19, whiteBeside(image, other), 2);
+	}
+
+	@Test
+	public void aRandomLandingClosesInOnTheSolidSpotNotTheCopies()
+	{
+		Prediction spread = prediction(new Rectangle(20, 100, 400, 300), box,
+			List.of(new LandingArea.Copy(new Rectangle(20, 100, 200, 300), 0.1)), false);
+		assertEquals(19, whiteBeside(render(CountdownStyle.OUTLINE, new Countdown(1, 1), spread), box), 2);
 	}
 }

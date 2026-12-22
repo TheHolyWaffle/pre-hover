@@ -4,13 +4,17 @@ import com.google.gson.Gson;
 import com.google.inject.Guice;
 import com.theholywaffle.prehover.route.ClickKey;
 import com.theholywaffle.prehover.route.Destination;
+import com.theholywaffle.prehover.route.FreeTicks;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Style;
 import com.theholywaffle.prehover.route.Tile;
 import java.awt.Rectangle;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.runelite.api.ActorSpotAnim;
 import net.runelite.api.Client;
@@ -31,6 +35,7 @@ import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.AnimationChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
@@ -42,12 +47,14 @@ import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -326,10 +333,16 @@ public class ShortHopPredictionTest
 	/** As {@link #restartWith(int, Integer, Tile)}, the target's style set by {@code style}. */
 	private void restartWith(int tailTicks, Integer moveTicks, Tile landing, Consumer<Style> style)
 	{
+		restartWith(tailTicks, moveTicks, landing, style, null);
+	}
+
+	private void restartWith(int tailTicks, Integer moveTicks, Tile landing, Consumer<Style> style, FreeTicks free)
+	{
 		RouteBook book = new RouteBook();
 		ClickKey rope = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
 		Destination far = book.record(List.of(rope), null, WEST, landing, tailTicks, moveTicks, true);
 		style.accept(book.addManual(far, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE))).getStyle());
+		far.getTriggers().values().forEach(stats -> stats.setFreeTicks(free));
 		String json = gson.toJson(book);
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(json);
 		events.unregister(plugin);
@@ -409,5 +422,86 @@ public class ShortHopPredictionTest
 		}).injectMembers(plugin);
 		plugin.startUp();
 		return plugin;
+	}
+
+	@Test
+	public void theCountdownIsOffByDefault()
+	{
+		assertEquals(CountdownStyle.OFF, mock(PreHoverConfig.class, CALLS_REAL_METHODS).countdown());
+
+		when(config.countdown()).thenReturn(CountdownStyle.OFF);
+		restartWithCountdown();
+		tick(1);
+		clickBefore(2);
+		assertNull(plugin.countdown());
+		tick(2);
+		assertNull(plugin.countdown());
+	}
+
+	@Test
+	public void theCountdownRunsFromTheClickUntilTheGameTakesClicks()
+	{
+		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
+		when(config.showAfterArrival()).thenReturn(5000);
+		restartWithCountdown();
+		tick(1);
+		assertNull(plugin.countdown());
+		clickBefore(2);
+		// Clicks work 6 ticks after the one before the click.
+		assertEquals(6, plugin.countdown().getTicks());
+		tick(2);
+		assertEquals(5, plugin.countdown().getTicks());
+
+		// Over the boulder a tick later than usual: the count waits for it, then for the game, 4 ticks on.
+		tick(3);
+		assertEquals(5, plugin.countdown().getTicks());
+		standAt(EAST, -2 * Perspective.LOCAL_TILE_SIZE);
+		tick(4);
+		assertEquals(4, plugin.countdown().getTicks());
+
+		// The game took clicks sooner than ever: no countdown past that, whatever was expected.
+		standAt(EAST, 0);
+		tick(5);
+		tick(6);
+		assertTrue(plugin.predict().get(0).isClickable());
+		assertNull(plugin.countdown());
+	}
+
+	@Test
+	public void theCountdownAddsTheWalkUpAtThePaceThePlayerGoes()
+	{
+		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
+		restartWithCountdown();
+		standAt(new Tile(WEST.getX() - 7, WEST.getY(), 0), 0);
+		tick(1);
+		clickBefore(2);
+		assertEquals(7 + 6, plugin.countdown().getTicks());
+
+		when(client.getVarpValue(VarPlayerID.OPTION_RUN)).thenReturn(1);
+		when(client.getEnergy()).thenReturn(10_000);
+		standAt(new Tile(WEST.getX() - 5, WEST.getY(), 0), 0);
+		tick(2);
+		assertEquals(3 + 6, plugin.countdown().getTicks());
+		// Not enough to get there: no telling when the player starts to walk.
+		when(client.getEnergy()).thenReturn(50);
+		standAt(new Tile(WEST.getX() - 3, WEST.getY(), 0), 0);
+		tick(3);
+		assertNull(plugin.countdown());
+	}
+
+	/** The boulder's route learned as taking clicks 6 ticks after the walk to it, 4 after landing. */
+	private void restartWithCountdown()
+	{
+		FreeTicks free = new FreeTicks();
+		free.setCounts(new EnumMap<>(Map.of(FreeTicks.From.START, Map.of(6, 2), FreeTicks.From.ARRIVAL, Map.of(4, 2))));
+		free.setStarts(Set.of(WEST.key()));
+		restartWith(1, 6, EAST, style -> { }, free);
+	}
+
+	/** A click on the boulder between two game ticks, the next one {@code tick}. */
+	private void clickBefore(int tick)
+	{
+		when(client.getTickCount()).thenReturn(tick);
+		events.post(crossClick());
 	}
 }
