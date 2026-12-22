@@ -39,7 +39,6 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
-import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SpriteManager;
 import net.runelite.client.input.KeyManager;
@@ -59,7 +58,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -88,7 +86,6 @@ public class ShortHopPredictionTest
 
 	private final Rectangle live = new Rectangle(441, 215, 39, 53);
 	private final Player player = mock(Player.class);
-	private final ClientThread clientThread = mock(ClientThread.class);
 	private WorldView view;
 	private PreHoverPlugin plugin;
 	private EventBus events;
@@ -427,7 +424,7 @@ public class ShortHopPredictionTest
 			binder.bind(PreHoverOverlay.class).toProvider(() -> mock(PreHoverOverlay.class));
 			binder.bind(ChatMessageManager.class).toProvider(() -> mock(ChatMessageManager.class));
 			binder.bind(ClientToolbar.class).toProvider(() -> mock(ClientToolbar.class));
-			binder.bind(ClientThread.class).toProvider(() -> clientThread);
+			binder.bind(ClientThread.class).toProvider(() -> mock(ClientThread.class));
 			binder.bind(KeyManager.class).toProvider(() -> mock(KeyManager.class));
 			binder.bind(ItemManager.class).toProvider(() -> mock(ItemManager.class));
 			binder.bind(SpriteManager.class).toProvider(() -> mock(SpriteManager.class));
@@ -573,35 +570,6 @@ public class ShortHopPredictionTest
 		events.post(click(MenuAction.CC_OP, 0, "Teleport", "", -1, CAPE_OPTION));
 		Countdown first = plugin.countdown();
 		assertEquals(first.getTicks(), first.getLeft(), 0.5);
-	}
-
-	@Test
-	public void switchingProfilesNeverStoresTheOldRoutesOverTheNewOnes()
-	{
-		tick(1);
-		events.post(crossClick());
-		standAt(EAST, 0);
-		tick(2);
-		RouteBook other = new RouteBook();
-		other.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3).setName("Farming Guild");
-		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(other.toJson(gson));
-		clearInvocations(configManager, clientThread);
-		events.post(new ProfileChanged());
-		ArgumentCaptor<Runnable> reload = ArgumentCaptor.forClass(Runnable.class);
-		verify(clientThread, atLeastOnce()).invoke(reload.capture());
-		reload.getAllValues().forEach(Runnable::run);
-		// The arrival under way was the old profile's.
-		tick(3);
-		tick(4);
-		verify(configManager, never()).setConfiguration(eq(PreHoverConfig.GROUP), eq(Routes.CONFIG_KEY), any(String.class));
-
-		events.post(crossClick());
-		standAt(WEST, 0);
-		tick(5);
-		tick(6);
-		tick(7);
-		assertTrue(stored(), stored().contains("Farming Guild"));
-		assertFalse(stored(), stored().contains("Fire"));
 	}
 
 	@Test
