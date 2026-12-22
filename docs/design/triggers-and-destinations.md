@@ -154,4 +154,5 @@ ground and walkability survey is stored only for destinations with targets (surv
 gets a target), fights (NPC Attack, spells on NPCs) aren't learned as routes, and past 160,000 characters the least
 landed on destinations without targets are dropped. Routes that read fine but would be stored differently now (an
 older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
-store that can't be read is never overwritten.
+store that can't be read is never overwritten. RuneLite keeps the plugin running through a profile switch, so
+`ProfileChanged` loads the new profile's routes: the old ones would be stored over them at the next landing.
