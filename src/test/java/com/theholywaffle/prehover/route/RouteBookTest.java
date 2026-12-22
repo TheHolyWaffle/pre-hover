@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover.route;
 
 import com.google.gson.Gson;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -991,6 +992,50 @@ public class RouteBookTest
 		kept = RouteBook.fromJson(gson, book.toJson(gson, 10));
 		assertEquals(List.of(false, false), timed(kept));
 		assertEquals(2, kept.getTargets().size());
+	}
+
+	@Test
+	public void aTooBigStoreGivesUpTimingsBeforeAPlaceThePlayerHidOrMuted()
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		List<Destination> places = new ArrayList<>();
+		for (int i = 0; i < 4; i++)
+		{
+			ClickKey cape = new ClickKey(ClickKey.Kind.ITEM, 1000 + i, "Teleport", null);
+			Tile landing = new Tile(2000 + 100 * i, 3000, 0);
+			// The one with a target is landed on most.
+			for (int n = 0; n <= i; n++)
+			{
+				book.record(List.of(cape), null, null, landing, 3);
+			}
+			places.add(book.destinationFor(List.of(cape), landing));
+		}
+		places.get(0).setHidden(true);
+		places.get(1).setMuted(true);
+		Destination used = places.get(3);
+		book.addManual(used, "Shelves", List.of(new ObjectSnapshot(34506, new Tile(2300, 3000, 0))));
+		int untimed = book.toJson(gson).length();
+		FreeTicks free = new FreeTicks();
+		free.add(new Progress(10, new Tile(2300, 3000, 0), 9, false, 11, 14), 14, false, -1);
+		used.getTriggers().values().forEach(t -> t.setFreeTicks(free));
+
+		// The place nobody chose anything for goes first, and the timing before the hidden and the muted one.
+		RouteBook kept = RouteBook.fromJson(gson, book.toJson(gson, untimed - 1));
+		assertEquals(List.of(true, true, false, true), kept(places, kept));
+		kept = RouteBook.fromJson(gson, book.toJson(gson, book.toJson(gson).length() - 1));
+		assertEquals(List.of(true, true, false, true), kept(places, kept));
+		assertEquals(List.of(false, false, false), timed(kept));
+		assertTrue(kept.destination(places.get(0).getId()).isHidden());
+		assertTrue(kept.destination(places.get(1).getId()).isMuted());
+		// Still under the limit in the end: one that's too big doesn't sync.
+		kept = RouteBook.fromJson(gson, book.toJson(gson, 10));
+		assertEquals(List.of(false, false, false, true), kept(places, kept));
+	}
+
+	private static List<Boolean> kept(List<Destination> places, RouteBook book)
+	{
+		return places.stream().map(d -> book.destination(d.getId()) != null).collect(Collectors.toList());
 	}
 
 	/** Per destination, the least landed on first, whether it has a countdown timing. */

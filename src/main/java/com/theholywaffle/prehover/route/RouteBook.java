@@ -1151,7 +1151,8 @@ public class RouteBook
 	 * and a profile reloaded from the server then brings back an old copy. Pictures aren't stored, nor the ground and
 	 * walkability surveyed around destinations without targets, where nothing is predicted; they're surveyed again
 	 * when landed on. If it's still too big, the least landed on destinations without targets are forgotten, then the
-	 * countdown timings of the least landed on others.
+	 * countdown timings of the least landed on others, and only then destinations without targets the player hid or
+	 * muted: relearning the route doesn't bring that choice back.
 	 */
 	public String toJson(Gson gson)
 	{
@@ -1163,18 +1164,20 @@ public class RouteBook
 		String json = serialise(gson);
 		while (json.length() > maxChars)
 		{
-			Destination least = leastLandedOn(d -> targetsOf(d).isEmpty());
-			if (least != null)
-			{
-				destinations.remove(least);
-			}
-			else if (!forgetLeastTimed())
+			if (!forgetLeastLandedOn(d -> targetsOf(d).isEmpty() && !d.isHidden() && !d.isMuted())
+				&& !forgetLeastTimed() && !forgetLeastLandedOn(d -> targetsOf(d).isEmpty()))
 			{
 				break;
 			}
 			json = serialise(gson);
 		}
 		return json;
+	}
+
+	/** Forgets the least landed on of {@code which}, which have no targets; false without any. */
+	private boolean forgetLeastLandedOn(Predicate<Destination> which)
+	{
+		return destinations.remove(leastLandedOn(which));
 	}
 
 	/** Forgets the countdown timings of the least landed on destination that has any; false when none does. */

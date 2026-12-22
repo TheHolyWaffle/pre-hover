@@ -187,8 +187,9 @@ rejects a value over 256 KiB (measured: 262,046 characters synced, 263,265 didn'
 server then brings back an old copy, losing routes. So pictures (`icon`) aren't stored but drawn again when seen, the
 ground and walkability survey is stored only for destinations with targets (surveyed again when one lands there or
 gets a target), fights (NPC Attack, spells on NPCs) aren't learned as routes, and past 160,000 characters the least
-landed on destinations without targets are dropped, then the countdown timings of the least landed on others. Routes that read fine but would be stored differently now (an
-older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
+landed on destinations without targets are dropped, then the countdown timings of the least landed on others, and only
+then places without targets the player hid or muted, as landing there again doesn't bring that choice back.
+Routes that read fine but would be stored differently now (an older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
 store that can't be read isn't stored again on load. Countdown timings that can't be read are dropped on their own, so
 they don't take the routes with them. RuneLite keeps the plugin running through a profile switch, so `ProfileChanged`
 loads the new profile's routes: the old ones would be stored over them at the next landing. RuneLite has the new
