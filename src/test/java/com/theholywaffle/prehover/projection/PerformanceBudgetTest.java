@@ -119,7 +119,7 @@ public class PerformanceBudgetTest
 	@Test
 	public void theWalkUpToAnObstacleAcrossTheScene()
 	{
-		// Once a tick with the countdown on, over the whole scene at worst: nowhere to be found.
+		// Once a tick with the countdown on, over the whole scene at worst: the far corner is reached last.
 		int[][] flags = new int[104][104];
 		assertWithin(5, () -> Walkable.steps(flags, 0, 0, List.of(new int[]{103, 103})));
 	}

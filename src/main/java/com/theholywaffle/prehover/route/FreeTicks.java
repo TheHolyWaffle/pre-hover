@@ -1,5 +1,10 @@
 package com.theholywaffle.prehover.route;
 
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
+import java.lang.reflect.Type;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,6 +31,23 @@ public class FreeTicks
 	public interface Walk
 	{
 		int ticks(Collection<String> tiles);
+	}
+
+	/** Reads broken ones as null: they're learned again in a few trips, and shouldn't cost the player their routes. */
+	static class OrNull implements JsonDeserializer<FreeTicks>
+	{
+		@Override
+		public FreeTicks deserialize(JsonElement json, Type type, JsonDeserializationContext context)
+		{
+			try
+			{
+				return context.deserialize(json, type);
+			}
+			catch (JsonParseException e)
+			{
+				return null;
+			}
+		}
 	}
 
 	/** A number of ticks counts as the usual one with this share of the counts. */
@@ -107,19 +129,7 @@ public class FreeTicks
 		counts.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null);
 		counts.values().forEach(c -> c.entrySet().removeIf(e -> e.getKey() == null || e.getValue() == null
 			|| e.getValue() <= 0));
-		starts.removeIf(key -> !isTile(key));
-	}
-
-	private static boolean isTile(String key)
-	{
-		try
-		{
-			return key != null && Tile.parse(key) != null;
-		}
-		catch (NumberFormatException | IndexOutOfBoundsException e)
-		{
-			return false;
-		}
+		starts.removeIf(key -> !Tile.isKey(key));
 	}
 
 	/** Forgets what was counted from the start: the way in turned out to have another click, which starts it. */

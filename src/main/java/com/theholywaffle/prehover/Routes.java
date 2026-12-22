@@ -238,8 +238,6 @@ public class Routes implements TransitionTracker.Listener
 	/** Learning from a click that came before the arrival it follows had landed. */
 	private Runnable heldLearn;
 	private WorldPoint lastPlayerTile;
-	/** Tiles the player moved on the last tick. */
-	private int stepTiles;
 	/** {@link #lastPlayerTile} as departures are keyed: the template tile in instances. */
 	private Tile lastPlayerKey;
 
@@ -735,8 +733,6 @@ public class Routes implements TransitionTracker.Listener
 		lastPlayerKey = keyTile(world);
 		tracker.tick(client.getTickCount(), tile(world), lastPlayerKey, signals(player, lastPlayerTile));
 		boolean counted = learner.ticked();
-		stepTiles = lastPlayerTile == null || lastPlayerTile.getPlane() != world.getPlane() ? 0
-			: lastPlayerTile.distanceTo2D(world);
 		lastPlayerTile = world;
 		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons() || counted)
 		{
@@ -890,14 +886,20 @@ public class Routes implements TransitionTracker.Listener
 		return learner.predict(config.minArrivals(), lastPlayerKey);
 	}
 
-	/** As {@link RouteLearner#expectedFreeTick}. */
-	int expectedFreeTick(Destination d, int now, boolean covered)
+	/** As {@link RouteLearner#hitch}. */
+	void hitch(int tick)
 	{
-		return learner.expectedFreeTick(d, now, covered, this::walkTicks);
+		learner.hitch(tick);
+	}
+
+	/** As {@link RouteLearner#expectedFreeTick}; {@code running}: the player ran the last tick. */
+	int expectedFreeTick(Destination d, int now, boolean covered, boolean running)
+	{
+		return learner.expectedFreeTick(d, now, covered, tiles -> walkTicks(tiles, running));
 	}
 
 	/** Ticks for the player to get to the nearest of {@code tiles} (tile keys) on foot; -1 when unknown. */
-	private int walkTicks(Collection<String> tiles)
+	private int walkTicks(Collection<String> tiles, boolean running)
 	{
 		WorldView worldView = client.getTopLevelWorldView();
 		CollisionData[] maps = worldView.getCollisionMaps();
@@ -909,14 +911,14 @@ public class Routes implements TransitionTracker.Listener
 		}
 		int steps = Walkable.steps(maps[plane].getFlags(), from.getSceneX(), from.getSceneY(),
 			sceneTiles(tiles, worldView, plane));
-		return steps < 0 ? -1 : Walkable.ticks(steps, runTicks());
+		return steps < 0 ? -1 : Walkable.ticks(steps, runTicks(running));
 	}
 
 	/** Ticks the player's energy lasts running, without what makes it last longer; 0 when they walk. */
-	private int runTicks()
+	private int runTicks(boolean running)
 	{
-		// Ctrl-clicking runs without the setting. Farther in a tick was a teleport or a jump.
-		if (client.getVarpValue(VarPlayerID.OPTION_RUN) == 0 && stepTiles != 2)
+		// Ctrl-clicking runs without the setting.
+		if (client.getVarpValue(VarPlayerID.OPTION_RUN) == 0 && !running)
 		{
 			return 0;
 		}

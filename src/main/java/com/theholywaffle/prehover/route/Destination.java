@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover.route;
 
+import com.google.gson.annotations.JsonAdapter;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -36,6 +37,7 @@ public class Destination
 		/** The same, per tile key the player stood on when it moved them: a gap's jump lands in line with its start. */
 		Map<String, Map<String, Integer>> landingsFrom = new LinkedHashMap<>();
 		/** How long until the game took clicks again; null before it was measured. */
+		@JsonAdapter(FreeTicks.OrNull.class)
 		FreeTicks freeTicks;
 
 		/** Where this trigger lands after an arrival by {@code before}: {@link #apart}, else all its landings. */

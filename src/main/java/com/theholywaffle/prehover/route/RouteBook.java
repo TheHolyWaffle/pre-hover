@@ -1,7 +1,6 @@
 package com.theholywaffle.prehover.route;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -14,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import lombok.Getter;
 import lombok.Value;
 
@@ -74,7 +74,6 @@ public class RouteBook
 			{
 				throw new IllegalArgumentException("not a route book");
 			}
-			dropUnreadableTimings(gson, tree.getAsJsonObject().get("destinations"));
 			book = gson.fromJson(tree, RouteBook.class);
 		}
 		catch (JsonParseException | IllegalStateException e)
@@ -83,34 +82,6 @@ public class RouteBook
 		}
 		book.normalise();
 		return book;
-	}
-
-	/** The countdown's timings are learned again in a few trips: broken ones shouldn't cost the player their routes. */
-	private static void dropUnreadableTimings(Gson gson, JsonElement destinations)
-	{
-		for (JsonElement d : destinations.isJsonArray() ? destinations.getAsJsonArray() : new JsonArray())
-		{
-			JsonElement triggers = d.isJsonObject() ? d.getAsJsonObject().get("triggers") : null;
-			if (triggers == null || !triggers.isJsonObject())
-			{
-				continue;
-			}
-			for (Map.Entry<String, JsonElement> stats : triggers.getAsJsonObject().entrySet())
-			{
-				if (!stats.getValue().isJsonObject())
-				{
-					continue;
-				}
-				try
-				{
-					gson.fromJson(stats.getValue().getAsJsonObject().get("freeTicks"), FreeTicks.class);
-				}
-				catch (JsonParseException e)
-				{
-					stats.getValue().getAsJsonObject().remove("freeTicks");
-				}
-			}
-		}
 	}
 
 	/**
@@ -417,17 +388,10 @@ public class RouteBook
 		b.getLandingsFrom().forEach((start, landings) -> from.merge(start, landings, RouteBook::sum));
 		out.setLandingsFrom(from);
 		out.setLandingsAfter(after);
-		if (a.getFreeTicks() != null || b.getFreeTicks() != null)
+		out.setFreeTicks(a.getFreeTicks() == null ? b.getFreeTicks() : a.getFreeTicks());
+		if (a.getFreeTicks() != null && b.getFreeTicks() != null)
 		{
-			FreeTicks free = new FreeTicks();
-			for (FreeTicks f : new FreeTicks[]{a.getFreeTicks(), b.getFreeTicks()})
-			{
-				if (f != null)
-				{
-					free.addAll(f);
-				}
-			}
-			out.setFreeTicks(free);
+			out.getFreeTicks().addAll(b.getFreeTicks());
 		}
 		return out;
 	}
@@ -508,13 +472,9 @@ public class RouteBook
 
 	private static void checkTile(String key)
 	{
-		try
+		if (!Tile.isKey(key))
 		{
-			Tile.parse(key);
-		}
-		catch (NumberFormatException | IndexOutOfBoundsException e)
-		{
-			throw new IllegalArgumentException("bad tile " + key, e);
+			throw new IllegalArgumentException("bad tile " + key);
 		}
 	}
 
@@ -1203,8 +1163,7 @@ public class RouteBook
 		String json = serialise(gson);
 		while (json.length() > maxChars)
 		{
-			Destination least = destinations.stream().filter(d -> targetsOf(d).isEmpty())
-				.min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
+			Destination least = leastLandedOn(d -> targetsOf(d).isEmpty());
 			if (least != null)
 			{
 				destinations.remove(least);
@@ -1221,15 +1180,19 @@ public class RouteBook
 	/** Forgets the countdown timings of the least landed on destination that has any; false when none does. */
 	private boolean forgetLeastTimed()
 	{
-		Destination least = destinations.stream()
-			.filter(d -> d.getTriggers().values().stream().anyMatch(t -> t.getFreeTicks() != null))
-			.min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
+		Destination least = leastLandedOn(d -> d.getTriggers().values().stream().anyMatch(t -> t.getFreeTicks() != null));
 		if (least == null)
 		{
 			return false;
 		}
 		least.getTriggers().values().forEach(t -> t.setFreeTicks(null));
 		return true;
+	}
+
+	/** The one of {@code which} with the fewest arrivals; null without any. */
+	private Destination leastLandedOn(Predicate<Destination> which)
+	{
+		return destinations.stream().filter(which).min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
 	}
 
 	private String serialise(Gson gson)

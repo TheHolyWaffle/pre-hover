@@ -11,7 +11,6 @@ import com.theholywaffle.prehover.route.Style;
 import com.theholywaffle.prehover.route.Tile;
 import java.awt.Rectangle;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -77,6 +76,9 @@ public class ShortHopPredictionTest
 	private static final Tile WEST = new Tile(2850, 3936, 0);
 	private static final Tile EAST = new Tile(2852, 3936, 0);
 	private static final Tile FIRE_TILE = new Tile(2856, 3935, 0);
+	private static final int CAPE_OPTION = 25362448;
+	private static final ClickKey CROSS = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
+	private static final ClickKey CAPE = new ClickKey(ClickKey.Kind.TAB, CAPE_OPTION, "Teleport", null);
 
 	private final Client client = mock(Client.class);
 	private final ConfigManager configManager = mock(ConfigManager.class);
@@ -113,12 +115,12 @@ public class ShortHopPredictionTest
 		when(collision.getFlags()).thenReturn(flags);
 		when(view.getCollisionMaps()).thenReturn(new CollisionData[]{collision, null, null, null});
 
-		ClickKey cross = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
 		RouteBook book = new RouteBook();
-		Destination east = book.record(List.of(cross), null, WEST, EAST, 0, 0, true);
+		Destination east = book.record(List.of(CROSS), null, WEST, EAST, 0, 0, true);
 		book.addManual(east, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(gson.toJson(book));
 
+		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
 		when(client.getLocalPlayer()).thenReturn(player);
 		standAt(WEST, 0);
 		plugin = startPlugin();
@@ -340,8 +342,7 @@ public class ShortHopPredictionTest
 	private void restartWith(int tailTicks, Integer moveTicks, Tile landing, Consumer<Style> style, FreeTicks free)
 	{
 		RouteBook book = new RouteBook();
-		ClickKey rope = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
-		Destination far = book.record(List.of(rope), null, WEST, landing, tailTicks, moveTicks, true);
+		Destination far = book.record(List.of(CROSS), null, WEST, landing, tailTicks, moveTicks, true);
 		style.accept(book.addManual(far, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE))).getStyle());
 		far.getTriggers().values().forEach(stats -> stats.setFreeTicks(free));
 		restartWith(book);
@@ -391,13 +392,20 @@ public class ShortHopPredictionTest
 
 	private static MenuOptionClicked crossClick()
 	{
+		return click(MenuAction.GAME_OBJECT_FIRST_OPTION, BOULDER, "Cross", "Little boulder", 2851 - BASE_X,
+			3936 - BASE_Y);
+	}
+
+	private static MenuOptionClicked click(MenuAction action, int id, String option, String target, int param0,
+		int param1)
+	{
 		MenuEntry click = mock(MenuEntry.class);
-		when(click.getType()).thenReturn(MenuAction.GAME_OBJECT_FIRST_OPTION);
-		when(click.getIdentifier()).thenReturn(BOULDER);
-		when(click.getOption()).thenReturn("Cross");
-		when(click.getTarget()).thenReturn("Little boulder");
-		when(click.getParam0()).thenReturn(2851 - BASE_X);
-		when(click.getParam1()).thenReturn(3936 - BASE_Y);
+		when(click.getType()).thenReturn(action);
+		when(click.getIdentifier()).thenReturn(id);
+		when(click.getOption()).thenReturn(option);
+		when(click.getTarget()).thenReturn(target);
+		when(click.getParam0()).thenReturn(param0);
+		when(click.getParam1()).thenReturn(param1);
 		return new MenuOptionClicked(click);
 	}
 
@@ -447,7 +455,6 @@ public class ShortHopPredictionTest
 	@Test
 	public void theCountdownRunsFromTheClickUntilTheGameTakesClicks()
 	{
-		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
 		when(config.showAfterArrival()).thenReturn(5000);
 		restartWithCountdown();
 		tick(1);
@@ -476,13 +483,11 @@ public class ShortHopPredictionTest
 	@Test
 	public void clickingBackWhileHeldDoesNotCountDownToTheWayBack()
 	{
-		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
 		when(config.showAfterArrival()).thenReturn(5000);
 		RouteBook book = new RouteBook();
-		ClickKey rope = new ClickKey(ClickKey.Kind.OBJECT, BOULDER, "Cross", new Tile(2851, 3936, 0));
 		for (Tile landing : List.of(EAST, WEST))
 		{
-			Destination side = book.record(List.of(rope), null, landing == EAST ? WEST : EAST, landing, 1, 6, true);
+			Destination side = book.record(List.of(CROSS), null, landing == EAST ? WEST : EAST, landing, 1, 6, true);
 			book.addManual(side, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
 			side.getTriggers().values().forEach(stats -> stats.setFreeTicks(boulderTiming()));
 		}
@@ -505,7 +510,6 @@ public class ShortHopPredictionTest
 	@Test
 	public void theCountdownAddsTheWalkUpAtThePaceThePlayerGoes()
 	{
-		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
 		restartWithCountdown();
 		standAt(new Tile(WEST.getX() - 7, WEST.getY(), 0), 0);
 		tick(1);
@@ -527,7 +531,6 @@ public class ShortHopPredictionTest
 	@Test
 	public void aJumpBeforeTheClickIsNotRunning()
 	{
-		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
 		restartWithCountdown();
 		standAt(new Tile(WEST.getX() - 20, WEST.getY(), 0), 0);
 		tick(1);
@@ -561,21 +564,13 @@ public class ShortHopPredictionTest
 	@Test
 	public void aCountdownBeforeTheFirstGameTickStartsFromNow()
 	{
-		when(config.countdown()).thenReturn(CountdownStyle.OUTLINE);
 		RouteBook book = new RouteBook();
-		ClickKey cape = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport", null);
-		Destination guild = book.record(List.of(cape), null, null, EAST, 3);
+		Destination guild = book.record(List.of(CAPE), null, null, EAST, 3);
 		book.addManual(guild, "Fire", List.of(new ObjectSnapshot(FIRE, FIRE_TILE)));
 		guild.getTriggers().values().forEach(stats -> stats.setFreeTicks(boulderTiming()));
 		restartWith(book);
 		when(client.getTickCount()).thenReturn(1);
-		MenuEntry click = mock(MenuEntry.class);
-		when(click.getType()).thenReturn(MenuAction.CC_OP);
-		when(click.getOption()).thenReturn("Teleport");
-		when(click.getTarget()).thenReturn("");
-		when(click.getParam0()).thenReturn(-1);
-		when(click.getParam1()).thenReturn(25362448);
-		events.post(new MenuOptionClicked(click));
+		events.post(click(MenuAction.CC_OP, 0, "Teleport", "", -1, CAPE_OPTION));
 		Countdown first = plugin.countdown();
 		assertEquals(first.getTicks(), first.getLeft(), 0.5);
 	}
@@ -588,8 +583,7 @@ public class ShortHopPredictionTest
 		standAt(EAST, 0);
 		tick(2);
 		RouteBook other = new RouteBook();
-		ClickKey cape = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport", null);
-		other.record(List.of(cape), null, null, new Tile(1248, 3726, 0), 3).setName("Farming Guild");
+		other.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3).setName("Farming Guild");
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(other.toJson(gson));
 		clearInvocations(configManager, clientThread);
 		events.post(new ProfileChanged());
@@ -661,7 +655,7 @@ public class ShortHopPredictionTest
 	private static FreeTicks boulderTiming()
 	{
 		FreeTicks free = new FreeTicks();
-		free.setCounts(new EnumMap<>(Map.of(FreeTicks.From.START, Map.of(6, 2), FreeTicks.From.ARRIVAL, Map.of(4, 2))));
+		free.setCounts(Map.of(FreeTicks.From.START, Map.of(6, 2), FreeTicks.From.ARRIVAL, Map.of(4, 2)));
 		free.setStarts(Set.of(WEST.key()));
 		return free;
 	}

@@ -27,6 +27,8 @@ public class RouteLearner
 	private Destination landedAt;
 	/** What {@link #lastLanded} was recorded under, until the ticks it took to free the player are counted; else null. */
 	private Destination.TriggerStats uncountedStats;
+	/** The last game tick that came after the client hung; -1 for none. */
+	private int hitchTick = -1;
 
 	public RouteLearner(TransitionTracker tracker, RouteBook book)
 	{
@@ -60,6 +62,12 @@ public class RouteLearner
 		uncountedStats = null;
 	}
 
+	/** The client hung before game tick {@code tick} and may have skipped some: ticks counted across it are too few. */
+	public void hitch(int tick)
+	{
+		hitchTick = tick;
+	}
+
 	/**
 	 * After the tracker saw a game tick: counts how long the last arrival took to free the player, once it did. Returns
 	 * whether it counted, which needs storing.
@@ -76,7 +84,7 @@ public class RouteLearner
 		}
 		List<ClickKey> clicks = lastLanded.getTrigger();
 		uncountedStats.getFreeTicks().add(timed(tracker.getArrivalProgress(), clicks), tracker.getFreeTick(),
-			startsAtObject(clicks), tracker.getHitchTick());
+			startsAtObject(clicks), hitchTick);
 		uncountedStats = null;
 		return true;
 	}
@@ -84,12 +92,17 @@ public class RouteLearner
 	/**
 	 * The tick the transition to {@code d} should free the player on, as known after game tick {@code now}: the
 	 * first on which the game takes clicks again. -1 when there's no telling: the first time, when it varied, while a
-	 * menu or dialog the clicks opened is still up, or when it's over in a tick anyway. {@code covered}: a fade or
-	 * loading interface is up, so what opened came with that and isn't a menu.
+	 * menu or dialog the clicks opened is still up, while the arrival before still holds the player, or when it's over
+	 * in a tick anyway. {@code covered}: a fade or loading interface is up, so what opened came with that and isn't a
+	 * menu.
 	 */
 	public int expectedFreeTick(Destination d, int now, boolean covered, FreeTicks.Walk walk)
 	{
 		boolean arrived = tracker.holdsPlayer();
+		if (arrived && tracker.clickedOn())
+		{
+			return -1;
+		}
 		List<ClickKey> clicks = arrived ? (arriving == null ? lastLanded : arriving).getTrigger() : tracker.getPending();
 		Progress p = arrived ? tracker.getArrivalProgress() : tracker.getPendingProgress();
 		if (p == null || !arrived && p.getAnimationTick() < 0 && !covered && tracker.chainInterfaceOpen())

@@ -27,6 +27,18 @@ public class Tile
 		return new Tile(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]));
 	}
 
+	static boolean isKey(String key)
+	{
+		try
+		{
+			return key != null && parse(key) != null;
+		}
+		catch (NumberFormatException | IndexOutOfBoundsException e)
+		{
+			return false;
+		}
+	}
+
 	@Override
 	public String toString()
 	{

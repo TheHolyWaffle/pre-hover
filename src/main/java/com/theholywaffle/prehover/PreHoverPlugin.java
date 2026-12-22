@@ -698,7 +698,7 @@ public class PreHoverPlugin extends Plugin
 		long now = System.currentTimeMillis();
 		if (now - tickMs >= HITCH_MS)
 		{
-			routes.getTracker().hitch(client.getTickCount());
+			routes.hitch(client.getTickCount());
 		}
 		tickMs = now;
 		countedMs = Countdown.tickCame(countedMs, tickMs);
@@ -865,9 +865,7 @@ public class PreHoverPlugin extends Plugin
 		int tick = client.getTickCount();
 		if (routeArrivalTick >= 0)
 		{
-			boolean clickedOn = !routes.getTracker().getPending().isEmpty()
-				&& routes.getTracker().getPendingClickTick() >= routeArrivalTick;
-			if (clickedOn || shownAfterArrival() || tick - routeArrivalTick > ROUTE_TIMEOUT_TICKS)
+			if (routes.getTracker().clickedOn() || shownAfterArrival() || tick - routeArrivalTick > ROUTE_TIMEOUT_TICKS)
 			{
 				clearRoute();
 			}
@@ -907,10 +905,8 @@ public class PreHoverPlugin extends Plugin
 	/** Works out again when clicks should start to work, as known after game tick {@code tick}. */
 	private void updateCountdown(int tick)
 	{
-		// Clicked on while the last arrival still holds the player: the route is the next one, the hold isn't its own.
-		boolean heldBefore = routeArrivalTick < 0 && routes.getTracker().holdsPlayer();
-		int expected = config.countdown() == CountdownStyle.OFF || route == null || aimed.isEmpty() || heldBefore ? -1
-			: routes.expectedFreeTick(route.getDestination(), tick, sceneHidden());
+		int expected = config.countdown() == CountdownStyle.OFF || route == null || aimed.isEmpty() ? -1
+			: routes.expectedFreeTick(route.getDestination(), tick, sceneHidden(), stepTiles == 2);
 		int left = expected - tick;
 		// One that starts on the last tick is only a flash.
 		ticksLeft = expected < 0 || ticksLeft == null && left <= 1 ? null : left;

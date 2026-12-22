@@ -151,11 +151,12 @@ class PreHoverOverlay extends Overlay
 			}
 			else
 			{
-				double toX = kind == PathIterator.SEG_CLOSE ? startX : to[0];
-				double toY = kind == PathIterator.SEG_CLOSE ? startY : to[1];
-				least = Math.min(least, Line2D.ptSegDist(x, y, toX, toY, mouse.getX(), mouse.getY()));
-				to[0] = toX;
-				to[1] = toY;
+				if (kind == PathIterator.SEG_CLOSE)
+				{
+					to[0] = startX;
+					to[1] = startY;
+				}
+				least = Math.min(least, Line2D.ptSegDist(x, y, to[0], to[1], mouse.getX(), mouse.getY()));
 			}
 			x = to[0];
 			y = to[1];

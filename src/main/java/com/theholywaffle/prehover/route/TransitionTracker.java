@@ -112,8 +112,6 @@ public class TransitionTracker
 	/** A click came while {@link #unsettled} could still be moved by its load, so the player may walk off instead. */
 	private boolean clickedWhileSettling;
 	private int arrivalTick = -1;
-	/** The last game tick that came after the client hung; ticks before it may have been skipped. */
-	private int hitchTick = -1;
 	/** The last arrival is a teleport that frees the player as it lands. */
 	private boolean freeingTeleport;
 	private int animationStartTick = -1000;
@@ -142,6 +140,13 @@ public class TransitionTracker
 		return flight != null ? flightClickTick : lastClickTick;
 	}
 
+	/** Whether {@link #getPending()} was clicked after the last arrival, so what comes next isn't that arrival's. */
+	public boolean clickedOn()
+	{
+		return arrivalProgress != null && !getPending().isEmpty()
+			&& getPendingClickTick() >= arrivalProgress.getArrivalTick();
+	}
+
 	/** How far the transition of {@link #getPending()} has got, before it moves the player; null when there's none. */
 	public Progress getPendingProgress()
 	{
@@ -161,18 +166,6 @@ public class TransitionTracker
 	public boolean isFreeingTeleport()
 	{
 		return freeingTeleport;
-	}
-
-	/** The client hung before game tick {@code tick}, so counting ticks across it comes out too low. */
-	public void hitch(int tick)
-	{
-		hitchTick = tick;
-	}
-
-	/** The last tick given to {@link #hitch}; -1 for none. */
-	int getHitchTick()
-	{
-		return hitchTick;
 	}
 
 	/** Whether the last arrival still holds the player: the game drops clicks until {@link #getFreeTick()}. */
