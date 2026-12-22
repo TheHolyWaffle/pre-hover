@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover.route;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -151,17 +152,37 @@ public class FreeTicksTest
 	}
 
 	@Test
-	public void newTimingTakesOver()
+	public void aTimingThatChangesIsLearnedAgain()
 	{
-		FreeTicks f = learned(FreeTicks.MAX_COUNT);
+		FreeTicks f = learned(5 * FreeTicks.MAX_COUNT);
 		assertEquals(Integer.valueOf(1), f.usual(FreeTicks.From.ARRIVAL));
-		for (int i = 0; i < 2 * FreeTicks.MAX_COUNT; i++)
+		for (int i = 0; i < FreeTicks.MAX_COUNT; i++)
 		{
 			f.add(new Progress(10, START, 9, false, 11, 13), 16, true, -1);
 		}
 		assertEquals(Integer.valueOf(3), f.usual(FreeTicks.From.ARRIVAL));
-		int total = f.getCounts().get(FreeTicks.From.ARRIVAL).values().stream().mapToInt(n -> n).sum();
-		assertTrue(total <= FreeTicks.MAX_COUNT);
+	}
+
+	@Test
+	public void wrongTimingsThatWereStoredWearOut()
+	{
+		// What the rocks' climb down had stored after three hangs, from before those were told apart.
+		FreeTicks f = new FreeTicks();
+		f.setCounts(new HashMap<>(Map.of(FreeTicks.From.ARRIVAL, new HashMap<>(Map.of(2, 1, 5, 2)))));
+		assertNull(f.usual(FreeTicks.From.ARRIVAL));
+		for (int i = 0; i < 2; i++)
+		{
+			f.add(new Progress(10, START, 10, true, 11, 11), 17, true, -1);
+		}
+		assertEquals(Integer.valueOf(6), f.usual(FreeTicks.From.ARRIVAL));
+	}
+
+	@Test
+	public void aWrongTimingDoesNotHideOneThatWasLearnedWell()
+	{
+		FreeTicks f = learned(FreeTicks.MAX_COUNT);
+		f.add(new Progress(10, START, 9, false, 11, 13), 16, true, -1);
+		assertEquals(Integer.valueOf(1), f.usual(FreeTicks.From.ARRIVAL));
 	}
 
 	@Test

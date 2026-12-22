@@ -54,8 +54,11 @@ public class FreeTicks
 	static final double USUAL_SHARE = 0.8;
 	/** Transitions needed before their ticks say anything about the next: raking a patch takes a different time each. */
 	static final int MIN_COUNT = 2;
-	/** Counts are halved past this many, so a route whose timing changes is learned again. */
-	static final int MAX_COUNT = 20;
+	/**
+	 * No number of ticks counts for more than this. Each other number counted takes one off it, so wrong ones wear out in
+	 * a few trips, whatever they came from, and so does a timing that changes.
+	 */
+	static final int MAX_COUNT = 8;
 	/** Tiles remembered to walk up to. */
 	static final int MAX_STARTS = 8;
 	/** This many ticks after the last step or the click, a walk would have gone on: a late click takes one. */
@@ -65,7 +68,7 @@ public class FreeTicks
 	/** A transition this many ticks behind what was expected isn't following it: the count ends. */
 	static final int MAX_LATE_TICKS = 2;
 
-	/** Moment → ticks from it to the free tick → transitions that took that long. */
+	/** Moment → ticks from it to the free tick → transitions that took that long, less those that took another time. */
 	Map<From, Map<Integer, Integer>> counts = new LinkedHashMap<>();
 	/** Tile keys the walk up to it ended on, latest last. Objects only. */
 	Set<String> starts = new LinkedHashSet<>();
@@ -104,13 +107,16 @@ public class FreeTicks
 		if (tick >= 0 && !contradicts)
 		{
 			c = counts.computeIfAbsent(from, k -> new LinkedHashMap<>());
-			c.merge(free - tick, 1, Integer::sum);
-			if (total(from) > MAX_COUNT)
-			{
-				c.replaceAll((ticks, n) -> n / 2);
-				c.values().removeIf(n -> n == 0);
-			}
+			c.replaceAll((ticks, n) -> fits(from, ticks, free - tick) ? n : Math.min(n, MAX_COUNT) - 1);
+			c.values().removeIf(n -> n <= 0);
+			c.merge(free - tick, 1, (n, one) -> Math.min(n + one, MAX_COUNT));
 		}
+	}
+
+	/** Whether {@code counted} ticks don't speak against {@code ticks}: see {@link #usual}. */
+	private static boolean fits(From from, int ticks, int counted)
+	{
+		return Math.abs(ticks - counted) <= (from == From.START ? 1 : 0);
 	}
 
 	/** Adds what {@code other} counted. */

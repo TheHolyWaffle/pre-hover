@@ -142,8 +142,10 @@ For the countdown (`FreeTicks`, `Progress`). An estimate only: nothing glows or 
 
 - Per trigger, how many ticks after each of three moments the game took clicks again: the **start** (the player stands
   where the transition starts, the tick before the click at the earliest), its **animation** starting, and the
-  **arrival**. Each is a histogram (`ticks → count`, halved past 20). A number counts once it was timed twice and it
-  holds 80% of the counts; from the start, a tick more counts as the same, as the server gets a click made late in a
+  **arrival**. Each is a histogram (`ticks → count`, 8 at most). Each trip that takes another number of ticks
+  takes one off, so a wrong timing wears out in a few trips whatever caused it, and a route whose timing changed is
+  learned again (`countdown-troll-rocks-hangs.json`). A number counts once it was timed twice and it holds 80% of the
+  counts; from the start, a tick more counts as the same, as the server gets a click made late in a
   tick on the next one. Counted whether or not the countdown is on, so it works as soon as it's turned on. When the
   client hangs it may skip ticks, and the count comes out too low (climbs down the Troll Stronghold rocks, 3.6 s each:
   6 ticks, but 2 and 5 across gaps of over a second, 2026-12-22). So a count across a gap of a second or more only adds

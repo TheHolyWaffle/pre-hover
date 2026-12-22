@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover.route;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,28 @@ public class CountdownReplayTest
 		Replay r = Replay.of("countdown-rope-ladder.json");
 		assertEquals(3, check(r, "Climb-up"));
 		assertEquals(3, check(r, "Climb-down"));
+	}
+
+	@Test
+	public void aClimbTimedWrongWhileTheClientHungGetsItsCountdownBack() throws Exception
+	{
+		// Told nothing about the hangs: the counts that come out of them have to wear out by themselves.
+		Replay r = Replay.of("countdown-troll-rocks-hangs.json");
+		List<Integer> took = new ArrayList<>();
+		List<Integer> off = new ArrayList<>();
+		for (Arrival a : r.arrived)
+		{
+			if (a.getTrigger().get(0).getLocation().equals(new Tile(2839, 3693, 0)))
+			{
+				int free = r.freedOn.stream().filter(t -> t >= a.getTick()).findFirst().orElseThrow(AssertionError::new);
+				int expected = r.expectedAfterTick.get(a.getTick());
+				took.add(free - a.getTick());
+				off.add(expected == -1 ? null : expected - free);
+			}
+		}
+		assertEquals(List.of(6, 2, 5, 6, 6, 6, 5, 6, 6, 6), took);
+		// Back after two that were timed right. The hang in the seventh cut that one short, and hides one more.
+		assertEquals(Arrays.asList(null, null, null, null, null, 0, 1, null, 0, 0), off);
 	}
 
 	@Test
