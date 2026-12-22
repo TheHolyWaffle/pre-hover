@@ -11,6 +11,7 @@ import java.awt.Graphics2D;
 import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.Shape;
+import java.awt.geom.Area;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.Arrays;
@@ -285,10 +286,32 @@ public class PreHoverOverlayTest
 		Prediction corner = prediction(new Rectangle(320, 320, 50, 50), null, null, false);
 		assertSame(corner, PreHoverOverlay.counted(List.of(ring, corner), new Point(330, 330)));
 
+		// Beside one, but within the bounds of the other.
+		assertSame(corner, PreHoverOverlay.counted(List.of(ring, corner), new Point(315, 330)));
+
 		when(client.getMouseCanvasPosition()).thenReturn(new Point(310, 210));
 		BufferedImage image = render(CountdownStyle.OUTLINE, new Countdown(2, 1), a, b);
 		assertEquals(-1, whiteBeside(image, box));
 		assertEquals(19, whiteBeside(image, other), 2);
+	}
+
+	@Test
+	public void theOutlineStaysOutsideEveryPartOfTheHighlight()
+	{
+		assertEquals(new Rectangle(95, 195, 60, 60), PreHoverOverlay.grown(new Rectangle(100, 200, 50, 50), 5)
+			.getBounds());
+
+		Area parts = new Area(new Rectangle(0, 0, 100, 100));
+		parts.add(new Area(new Rectangle(200, 0, 100, 100)));
+		parts.add(new Area(new Rectangle(0, 80, 300, 20)));
+		Shape outline = PreHoverOverlay.grown(parts, 5);
+		// In the hollow between them: 5 px off each.
+		assertTrue(outline.contains(104, 40));
+		assertFalse(outline.contains(106, 40));
+		assertFalse(outline.contains(194, 40));
+		assertTrue(outline.contains(196, 40));
+		assertFalse(outline.contains(150, 74));
+		assertTrue(outline.contains(150, 76));
 	}
 
 	@Test

@@ -1,9 +1,11 @@
 package com.theholywaffle.prehover.route;
 
 import com.google.gson.Gson;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -960,6 +962,42 @@ public class RouteBookTest
 			+ "\"triggers\":{\"TAB:1:Cast\":{\"count\":1,\"freeTicks\":{\"starts\":[null,\"1,2\",\"a,b,c\",\"3,4,0\"]}}}}],"
 			+ "\"targets\":[]}");
 		assertEquals(Set.of("3,4,0"), book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks().getStarts());
+	}
+
+	@Test
+	public void aTooBigStoreWithOnlyTargetsGivesUpTimingsBeforeItsRoutes()
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		for (int count = 1; count <= 2; count++)
+		{
+			ClickKey cape = new ClickKey(ClickKey.Kind.ITEM, 1000 + count, "Teleport", null);
+			Tile landing = new Tile(2000 + 100 * count, 3000, 0);
+			Destination d = null;
+			for (int i = 0; i < count; i++)
+			{
+				d = book.record(List.of(cape), null, null, landing, 3);
+			}
+			book.addManual(d, "Shelves", List.of(new ObjectSnapshot(34506, landing)));
+			FreeTicks free = new FreeTicks();
+			free.add(new Progress(10, landing, 9, false, 11, 14), 14, false);
+			d.getTriggers().get(RouteBook.chainKey(List.of(cape))).setFreeTicks(free);
+		}
+		int size = book.toJson(gson).length();
+
+		RouteBook kept = RouteBook.fromJson(gson, book.toJson(gson, size - 1));
+		assertEquals(List.of(false, true), timed(kept));
+		// All timings, but never a route with a target.
+		kept = RouteBook.fromJson(gson, book.toJson(gson, 10));
+		assertEquals(List.of(false, false), timed(kept));
+		assertEquals(2, kept.getTargets().size());
+	}
+
+	/** Per destination, the least landed on first, whether it has a countdown timing. */
+	private static List<Boolean> timed(RouteBook book)
+	{
+		return book.getDestinations().stream().sorted(Comparator.comparingInt(Destination::arrivals))
+			.map(d -> d.getTriggers().values().iterator().next().getFreeTicks() != null).collect(Collectors.toList());
 	}
 
 	@Test

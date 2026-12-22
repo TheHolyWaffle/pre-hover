@@ -11,8 +11,10 @@ import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
-import java.awt.geom.AffineTransform;
-import java.awt.geom.Rectangle2D;
+import java.awt.geom.Area;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.PathIterator;
 import java.awt.image.BufferedImage;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -39,6 +41,8 @@ class PreHoverOverlay extends Overlay
 	/** The countdown's outline: this far from the highlight as it should be over, and farther per tick left, in px. */
 	private static final double COUNTDOWN_GAP = 5;
 	private static final double COUNTDOWN_TICK_GAP = 14;
+	/** How far its corners may be off from round, in px. */
+	private static final double CORNER_FLATNESS = 2;
 	/** Ticks left as it starts to fade in, and at which it has. */
 	private static final double COUNTDOWN_FADE_FROM = 3.6;
 	static final int COUNTDOWN_TICKS = 3;
@@ -133,16 +137,39 @@ class PreHoverOverlay extends Overlay
 		return nearest;
 	}
 
-	/** From {@code mouse} to the bounds of {@code shape}, in px; negative on the shape itself. */
+	/** From {@code mouse} to the edge of {@code shape}, in px; negative on the shape itself. */
 	private static double distance(Shape shape, Point mouse)
 	{
 		if (shape.contains(mouse.getX(), mouse.getY()))
 		{
 			return -1;
 		}
-		Rectangle2D b = shape.getBounds2D();
-		return Math.hypot(Math.max(0, Math.max(b.getMinX() - mouse.getX(), mouse.getX() - b.getMaxX())),
-			Math.max(0, Math.max(b.getMinY() - mouse.getY(), mouse.getY() - b.getMaxY())));
+		double least = Double.MAX_VALUE;
+		double[] to = new double[6];
+		double startX = 0;
+		double startY = 0;
+		double x = 0;
+		double y = 0;
+		for (PathIterator edges = shape.getPathIterator(null, 1); !edges.isDone(); edges.next())
+		{
+			int kind = edges.currentSegment(to);
+			if (kind == PathIterator.SEG_MOVETO)
+			{
+				startX = to[0];
+				startY = to[1];
+			}
+			else
+			{
+				double toX = kind == PathIterator.SEG_CLOSE ? startX : to[0];
+				double toY = kind == PathIterator.SEG_CLOSE ? startY : to[1];
+				least = Math.min(least, Line2D.ptSegDist(x, y, toX, toY, mouse.getX(), mouse.getY()));
+				to[0] = toX;
+				to[1] = toY;
+			}
+			x = to[0];
+			y = to[1];
+		}
+		return least;
 	}
 
 	/** The countdown's outline round {@code shape}, {@code left} ticks before clicks should work; none too early. */
@@ -158,14 +185,15 @@ class PreHoverOverlay extends Overlay
 		graphics.draw(grown(shape, COUNTDOWN_GAP + COUNTDOWN_TICK_GAP * left));
 	}
 
-	/** {@code shape} scaled up round its middle, so its bounds are {@code gap} px farther out on each side. */
+	/** The outline {@code gap} px outside {@code shape} all round, also between its parts and in its hollows. */
 	static Shape grown(Shape shape, double gap)
 	{
-		Rectangle2D b = shape.getBounds2D();
-		AffineTransform grow = AffineTransform.getTranslateInstance(b.getCenterX(), b.getCenterY());
-		grow.scale(1 + 2 * gap / Math.max(1, b.getWidth()), 1 + 2 * gap / Math.max(1, b.getHeight()));
-		grow.translate(-b.getCenterX(), -b.getCenterY());
-		return grow.createTransformedShape(shape);
+		// Its round corners as straight pieces: joining curves takes up to 100 ms on a large object, this a few at most.
+		Path2D band = new Path2D.Double();
+		band.append(outline((float) (2 * gap), null).createStrokedShape(shape).getPathIterator(null, CORNER_FLATNESS), false);
+		Area out = new Area(shape);
+		out.add(new Area(band));
+		return out;
 	}
 
 	/**

@@ -179,6 +179,6 @@ rejects a value over 256 KiB (measured: 262,046 characters synced, 263,265 didn'
 server then brings back an old copy, losing routes. So pictures (`icon`) aren't stored but drawn again when seen, the
 ground and walkability survey is stored only for destinations with targets (surveyed again when one lands there or
 gets a target), fights (NPC Attack, spells on NPCs) aren't learned as routes, and past 160,000 characters the least
-landed on destinations without targets are dropped. Routes that read fine but would be stored differently now (an
+landed on destinations without targets are dropped, then the countdown timings of the least landed on others. Routes that read fine but would be stored differently now (an
 older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
 store that can't be read is never overwritten.

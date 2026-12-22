@@ -1160,7 +1160,8 @@ public class RouteBook
 	 * The book as stored, kept well within what RuneLite's profile sync takes in one value: it rejects one over 256 KiB,
 	 * and a profile reloaded from the server then brings back an old copy. Pictures aren't stored, nor the ground and
 	 * walkability surveyed around destinations without targets, where nothing is predicted; they're surveyed again
-	 * when landed on. If it's still too big, the least landed on destinations without targets are forgotten.
+	 * when landed on. If it's still too big, the least landed on destinations without targets are forgotten, then the
+	 * countdown timings of the least landed on others.
 	 */
 	public String toJson(Gson gson)
 	{
@@ -1174,14 +1175,31 @@ public class RouteBook
 		{
 			Destination least = destinations.stream().filter(d -> targetsOf(d).isEmpty())
 				.min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
-			if (least == null)
+			if (least != null)
+			{
+				destinations.remove(least);
+			}
+			else if (!forgetLeastTimed())
 			{
 				break;
 			}
-			destinations.remove(least);
 			json = serialise(gson);
 		}
 		return json;
+	}
+
+	/** Forgets the countdown timings of the least landed on destination that has any; false when none does. */
+	private boolean forgetLeastTimed()
+	{
+		Destination least = destinations.stream()
+			.filter(d -> d.getTriggers().values().stream().anyMatch(t -> t.getFreeTicks() != null))
+			.min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
+		if (least == null)
+		{
+			return false;
+		}
+		least.getTriggers().values().forEach(t -> t.setFreeTicks(null));
+		return true;
 	}
 
 	private String serialise(Gson gson)

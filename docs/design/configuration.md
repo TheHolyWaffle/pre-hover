@@ -136,8 +136,8 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
   (as clicks start to work, else once the camera settles).
   A tile, too small to stay put while the camera eases, is shown where it settles.
 - `Countdown` (off by default): until clicks should work, as [triggers-and-destinations.md](triggers-and-destinations.md)
-  expects ("Expecting the free tick"). `Outline`: over the last 3 ticks a white outline, the highlight's own shape
-  scaled up, closes in on it: 5 px away plus 14 per tick left, fading in from 3.6 to 3 ticks. It waits at 5 px until
+  expects ("Expecting the free tick"). `Outline`: over the last 3 ticks a white outline closes in on
+  the highlight: 5 px outside it all round (its hollows too) plus 14 per tick left, fading in from 3.6 to 3 ticks. It waits at 5 px until
   the game really takes clicks; then it's gone and the glow starts, so an estimate never says "click now". It moves
   evenly within a tick and holds at its end while the next is late. `Number`: the whole ticks left after the label
   ("Tightrope 12"), alone where labels are off. `Outline and number`: the number until the outline takes over.
