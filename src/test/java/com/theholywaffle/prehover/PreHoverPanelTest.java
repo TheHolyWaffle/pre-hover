@@ -142,7 +142,7 @@ public class PreHoverPanelTest
 	/** Builds the panel, actions and routes the way the plugin's startUp does, on the stored config. */
 	private void start()
 	{
-		ConfigManager configManager = mock(ConfigManager.class);
+		ConfigManager configManager = Fixtures.configManager();
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY))
 			.thenAnswer(i -> config.get(Routes.CONFIG_KEY));
 		doAnswer(i -> config.put(i.getArgument(1), i.getArgument(2)))

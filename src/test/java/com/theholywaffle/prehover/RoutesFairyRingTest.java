@@ -8,7 +8,6 @@ import com.theholywaffle.prehover.route.Tile;
 import com.theholywaffle.prehover.route.TransitionTracker;
 import java.util.List;
 import net.runelite.api.Client;
-import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import org.junit.Test;
@@ -33,7 +32,7 @@ public class RoutesFairyRingTest
 		Fixtures.worldView(client, 1900, 7000, 2);
 		PreHoverConfig config = mock(PreHoverConfig.class);
 		when(config.minArrivals()).thenReturn(1);
-		Routes routes = new Routes(client, config, mock(ConfigManager.class), new Gson(), null, json -> { }, a -> { });
+		Routes routes = new Routes(client, config, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { });
 		RouteBook book = routes.getBook();
 		Destination cis = book.record(List.of(LAST_CIS), null, TREE, LIBRARY, 4);
 		book.record(List.of(CONFIGURE), null, TREE, LIBRARY, 4);

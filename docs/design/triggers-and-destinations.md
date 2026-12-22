@@ -158,6 +158,9 @@ For the countdown (`FreeTicks`, `Progress`). An estimate only: nothing glows or 
   the nearest start: a breadth-first search over the scene's collision map (`Walkable.steps`) by the game's rules, 2
   tiles a tick running, 1 walking. When the energy won't last there's no estimate, as there's no telling where the
   player slows down. Once the player stands still for 2 ticks the walk is over.
+- Clicking the same thing again goes on with the count, unless the game dropped the earlier click because a transition
+  still held the player: then the count starts at the new one. A click on the free tick itself may just have
+  worked; it did when the player set off.
 - Spells and items start where they're clicked, and a menu's last pick starts the count again. While a menu or dialog
   is still open there's no estimate. NPCs move about, so those count from the animation or the arrival only.
 - No estimate for a transition over within a tick of its click.
@@ -188,4 +191,6 @@ landed on destinations without targets are dropped, then the countdown timings o
 older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
 store that can't be read isn't stored again on load. Countdown timings that can't be read are dropped on their own, so
 they don't take the routes with them. RuneLite keeps the plugin running through a profile switch, so `ProfileChanged`
-loads the new profile's routes: the old ones would be stored over them at the next landing.
+loads the new profile's routes: the old ones would be stored over them at the next landing. RuneLite has the new
+profile on a while before that event (it posts each setting that differs first), so routes are only stored while the
+profile they were loaded from is on.

@@ -98,6 +98,8 @@ public class Routes implements TransitionTracker.Listener
 	private final Client client;
 	private final PreHoverConfig config;
 	private final ConfigManager configManager;
+	/** The RuneLite profile these routes are from. */
+	private final long profileId;
 	private final Gson gson;
 	private final ChatMessageManager chat;
 
@@ -249,6 +251,7 @@ public class Routes implements TransitionTracker.Listener
 		this.client = client;
 		this.config = config;
 		this.configManager = configManager;
+		this.profileId = configManager.getProfile().getId();
 		this.gson = gson;
 		this.chat = chat;
 		this.book = load();
@@ -280,7 +283,7 @@ public class Routes implements TransitionTracker.Listener
 		if (!current.equals(json))
 		{
 			log.debug("Storing the routes again: {} to {} characters", json.length(), current.length());
-			configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, current);
+			store(current);
 		}
 		return loaded;
 	}
@@ -298,8 +301,22 @@ public class Routes implements TransitionTracker.Listener
 	void save()
 	{
 		String json = book.toJson(gson);
-		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, json);
+		store(json);
 		onChange.accept(json);
+	}
+
+	/**
+	 * Only in the profile the routes are from: RuneLite switches to another one a while before it says so, and only then
+	 * are that one's routes loaded.
+	 */
+	private void store(String json)
+	{
+		if (configManager.getProfile().getId() != profileId)
+		{
+			log.debug("Not storing the routes: the profile switched");
+			return;
+		}
+		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, json);
 	}
 
 	void clicked(MenuOptionClicked event)

@@ -18,7 +18,6 @@ import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetUtil;
-import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -52,7 +51,7 @@ public class RoutesNamingTest
 		when(interfaces.iterator()).thenAnswer(i -> Collections.emptyIterator());
 		when(client.getComponentTable()).thenReturn(interfaces);
 		standOn(new WorldPoint(1948, 7106, 2));
-		routes = new Routes(client, mock(PreHoverConfig.class), mock(ConfigManager.class), new Gson(), null, json -> { },
+		routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null, json -> { },
 			a -> { });
 		routes.tick(player);
 	}

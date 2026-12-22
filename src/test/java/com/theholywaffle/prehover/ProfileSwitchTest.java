@@ -27,6 +27,7 @@ import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.ConfigProfile;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ItemManager;
@@ -52,12 +53,13 @@ public class ProfileSwitchTest
 		SpriteManager.class, ColorPickerManager.class, ReadySounds.class);
 
 	private final Client client = mock(Client.class);
-	private final ConfigManager configManager = mock(ConfigManager.class);
+	private final ConfigManager configManager = Fixtures.configManager();
 	private final ClientThread clientThread = mock(ClientThread.class);
 	private final Player player = mock(Player.class);
 	private final Gson gson = new Gson();
 	/** The routes of the profile that's on, as stored. */
 	private String stored;
+	private boolean switched;
 	private int tick;
 	private boolean spotAnim;
 
@@ -65,7 +67,51 @@ public class ProfileSwitchTest
 	public void theFirstLandingAfterASwitchKeepsTheNewProfilesRoutes() throws Exception
 	{
 		JsonObject fixture = Fixtures.json("profile-switch.json");
+
+		replay(fixture, fixture.getAsJsonArray("events"));
+
+		// The landing itself was recorded, in the profile that's on.
+		assertNewProfilesRoutes(fixture, 1);
+	}
+
+	/** RuneLite posts every setting that differs between the two before it says the profile switched. */
+	@Test
+	public void aLandingBeforeRuneLiteSaysTheProfileSwitchedKeepsTheNewProfilesRoutes() throws Exception
+	{
+		JsonObject fixture = Fixtures.json("profile-switch.json");
+		JsonArray late = new JsonArray();
+		JsonObject changed = null;
+		for (JsonElement e : fixture.getAsJsonArray("events"))
+		{
+			if (e.getAsJsonObject().get("type").getAsString().equals("profileChanged"))
+			{
+				changed = e.getAsJsonObject();
+				JsonObject switching = new JsonObject();
+				switching.addProperty("type", "profileSwitching");
+				late.add(switching);
+				continue;
+			}
+			late.add(e);
+		}
+		late.add(changed);
+
+		replay(fixture, late);
+
+		assertNewProfilesRoutes(fixture, 0);
+	}
+
+	private void assertNewProfilesRoutes(JsonObject fixture, int landings)
+	{
 		RouteBook after = RouteBook.fromJson(gson, fixture.get("after").toString());
+		RouteBook now = RouteBook.fromJson(gson, stored);
+		assertEquals(names(after), names(now));
+		assertEquals(after.getTargets().stream().map(Target::getName).collect(Collectors.toList()),
+			now.getTargets().stream().map(Target::getName).collect(Collectors.toList()));
+		assertEquals(arrivals(after) + landings, arrivals(now));
+	}
+
+	private void replay(JsonObject fixture, JsonArray events)
+	{
 		stored = fixture.get("before").toString();
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenAnswer(i -> stored);
 		doAnswer(i -> stored = i.getArgument(2)).when(configManager)
@@ -77,15 +123,20 @@ public class ProfileSwitchTest
 		}).when(clientThread).invoke(any(Runnable.class));
 		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
 		when(client.getLocalPlayer()).thenReturn(player);
+		replay(events, fixture.get("after").toString());
+	}
 
-		replay(fixture.getAsJsonArray("events"), fixture.get("after").toString());
-
-		RouteBook now = RouteBook.fromJson(gson, stored);
-		assertEquals(names(after), names(now));
-		assertEquals(after.getTargets().stream().map(Target::getName).collect(Collectors.toList()),
-			now.getTargets().stream().map(Target::getName).collect(Collectors.toList()));
-		// The landing itself was recorded, in the profile that's on.
-		assertEquals(arrivals(after) + 1, arrivals(now));
+	/** RuneLite puts the new profile's settings in place. */
+	private void switchTo(String after)
+	{
+		if (!switched)
+		{
+			switched = true;
+			stored = after;
+			ConfigProfile profile = mock(ConfigProfile.class);
+			when(profile.getId()).thenReturn(2L);
+			when(configManager.getProfile()).thenReturn(profile);
+		}
 	}
 
 	private void replay(JsonArray recorded, String after)
@@ -119,9 +170,11 @@ public class ProfileSwitchTest
 				standOn(e.getAsJsonArray("world"));
 				events.post(new GameTick());
 				break;
+			case "profileSwitching":
+				switchTo(after);
+				break;
 			case "profileChanged":
-				// RuneLite has the new profile's settings in place before it says so.
-				stored = after;
+				switchTo(after);
 				events.post(new ProfileChanged());
 				break;
 			case "click":

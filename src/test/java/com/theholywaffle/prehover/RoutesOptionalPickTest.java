@@ -12,7 +12,6 @@ import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.widgets.Widget;
-import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -42,7 +41,7 @@ public class RoutesOptionalPickTest
 		PreHoverConfig config = mock(PreHoverConfig.class);
 		when(config.minArrivals()).thenReturn(1);
 		when(config.learning()).thenReturn(LearnMode.OFF);
-		routes = new Routes(client, config, mock(ConfigManager.class), new Gson(), null, json -> { }, a -> { });
+		routes = new Routes(client, config, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { });
 		house = routes.getBook().record(List.of(HOUSE, ANYWAY), null, FROM, HOUSE_TILE, 4);
 	}
 

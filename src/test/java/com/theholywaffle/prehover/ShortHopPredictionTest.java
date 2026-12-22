@@ -79,7 +79,7 @@ public class ShortHopPredictionTest
 	private static final ClickKey CAPE = new ClickKey(ClickKey.Kind.TAB, CAPE_OPTION, "Teleport", null);
 
 	private final Client client = mock(Client.class);
-	private final ConfigManager configManager = mock(ConfigManager.class);
+	private final ConfigManager configManager = Fixtures.configManager();
 	private final Gson gson = new Gson();
 	private final PreHoverConfig config = mock(PreHoverConfig.class);
 	private final ReadySounds sounds = mock(ReadySounds.class);
