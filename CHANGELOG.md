@@ -1,5 +1,26 @@
 # Changelog
 
+## December 23, 2026
+
+### New
+
+- **Count down to the click.** The ticks left until clicks work show next to the highlight's name,
+  and a white outline closes in on the highlight over the last 3. It starts once Pre-Hover has
+  timed a way of travelling twice, and stays away where the timing varies. On by default: pick
+  only the outline, only the number, or **Off** under **Countdown** in the settings.
+
+### Changed
+
+- After most teleports, the highlight now glows on the tick you land, as soon as a click works,
+  instead of a tick later. Teleport to House and the ectophial are unchanged.
+
+### Fixed
+
+- Switching RuneLite profiles while playing no longer overwrites the new profile's places and
+  objects with the old profile's.
+- With a very large number of places remembered, a place you just discovered is no longer
+  forgotten right away, and places you hid or muted are kept longer.
+
 ## December 18, 2026
 
 ### New
