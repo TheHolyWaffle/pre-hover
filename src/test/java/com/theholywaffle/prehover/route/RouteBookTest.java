@@ -1,10 +1,14 @@
 package com.theholywaffle.prehover.route;
 
 import com.google.gson.Gson;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
@@ -924,5 +928,153 @@ public class RouteBookTest
 		book.record(List.of(CAPE), viaSpell, null, new Tile(1249, 3725, 0), 3);
 		book.record(List.of(CAPE), viaSpell, null, new Tile(1247, 3724, 0), 3);
 		assertEquals(3, book.predict(List.of(CAPE), viaPortal, 1).getLandings().size());
+	}
+
+	@Test
+	public void storesFromBeforeFreeTicksStillLoadAndStoredOnesSurvive()
+	{
+		Gson gson = new Gson();
+		RouteBook book = learned();
+		String key = book.getDestinations().get(0).getTriggers().keySet().iterator().next();
+		String old = book.toJson(gson);
+		assertFalse(old.contains("freeTicks"));
+		RouteBook loaded = RouteBook.fromJson(gson, old);
+		Destination.TriggerStats stats = loaded.getDestinations().get(0).getTriggers().get(key);
+		assertNull(stats.getFreeTicks());
+
+		FreeTicks free = new FreeTicks();
+		free.add(new Progress(10, new Tile(1, 2, 0), 9, false, 11, 14), 15, true, -1);
+		stats.setFreeTicks(free);
+		RouteBook again = RouteBook.fromJson(gson, loaded.toJson(gson));
+		assertEquals(free, again.getDestinations().get(0).getTriggers().get(key).getFreeTicks());
+	}
+
+	@Test
+	public void brokenFreeTicksAreFilledInOrDropped()
+	{
+		RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":1,\"landings\":{\"1,2,0\":1},"
+			+ "\"triggers\":{\"TAB:1:Cast\":{\"count\":1,\"freeTicks\":{\"counts\":{\"LATER\":{\"1\":2},\"ARRIVAL\":{\"1\":2,"
+			+ "\"2\":-4}}}}}}],\"targets\":[]}");
+		FreeTicks free = book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks();
+		assertEquals(Map.of(FreeTicks.From.ARRIVAL, Map.of(1, 2)), free.getCounts());
+		assertEquals(Set.of(), free.getStarts());
+
+		book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":1,\"landings\":{\"1,2,0\":1},"
+			+ "\"triggers\":{\"TAB:1:Cast\":{\"count\":1,\"freeTicks\":{\"starts\":[null,\"1,2\",\"a,b,c\",\"3,4,0\"]}}}}],"
+			+ "\"targets\":[]}");
+		assertEquals(Set.of("3,4,0"), book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks().getStarts());
+	}
+
+	@Test
+	public void aTooBigStoreWithOnlyTargetsGivesUpTimingsBeforeItsRoutes()
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		for (int count = 1; count <= 2; count++)
+		{
+			ClickKey cape = new ClickKey(ClickKey.Kind.ITEM, 1000 + count, "Teleport", null);
+			Tile landing = new Tile(2000 + 100 * count, 3000, 0);
+			Destination d = null;
+			for (int i = 0; i < count; i++)
+			{
+				d = book.record(List.of(cape), null, null, landing, 3);
+			}
+			book.addManual(d, "Shelves", List.of(new ObjectSnapshot(34506, landing)));
+			FreeTicks free = new FreeTicks();
+			free.add(new Progress(10, landing, 9, false, 11, 14), 14, false, -1);
+			d.getTriggers().get(RouteBook.chainKey(List.of(cape))).setFreeTicks(free);
+		}
+		int size = book.toJson(gson).length();
+
+		RouteBook kept = RouteBook.fromJson(gson, book.toJson(gson, size - 1));
+		assertEquals(List.of(false, true), timed(kept));
+		// All timings, but never a route with a target.
+		kept = RouteBook.fromJson(gson, book.toJson(gson, 10));
+		assertEquals(List.of(false, false), timed(kept));
+		assertEquals(2, kept.getTargets().size());
+	}
+
+	@Test
+	public void aTooBigStoreGivesUpTimingsBeforeAPlaceThePlayerHidOrMuted()
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		List<Destination> places = new ArrayList<>();
+		for (int i = 0; i < 4; i++)
+		{
+			ClickKey cape = new ClickKey(ClickKey.Kind.ITEM, 1000 + i, "Teleport", null);
+			Tile landing = new Tile(2000 + 100 * i, 3000, 0);
+			// The one with a target is landed on most.
+			for (int n = 0; n <= i; n++)
+			{
+				book.record(List.of(cape), null, null, landing, 3);
+			}
+			places.add(book.destinationFor(List.of(cape), landing));
+		}
+		places.get(0).setHidden(true);
+		places.get(1).setMuted(true);
+		Destination used = places.get(3);
+		book.addManual(used, "Shelves", List.of(new ObjectSnapshot(34506, new Tile(2300, 3000, 0))));
+		int untimed = book.toJson(gson).length();
+		FreeTicks free = new FreeTicks();
+		free.add(new Progress(10, new Tile(2300, 3000, 0), 9, false, 11, 14), 14, false, -1);
+		used.getTriggers().values().forEach(t -> t.setFreeTicks(free));
+
+		// The place nobody chose anything for goes first, and the timing before the hidden and the muted one.
+		RouteBook kept = RouteBook.fromJson(gson, book.toJson(gson, untimed - 1));
+		assertEquals(List.of(true, true, false, true), kept(places, kept));
+		kept = RouteBook.fromJson(gson, book.toJson(gson, book.toJson(gson).length() - 1));
+		assertEquals(List.of(true, true, false, true), kept(places, kept));
+		assertEquals(List.of(false, false, false), timed(kept));
+		assertTrue(kept.destination(places.get(0).getId()).isHidden());
+		assertTrue(kept.destination(places.get(1).getId()).isMuted());
+		// Still under the limit in the end: one that's too big doesn't sync.
+		kept = RouteBook.fromJson(gson, book.toJson(gson, 10));
+		assertEquals(List.of(false, false, false, true), kept(places, kept));
+	}
+
+	private static List<Boolean> kept(List<Destination> places, RouteBook book)
+	{
+		return places.stream().map(d -> book.destination(d.getId()) != null).collect(Collectors.toList());
+	}
+
+	/** Per destination, the least landed on first, whether it has a countdown timing. */
+	private static List<Boolean> timed(RouteBook book)
+	{
+		return book.getDestinations().stream().sorted(Comparator.comparingInt(Destination::arrivals))
+			.map(d -> d.getTriggers().values().iterator().next().getFreeTicks() != null).collect(Collectors.toList());
+	}
+
+	@Test
+	public void unreadableTimingsDontTakeTheRoutesDown()
+	{
+		for (String broken : List.of("{\"counts\":{\"ARRIVAL\":{\"oops\":2}}}", "{\"starts\":7}", "{\"counts\":[1]}",
+			"{\"counts\":{\"START\":\"x\"}}", "\"x\"", "[]"))
+		{
+			RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":1,\"landings\":{\"1,2,0\":1},"
+				+ "\"triggers\":{\"TAB:1:Cast\":{\"count\":1,\"freeTicks\":" + broken + "}}},{\"id\":2,"
+				+ "\"landings\":{\"9,9,0\":1},\"triggers\":{\"TAB:2:Cast\":{\"count\":1,\"freeTicks\":{\"counts\":"
+				+ "{\"ARRIVAL\":{\"1\":2}}}}}}],\"targets\":[]}");
+			assertNull(broken, book.destination(1).getTriggers().get("TAB:1:Cast").getFreeTicks());
+			assertNotNull(broken, book.destination(2).getTriggers().get("TAB:2:Cast").getFreeTicks());
+		}
+	}
+
+	@Test
+	public void ticksFromTheClickBeforeAMissedPickAreForgottenOnceThePickIsKnown()
+	{
+		ClickKey nexus = new ClickKey(ClickKey.Kind.OBJECT, 33410, "Teleport Menu", new Tile(1948, 7108, 2));
+		ClickKey weiss = new ClickKey(ClickKey.Kind.PICK, 17, "Weiss", null);
+		Tile landing = new Tile(2847, 3939, 0);
+		RouteBook book = new RouteBook();
+		FreeTicks free = new FreeTicks();
+		free.add(new Progress(10, new Tile(1950, 7108, 2), 9, false, 21, 24), 25, true, -1);
+		book.record(List.of(nexus), null, null, landing, 3).getTriggers().values().iterator().next().setFreeTicks(free);
+
+		Destination d = book.record(List.of(nexus, weiss), null, null, landing, 3);
+		FreeTicks kept = d.getTriggers().get(RouteBook.chainKey(List.of(nexus, weiss))).getFreeTicks();
+		assertEquals(Map.of(FreeTicks.From.ANIMATION, Map.of(4, 1), FreeTicks.From.ARRIVAL, Map.of(1, 1)),
+			kept.getCounts());
+		assertEquals(Set.of(), kept.getStarts());
 	}
 }

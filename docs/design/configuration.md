@@ -135,6 +135,17 @@ Named groups the player turns on and off together ("Bossing", "Skilling"). A tar
   with a dashed edge has no part that stays clickable through the ease: it's where the target is at one moment only
   (as clicks start to work, else once the camera settles).
   A tile, too small to stay put while the camera eases, is shown where it settles.
+- `Countdown` (`Outline and number` by default): until clicks should work, as [triggers-and-destinations.md](triggers-and-destinations.md)
+  expects ("Expecting the free tick"). `Outline`: over the last 3 ticks a white outline closes in on the highlight:
+  5 px outside it all round (its hollows too) plus 14 per tick left, fading in from 3.6 to 3 ticks. It waits at 5 px
+  until the game really takes clicks; then it's gone and the glow starts, so an estimate never says "click now". It
+  moves evenly, also on through a tick that comes late (for a tick at most). The server ticks on while the client hangs
+  (a scene load, a slow frame), so a late tick counts from about when it was due: the next comes on time. `Number`: the
+  whole ticks left after the label ("Tightrope 12"), alone where labels are off, until clicks work. `Outline and
+  number`: both.
+  One target only, as they all start to work at once: the one under the cursor, else the nearest. A random landing
+  area closes in on the solid spot to aim at. Nothing shows without an estimate, or when one first comes with a tick
+  left.
 - Sound (off by default): `Play a sound` as a highlight starts to glow, once per target per arrival, and one sound
   however many targets start together. `Sound` picks one of four chimes shipped as WAVs (16-bit PCM mono: Java Sound
   can't decode MP3 without a library), a game sound effect (Boop, Bloop, Pop, Plop, Tinkle, Twinkle, Ding, Bell), or

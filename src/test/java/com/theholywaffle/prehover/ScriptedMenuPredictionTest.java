@@ -40,7 +40,7 @@ import static org.mockito.Mockito.when;
 public class ScriptedMenuPredictionTest
 {
 	private final Client client = mock(Client.class);
-	private final ConfigManager configManager = mock(ConfigManager.class);
+	private final ConfigManager configManager = Fixtures.configManager();
 	private final Gson gson = new Gson();
 
 	@Test

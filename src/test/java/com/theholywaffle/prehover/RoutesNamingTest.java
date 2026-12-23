@@ -18,7 +18,6 @@ import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetUtil;
-import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -52,7 +51,7 @@ public class RoutesNamingTest
 		when(interfaces.iterator()).thenAnswer(i -> Collections.emptyIterator());
 		when(client.getComponentTable()).thenReturn(interfaces);
 		standOn(new WorldPoint(1948, 7106, 2));
-		routes = new Routes(client, mock(PreHoverConfig.class), mock(ConfigManager.class), new Gson(), null, json -> { },
+		routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null, json -> { },
 			a -> { });
 		routes.tick(player);
 	}
@@ -270,5 +269,24 @@ public class RoutesNamingTest
 		Destination d = routes.getBook().getDestinations().get(routes.getBook().getDestinations().size() - 1);
 		assertEquals(new Tile(2838, 3693, 0), Destination.mostLanded(d.getLandings()));
 		assertArrayEquals(new int[]{99 + 128, -1, 203}, d.getFreeFocus());
+	}
+
+	@Test
+	public void aTeleportThatFreesAsItLandsForgetsTheCameraStoredForItBefore()
+	{
+		Destination d = null;
+		for (int i = 0; i < 2; i++)
+		{
+			tick += 5;
+			standOn(new WorldPoint(2700, 3400, 0));
+			routes.tick(player);
+			click(MenuAction.CC_OP, 1, -1, "Cast", "<col=00ff00>Camelot Teleport", 14286885, null);
+			routes.getTracker().animationStarted(tick, true);
+			d = teleportTo(new WorldPoint(2757, 3478, 0));
+			assertTrue(routes.getTracker().isFreeingTeleport());
+			assertNull(d.getFreeFocus());
+			// As an older version stored it.
+			d.setFreeFocus(new int[]{99, -1, 203});
+		}
 	}
 }

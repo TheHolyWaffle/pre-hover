@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -16,6 +17,8 @@ import org.junit.Test;
 
 public class TransitionTrackerTest
 {
+	private static final ClickKey EDGE = new ClickKey(ClickKey.Kind.OBJECT, 14931, "Jump", new Tile(3205, 3200, 1));
+
 	private static String trigger(Arrival a)
 	{
 		return RouteBook.chainKey(a.getTrigger());
@@ -301,7 +304,7 @@ public class TransitionTrackerTest
 		// Every hop in the recording, including the second of each same-tick double click and the one followed by a
 		// walk click in its own tick.
 		assertEquals(List.of(137, 140, 145, 146, 148, 149, 150, 152, 153),
-			r.arrived.stream().map(Arrival::getTick).collect(Collectors.toList()));
+			r.arrivalTicks());
 		for (Arrival a : r.arrived)
 		{
 			assertEquals(Arrival.Reason.JUMP, a.getReason());
@@ -373,7 +376,7 @@ public class TransitionTrackerTest
 	{
 		Replay r = Replay.of("transition-stile.json");
 		// The map reloaded at 254 as the player ran up to it: no arrival, and the run isn't followed.
-		assertEquals(List.of(262, 269, 275), r.arrived.stream().map(Arrival::getTick).collect(Collectors.toList()));
+		assertEquals(List.of(262, 269, 275), r.arrivalTicks());
 		for (Arrival a : r.arrived)
 		{
 			assertEquals(Arrival.Reason.JUMP, a.getReason());
@@ -407,6 +410,89 @@ public class TransitionTrackerTest
 			}
 		}
 		assertTrue("checked " + checked, checked >= 12);
+	}
+
+	/**
+	 * The game drops clicks made before the player is free again, so none of them started the transition that came next:
+	 * the click made again after it did. One right before the free tick may just have worked.
+	 */
+	@Test
+	public void noRecordedTransitionIsCountedFromAClickTheGameDropped() throws Exception
+	{
+		List<String> fixtures = new ArrayList<>(Fixtures.names("transition-"));
+		fixtures.addAll(Fixtures.names("countdown-"));
+		int checked = 0;
+		for (String fixture : fixtures)
+		{
+			Replay r = Replay.of(fixture);
+			for (int i = 1; i < r.arrived.size(); i++)
+			{
+				int before = r.arrived.get(i - 1).getTick();
+				int at = r.arrived.get(i).getTick();
+				int clicked = r.clickedOn.get(i);
+				int free = r.freedOn.stream().filter(t -> t >= before && t < at).findFirst().orElse(before);
+				assertTrue(fixture + " at " + at + ": clicked on " + clicked + ", free on " + free,
+					clicked >= free);
+				checked++;
+			}
+		}
+		assertTrue("checked " + checked, checked >= 100);
+	}
+
+	@Test
+	public void aClickTheGameDroppedIsCountedFromWhereItIsMadeAgain()
+	{
+		TransitionTracker t = jumpedAndFreeOn13();
+		Tile roof = new Tile(3200, 3200, 1);
+		t.click(EDGE, 12);
+		t.tick(13, roof, roof);
+		assertEquals(13, t.getFreeTick());
+		t.click(EDGE, 14);
+		assertEquals(14, t.getPendingProgress().getClickTick());
+	}
+
+	@Test
+	public void aDroppedClickIsNotCountedFromThoughTheGroundClickedNextMovesThePlayer()
+	{
+		TransitionTracker t = jumpedAndFreeOn13();
+		Tile roof = new Tile(3200, 3200, 1);
+		Tile walked = new Tile(3201, 3200, 1);
+		t.click(EDGE, 12);
+		t.tick(13, roof, roof);
+		t.tick(14, walked, walked);
+		t.click(EDGE, 15);
+		assertEquals(15, t.getPendingProgress().getClickTick());
+	}
+
+	@Test
+	public void aClickRightBeforeTheFreeTickThatSetsThePlayerOffKeepsCounting()
+	{
+		TransitionTracker t = jumpedAndFreeOn13();
+		Tile roof = new Tile(3200, 3200, 1);
+		Tile walked = new Tile(3201, 3200, 1);
+		t.click(EDGE, 13);
+		t.tick(13, roof, roof);
+		t.tick(14, walked, walked);
+		t.click(EDGE, 15);
+		assertEquals(13, t.getPendingProgress().getClickTick());
+	}
+
+	/** Jumped onto a roof on tick 10, with a landing animation that ends on tick 13. */
+	private static TransitionTracker jumpedAndFreeOn13()
+	{
+		TransitionTracker t = new TransitionTracker(new Recorder());
+		Tile ground = new Tile(3200, 3200, 0);
+		Tile roof = new Tile(3200, 3200, 1);
+		t.tick(8, ground, ground);
+		t.click(new ClickKey(ClickKey.Kind.OBJECT, 14927, "Climb-up", ground), 9);
+		t.tick(9, ground, ground);
+		t.animationStarted(10, false);
+		for (int tick = 10; tick < 13; tick++)
+		{
+			t.tick(tick, roof, roof);
+		}
+		t.animationEnded(13);
+		return t;
 	}
 
 	/**
@@ -568,6 +654,69 @@ public class TransitionTrackerTest
 		// Up: as the climbing animation ends. Down: the tick after the step off the last rock. Each next climb was
 		// clicked on the tick after, and every one worked.
 		assertEquals(List.of(18, 27, 36, 45, 54, 63, 72, 81, 90, 100), r.freedOn);
+	}
+
+	@Test
+	public void aTeleportTakesClicksFromTheTickItLands() throws Exception
+	{
+		// Walks clicked right after each landing moved the player on the next tick.
+		Replay diary = Replay.of("transition-diary-cape-walk-clicks.json");
+		assertEquals(List.of(760, 766, 772, 779), diary.arrivalTicks());
+		assertEquals(List.of(760, 766, 772, 779), diary.freedOn);
+		assertTrue(diary.tracker.isFreeingTeleport());
+
+		// Landing on the tile it was cast from is only known once the player stays there after the animation.
+		Replay cape = Replay.of("transition-cape-same-tile-walk-click.json");
+		assertEquals(List.of(1126), cape.arrivalTicks());
+		assertEquals(List.of(1126), cape.freedOn);
+	}
+
+	@Test
+	public void aTeleportOntoTheSameTileIsNotHeldByTheAnimationOfTheNextClick() throws Exception
+	{
+		// Each cast's landing is only told as the next one's animation starts.
+		Replay spam = Replay.of("transition-cape-spam.json");
+		assertEquals(spam.arrivalTicks(), spam.freedOn);
+
+		Recorder r = new Recorder();
+		TransitionTracker t = new TransitionTracker(r);
+		Tile here = new Tile(1248, 3726, 0);
+		t.tick(1, here, here);
+		t.click(new ClickKey(ClickKey.Kind.ITEM, 9810, "Teleport", null), 2);
+		t.animationStarted(2, true);
+		t.tick(2, here, here);
+		t.animationEnded(5);
+		t.tick(5, here, here);
+		t.click(new ClickKey(ClickKey.Kind.OBJECT, 409, "Pray-at", new Tile(1249, 3726, 0)), 6);
+		t.tick(6, here, here);
+		t.animationStarted(7, false);
+		assertEquals(1, r.landed.size());
+		t.tick(7, here, here);
+		assertEquals(7, t.getFreeTick());
+	}
+
+	@Test
+	public void aTeleportThatMovesOrAnimatesThePlayerOnFreesThemAfterThat() throws Exception
+	{
+		// Refilling the ectophial starts the tick after landing.
+		Replay ectophial = Replay.of("transition-ectophial.json");
+		assertEquals(List.of(721), ectophial.arrivalTicks());
+		assertEquals(List.of(723), ectophial.freedOn);
+		assertFalse(ectophial.tracker.isFreeingTeleport());
+
+		// The house moves the player again a tick after its load.
+		Replay house = Replay.of("countdown-teleport-house.json");
+		int landings = 0;
+		for (Arrival a : house.arrived)
+		{
+			if (a.getTrigger().get(0).getKind() == ClickKey.Kind.TAB)
+			{
+				assertFalse(house.freedOn.contains(a.getTick()));
+				assertTrue(house.freedOn.contains(a.getTick() + 1));
+				landings++;
+			}
+		}
+		assertEquals(6, landings);
 	}
 
 	@Test

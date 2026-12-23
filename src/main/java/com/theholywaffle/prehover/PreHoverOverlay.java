@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.theholywaffle.prehover.landing.LandingArea;
+import com.theholywaffle.prehover.projection.Clickbox;
 import com.theholywaffle.prehover.route.Style;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -11,6 +12,8 @@ import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.geom.Line2D;
+import java.awt.geom.PathIterator;
 import java.awt.image.BufferedImage;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -34,6 +37,12 @@ class PreHoverOverlay extends Overlay
 	private static final BasicStroke AIMED_FLEETING_OUTLINE = outline(2.5f, DASHES);
 	private static final BasicStroke READY_GLOW = new BasicStroke(7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 	private static final Color READY_GLOW_COLOR = new Color(255, 255, 255, 110);
+	/** The countdown's outline: this far from the highlight as it should be over, and farther per tick left, in px. */
+	private static final double COUNTDOWN_GAP = 5;
+	private static final double COUNTDOWN_TICK_GAP = 14;
+	/** Ticks left as it starts to fade in, and at which it has. */
+	private static final double COUNTDOWN_FADE_FROM = 3.6;
+	private static final int COUNTDOWN_TICKS = 3;
 	/** Gap between a highlight's edge and its label, in px. */
 	private static final int LABEL_GAP = 4;
 	/** A label kept in view this far from its edge, with its arrow this far beyond the text, in px. */
@@ -80,12 +89,92 @@ class PreHoverOverlay extends Overlay
 		{
 			draw(graphics, p, aimed(p, mouse));
 		}
+		CountdownStyle style = config.countdown();
+		Countdown countdown = style == CountdownStyle.OFF ? null : plugin.countdown();
+		Prediction counted = countdown == null ? null : counted(predictions, mouse);
+		if (counted != null && style.isOutline())
+		{
+			closeIn(graphics, shown(counted), countdown.getLeft());
+		}
 		// Labels last, so no highlight covers one.
 		for (Prediction p : predictions)
 		{
-			label(graphics, p);
+			label(graphics, p, p == counted && style.isNumber() ? countdown.getTicks() : 0);
 		}
 		return null;
+	}
+
+	/**
+	 * The one highlight the countdown goes with, as clicks start to work on all of them at once: the one under the
+	 * cursor, else the nearest to it. Null when they work already.
+	 */
+	static Prediction counted(List<Prediction> predictions, Point mouse)
+	{
+		Prediction nearest = null;
+		double least = Double.MAX_VALUE;
+		for (Prediction p : predictions)
+		{
+			if (p.isClickable())
+			{
+				return null;
+			}
+			double distance = mouse == null ? 0 : distance(shown(p), mouse);
+			if (nearest == null || distance < least)
+			{
+				nearest = p;
+				least = distance;
+			}
+		}
+		return nearest;
+	}
+
+	/** From {@code mouse} to the edge of {@code shape}, in px; negative on the shape itself. */
+	private static double distance(Shape shape, Point mouse)
+	{
+		if (shape.contains(mouse.getX(), mouse.getY()))
+		{
+			return -1;
+		}
+		double least = Double.MAX_VALUE;
+		double[] to = new double[6];
+		double startX = 0;
+		double startY = 0;
+		double x = 0;
+		double y = 0;
+		for (PathIterator edges = shape.getPathIterator(null, 1); !edges.isDone(); edges.next())
+		{
+			int kind = edges.currentSegment(to);
+			if (kind == PathIterator.SEG_MOVETO)
+			{
+				startX = to[0];
+				startY = to[1];
+			}
+			else
+			{
+				if (kind == PathIterator.SEG_CLOSE)
+				{
+					to[0] = startX;
+					to[1] = startY;
+				}
+				least = Math.min(least, Line2D.ptSegDist(x, y, to[0], to[1], mouse.getX(), mouse.getY()));
+			}
+			x = to[0];
+			y = to[1];
+		}
+		return least;
+	}
+
+	/** The countdown's outline round {@code shape}, {@code left} ticks before clicks should work; none too early. */
+	static void closeIn(Graphics2D graphics, Shape shape, double left)
+	{
+		double shown = Math.min(1, (COUNTDOWN_FADE_FROM - left) / (COUNTDOWN_FADE_FROM - COUNTDOWN_TICKS));
+		if (shown <= 0)
+		{
+			return;
+		}
+		graphics.setColor(ColorUtil.colorWithAlpha(Color.WHITE, (int) Math.round(255 * shown)));
+		graphics.setStroke(AIMED_OUTLINE);
+		graphics.draw(Clickbox.grown(shape, COUNTDOWN_GAP + COUNTDOWN_TICK_GAP * left));
 	}
 
 	/**
@@ -149,11 +238,13 @@ class PreHoverOverlay extends Overlay
 		return prediction.getOutline() != null ? prediction.getOutline() : prediction.getClickbox();
 	}
 
-	private void label(Graphics2D graphics, Prediction prediction)
+	/** The object's name, and the ticks left after it unless 0. With names off the number stands alone. */
+	private void label(Graphics2D graphics, Prediction prediction, int ticks)
 	{
 		Style style = prediction.getTarget().getStyle();
-		String name = prediction.getTarget().label();
-		if (!or(style.getShowLabel(), config.showLabels()) || name == null || name.isEmpty())
+		String name = labelText(or(style.getShowLabel(), config.showLabels()) ? prediction.getTarget().label() : null,
+			ticks);
+		if (name.isEmpty())
 		{
 			return;
 		}
@@ -166,6 +257,12 @@ class PreHoverOverlay extends Overlay
 		{
 			arrow(graphics, metrics, name, at, color);
 		}
+	}
+
+	static String labelText(String name, int ticks)
+	{
+		String shown = name == null ? "" : name;
+		return ticks <= 0 ? shown : shown.isEmpty() ? String.valueOf(ticks) : shown + " " + ticks;
 	}
 
 	/** Where a label goes, and the direction of its arrow in radians (screen y down), NaN for none. */

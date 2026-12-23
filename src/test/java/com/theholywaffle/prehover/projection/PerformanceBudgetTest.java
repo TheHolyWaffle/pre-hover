@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover.projection;
 
 import com.theholywaffle.prehover.landing.LandingArea;
+import com.theholywaffle.prehover.landing.Walkable;
 import java.awt.Shape;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -104,5 +105,22 @@ public class PerformanceBudgetTest
 	public void recomputeWithAnEasingCamera()
 	{
 		assertWithin(50, () -> recompute(false));
+	}
+
+	@Test
+	public void theCountdownsOutlineRoundALargeObject()
+	{
+		// Every frame of the last 3 ticks, at its farthest out: the most to join.
+		Shape close = Clickbox.of(Cameras.settledOn(MODEL, 7104, 7104, -200, 0.834f, 0.9f, 1400),
+			Meshes.placedAltar(7104 + 200, 7104 + 256, -200));
+		assertWithin(12, () -> Clickbox.grown(close, 47));
+	}
+
+	@Test
+	public void theWalkUpToAnObstacleAcrossTheScene()
+	{
+		// Once a tick with the countdown on, over the whole scene at worst: the far corner is reached last.
+		int[][] flags = new int[104][104];
+		assertWithin(5, () -> Walkable.steps(flags, 0, 0, List.of(new int[]{103, 103})));
 	}
 }

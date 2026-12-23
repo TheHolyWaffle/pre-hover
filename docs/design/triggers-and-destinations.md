@@ -66,10 +66,15 @@
   it on the still tick or the step off's did nothing, from the tick after they work. An arrival by a change of plane
   with no animation started on its tick frees the player on that tick, though the climb's animation plays on (a rope
   ladder: clicks right after it climbed again every time); one that starts a landing animation then (a jump down, a
-  wall) holds them. A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
-  the way. Measured per tick at runtime, never stored: how long a transition holds the player differs per obstacle
-  (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. Where the camera looks then,
-  from the player's tile in local units, is stored per destination (`freeFocus`): after a balance it's still catching
+  wall) holds them. A teleport by spell, cape, jewellery or other item (its animation with a teleport graphic, over by
+  then) frees the player on the tick it lands: every click made in the tick after worked at once (observations.md,
+  2026-12-22). Except into the house, which moves the player again a tick later, and with the ectophial, which the
+  player refills: those stay with the rule above. A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
+  the way. Always measured per tick at runtime, never taken from what's stored: how long a transition holds the player
+  differs per obstacle (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. What's
+  stored only feeds the countdown's estimate, see "Expecting the free tick". Where the camera looks then,
+  from the player's tile in local units, is stored per destination (`freeFocus`), but not for a teleport that frees the
+  player as it lands, before the camera has followed: after a balance it's still catching
   up (about 340 short off the Seers' tightrope). Earlier clicks don't work, so a target is aimed at the part of its
   clickbox that holds from that camera until the camera settles, for quick and slow clicks alike; where none does,
   where it is from that camera, as a quick click finds it.
@@ -131,11 +136,41 @@
   screen alone is far too short to aim in, so the marker must appear from the trigger click or
   cast animation onwards, not from `LOADING`.
 
+## Expecting the free tick
+
+For the countdown (`FreeTicks`, `Progress`). An estimate only: nothing glows or sounds because of it.
+
+- Per trigger, how many ticks after each of three moments the game took clicks again: the **start** (the player stands
+  where the transition starts, the tick before the click at the earliest), its **animation** starting, and the
+  **arrival**. Each is a histogram (`ticks → count`, 8 at most). Each trip that takes another number of ticks
+  takes one off, so a wrong timing wears out in a few trips whatever caused it, and a route whose timing changed is
+  learned again (`countdown-troll-rocks-hangs.json`). A number counts once it was timed twice and it holds 80% of the
+  counts; from the start, a tick more counts as the same, as the server gets a click made late in a
+  tick on the next one. Counted whether or not the countdown is on, so it works as soon as it's turned on. When the
+  client hangs it may skip ticks, and the count comes out too low (climbs down the Troll Stronghold rocks, 3.6 s each:
+  6 ticks, but 2 and 5 across gaps of over a second, 2026-12-22). So a count across a gap of a second or more only adds
+  to one that's there already, or is the first.
+- The estimate counts from the latest moment reached, so a late click or a lag spike puts it right as soon as the
+  animation, or else the arrival, is seen. A moment that should have come by now comes next tick at the earliest;
+  more than 2 ticks behind, there's no estimate any more.
+- The start is the tile the *walk* ended on, the last 8 per trigger, not the departure: a forced first step (onto a
+  tightrope, into a fairy ring) is part of the transition. Its walk is redone every tick, from where the player is to
+  the nearest start: a breadth-first search over the scene's collision map (`Walkable.steps`) by the game's rules, 2
+  tiles a tick running, 1 walking. When the energy won't last there's no estimate, as there's no telling where the
+  player slows down. Once the player stands still for 2 ticks the walk is over.
+- Clicking the same thing again goes on with the count, unless the game dropped the earlier click because a transition
+  was playing or still held the player: then the count starts at the new one. A click on the free tick itself may just
+  have worked; it did when the player set off.
+- Spells and items start where they're clicked, and a menu's last pick starts the count again. While a menu or dialog
+  is still open there's no estimate. NPCs move about, so those count from the animation or the arrival only.
+- No estimate for a transition over within a tick of its click.
+
 ## Stored data (JSON in config group `pre-hover`, via the injected `Gson`)
 
 ```
 Destination { id, name, iconItemId, iconSpriteId, plane, landingTiles: {WorldPoint: count},
-              triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}, landingsFrom: {WorldPoint: {...}}}} }
+              triggers: {TriggerKey: {count, landings: {WorldPoint: count}, landingsAfter: {TriggerKey: {...}}, landingsFrom: {WorldPoint: {...}},
+                         freeTicks: {counts: {START|ANIMATION|ARRIVAL: {ticks: count}}, starts: [WorldPoint]}}} }
 Destination { ..., firstClickArrivals: {click: [arrival]}, muted, standIn: [dx, dy], freeFocus: [dx, dy] }
 Target      { id, destinationId, name, objects: [ObjectSnapshot], option, style, sets: [setId],
               state: SUGGESTED|ON|OFF|HIDDEN, source: MANUAL|LEARNED, suggestedMs, suggestedAfter, seen }
@@ -152,7 +187,12 @@ rejects a value over 256 KiB (measured: 262,046 characters synced, 263,265 didn'
 server then brings back an old copy, losing routes. So pictures (`icon`) aren't stored but drawn again when seen, the
 ground and walkability survey is stored only for destinations with targets (surveyed again when one lands there or
 gets a target), fights (NPC Attack, spells on NPCs) aren't learned as routes, and past 160,000 characters the least
-landed on destinations without targets are dropped. Routes that read fine but would be stored differently now (an
-older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
-store that can't be read is never overwritten. RuneLite keeps the plugin running through a profile switch, so
-`ProfileChanged` loads the new profile's routes: the old ones would be stored over them at the next landing.
+landed on destinations without targets are dropped, then the countdown timings of the least landed on others, and only
+then places without targets the player hid or muted, as landing there again doesn't bring that choice back. The place
+landed on last always stays: it has the fewest landings when it's new, and can still get a target.
+Routes that read fine but would be stored differently now (an older version's) are stored again as soon as they're loaded, so an update shrinks an oversized store by itself; a
+store that can't be read isn't stored again on load. Countdown timings that can't be read are dropped on their own, so
+they don't take the routes with them. RuneLite keeps the plugin running through a profile switch, so `ProfileChanged`
+loads the new profile's routes: the old ones would be stored over them at the next landing. RuneLite has the new
+profile on a while before that event (it posts each setting that differs first), so routes are only stored while the
+profile they were loaded from is on.

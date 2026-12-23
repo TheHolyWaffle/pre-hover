@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import lombok.Getter;
 import lombok.Value;
 
@@ -46,6 +47,8 @@ public class RouteBook
 	@Getter
 	private List<TargetSet> sets = new ArrayList<>();
 	private int nextId = 1;
+	/** Where the player landed last: it can still get a target, so it's kept however big the book is. */
+	private transient Destination lastRecorded;
 
 	@Value
 	public static class Route
@@ -117,6 +120,10 @@ public class RouteBook
 				stats.getLandingsAfter().replaceAll((before, landings) -> orEmpty(landings, "trigger landing"));
 				stats.setLandingsFrom(orEmpty(stats.getLandingsFrom(), "trigger landing"));
 				stats.getLandingsFrom().replaceAll((start, landings) -> orEmpty(landings, "trigger landing"));
+				if (stats.getFreeTicks() != null)
+				{
+					stats.getFreeTicks().normalise();
+				}
 			}
 			boolean hadTriggers = !d.getTriggers().isEmpty();
 			d.getTriggers().keySet().removeIf(RouteBook::impossibleChain);
@@ -383,12 +390,17 @@ public class RouteBook
 		b.getLandingsFrom().forEach((start, landings) -> from.merge(start, landings, RouteBook::sum));
 		out.setLandingsFrom(from);
 		out.setLandingsAfter(after);
+		out.setFreeTicks(a.getFreeTicks() == null ? b.getFreeTicks() : a.getFreeTicks());
+		if (a.getFreeTicks() != null && b.getFreeTicks() != null)
+		{
+			out.getFreeTicks().addAll(b.getFreeTicks());
+		}
 		return out;
 	}
 
-	private static Map<String, Integer> sum(Map<String, Integer> a, Map<String, Integer> b)
+	static <K> Map<K, Integer> sum(Map<K, Integer> a, Map<K, Integer> b)
 	{
-		Map<String, Integer> out = new LinkedHashMap<>(a);
+		Map<K, Integer> out = new LinkedHashMap<>(a);
 		b.forEach((t, n) -> out.merge(t, n, Integer::sum));
 		return out;
 	}
@@ -462,13 +474,9 @@ public class RouteBook
 
 	private static void checkTile(String key)
 	{
-		try
+		if (!Tile.isKey(key))
 		{
-			Tile.parse(key);
-		}
-		catch (NumberFormatException | IndexOutOfBoundsException e)
-		{
-			throw new IllegalArgumentException("bad tile " + key, e);
+			throw new IllegalArgumentException("bad tile " + key);
 		}
 	}
 
@@ -513,7 +521,12 @@ public class RouteBook
 			{
 				// Its pick was missed before: now it's known. Without a menu then, the pick is optional (a
 				// warning), and both ways in stay.
-				d.getTriggers().put(wayIn, d.getTriggers().remove(known));
+				Destination.TriggerStats missed = d.getTriggers().remove(known);
+				if (missed.getFreeTicks() != null)
+				{
+					missed.getFreeTicks().forgetStart();
+				}
+				d.getTriggers().put(wayIn, missed);
 			}
 			else if (!picksKnown && menuShown && !sameRing(wayIn, known))
 			{
@@ -528,6 +541,7 @@ public class RouteBook
 		}
 		d.getLandings().merge(landing.key(), 1, Integer::sum);
 		d.setAnchor(null);
+		lastRecorded = d;
 		evict(d);
 		Destination.TriggerStats stats = d.getTriggers().computeIfAbsent(wayIn, k -> new Destination.TriggerStats());
 		stats.setTailTicks(mean(stats.getTailTicks(), stats.getCount(), (double) tailTicks, 1));
@@ -1139,7 +1153,9 @@ public class RouteBook
 	 * The book as stored, kept well within what RuneLite's profile sync takes in one value: it rejects one over 256 KiB,
 	 * and a profile reloaded from the server then brings back an old copy. Pictures aren't stored, nor the ground and
 	 * walkability surveyed around destinations without targets, where nothing is predicted; they're surveyed again
-	 * when landed on. If it's still too big, the least landed on destinations without targets are forgotten.
+	 * when landed on. If it's still too big, the least landed on destinations without targets are forgotten, then the
+	 * countdown timings of the least landed on others, and only then destinations without targets the player hid or
+	 * muted: relearning the route doesn't bring that choice back. Never the one landed on last.
 	 */
 	public String toJson(Gson gson)
 	{
@@ -1151,16 +1167,39 @@ public class RouteBook
 		String json = serialise(gson);
 		while (json.length() > maxChars)
 		{
-			Destination least = destinations.stream().filter(d -> targetsOf(d).isEmpty())
-				.min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
-			if (least == null)
+			Predicate<Destination> spare = d -> d != lastRecorded && targetsOf(d).isEmpty();
+			if (!forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) && !forgetLeastTimed()
+				&& !forgetLeastLandedOn(spare))
 			{
 				break;
 			}
-			destinations.remove(least);
 			json = serialise(gson);
 		}
 		return json;
+	}
+
+	/** Forgets the least landed on of {@code which}, which have no targets; false without any. */
+	private boolean forgetLeastLandedOn(Predicate<Destination> which)
+	{
+		return destinations.remove(leastLandedOn(which));
+	}
+
+	/** Forgets the countdown timings of the least landed on destination that has any; false when none does. */
+	private boolean forgetLeastTimed()
+	{
+		Destination least = leastLandedOn(d -> d.getTriggers().values().stream().anyMatch(t -> t.getFreeTicks() != null));
+		if (least == null)
+		{
+			return false;
+		}
+		least.getTriggers().values().forEach(t -> t.setFreeTicks(null));
+		return true;
+	}
+
+	/** The one of {@code which} with the fewest arrivals; null without any. */
+	private Destination leastLandedOn(Predicate<Destination> which)
+	{
+		return destinations.stream().filter(which).min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
 	}
 
 	private String serialise(Gson gson)

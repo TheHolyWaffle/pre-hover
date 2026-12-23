@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.Constants;
+import net.runelite.api.gameval.ItemID;
 
 /**
  * Turns clicks, animations, scene loads and the player's tile per tick into arrivals. No client: the plugin feeds it.
@@ -41,6 +42,8 @@ public class TransitionTracker
 	 * interface it opened is still open.
 	 */
 	static final int CHAIN_TIMEOUT_TICKS = 30;
+	/** Clicking the same thing again this soon after the first click doesn't hold up what that one started. */
+	static final int CLICK_REPEAT_TICKS = 2;
 
 	private final Listener listener;
 
@@ -72,6 +75,12 @@ public class TransitionTracker
 	 */
 	private List<ClickKey> flight;
 	private int flightClickTick;
+	/** {@link #progress} of {@link #flight}. */
+	private Progress flightProgress;
+	/** Of {@link #chain}, up to its start. */
+	private Progress progress;
+	/** Of the last arrival. */
+	private Progress arrivalProgress;
 	private int lastMoveTick = -1000;
 	private Tile lastWorld;
 	private Tile lastKey;
@@ -103,8 +112,8 @@ public class TransitionTracker
 	/** A click came while {@link #unsettled} could still be moved by its load, so the player may walk off instead. */
 	private boolean clickedWhileSettling;
 	private int arrivalTick = -1;
-	/** The last arrival is a change of plane with no animation started on its tick: free on it. */
-	private boolean freeOnArrival;
+	/** The last arrival is a teleport that frees the player as it lands. */
+	private boolean freeingTeleport;
 	private int animationStartTick = -1000;
 	private int freeTick = -1;
 
@@ -129,6 +138,40 @@ public class TransitionTracker
 	public int getPendingClickTick()
 	{
 		return flight != null ? flightClickTick : lastClickTick;
+	}
+
+	/** Whether {@link #getPending()} was clicked after the last arrival, so what comes next isn't that arrival's. */
+	public boolean clickedOn()
+	{
+		return arrivalProgress != null && !getPending().isEmpty()
+			&& getPendingClickTick() >= arrivalProgress.getArrivalTick();
+	}
+
+	/** How far the transition of {@link #getPending()} has got, before it moves the player; null when there's none. */
+	public Progress getPendingProgress()
+	{
+		return flight != null ? flightProgress : chain.isEmpty() ? null : progress;
+	}
+
+	/** How far the last arrival's transition had got as it moved the player; null before the first. */
+	public Progress getArrivalProgress()
+	{
+		return arrivalProgress;
+	}
+
+	/**
+	 * Whether the last arrival is a teleport that frees the player as it lands: before the camera has followed, so where
+	 * it looks then says nothing about the landing.
+	 */
+	public boolean isFreeingTeleport()
+	{
+		return freeingTeleport;
+	}
+
+	/** Whether the last arrival still holds the player: the game drops clicks until {@link #getFreeTick()}. */
+	public boolean holdsPlayer()
+	{
+		return arrivalTick >= 0 && freeTick < 0;
 	}
 
 	/** Whether the last arrival was a scene load the player may still be moved after, as the POH does a tick later. */
@@ -174,6 +217,7 @@ public class TransitionTracker
 		// Walking up to a menu and reading it can take longer than a step; a pick is only made from a menu the chain
 		// opened.
 		int step = key.getKind() == ClickKey.Kind.PICK ? CHAIN_TIMEOUT_TICKS : CHAIN_STEP_TICKS;
+		progress = progress(key, tick);
 		boolean continues = !chain.isEmpty() && (tick - lastClickTick <= step || chainInterfaceOpen())
 			&& key.continuesChain() && !key.equals(chain.get(chain.size() - 1));
 		if (!continues)
@@ -191,26 +235,51 @@ public class TransitionTracker
 		lastClickTick = tick;
 	}
 
+	/** Of the chain as {@code key} is clicked: counted from this click, or from the one it repeats. */
+	private Progress progress(ClickKey key, int tick)
+	{
+		// The game drops a click made while a transition plays or holds the player, so clicking again is the first that
+		// counts. One right before the free tick may still reach it late enough, which shows in the player setting off.
+		boolean dropped = flight != null || holdsPlayer() || lastClickTick < freeTick
+			|| lastClickTick == freeTick && progress.getStartTick() < freeTick;
+		boolean again = !dropped && !chain.isEmpty() && key.equals(chain.get(chain.size() - 1));
+		boolean still = again && progress.getStartTick() >= 0 && tick - progress.getStartTick() <= CLICK_REPEAT_TICKS
+			&& (progress.getStart() == null || progress.getStart().equals(lastKey) || blockedStepTick == tick - 1);
+		return still ? progress : new Progress(again ? progress.getClickTick() : tick, lastKey,
+			holdsPlayer() ? -1 : tick - 1, false, -1, -1);
+	}
+
 	public void animationStarted(int tick, boolean spotAnim)
 	{
+		boolean clicked = tick - Math.max(lastClickTick, approachTick) <= ANIMATION_AFTER_CLICK_TICKS && !chain.isEmpty();
+		// Spam-casting starts the next cast before the end-of-cast check would have run. Not on a load tick: the
+		// old cast's end and the new scene's animation can come together there.
+		if (clicked && !loading)
+		{
+			// Before this animation counts as playing: it doesn't hold a player the old cast let go.
+			resolveSameTile(tick);
+		}
 		animating = true;
 		animationStartTick = tick;
-		if (tick - Math.max(lastClickTick, approachTick) > ANIMATION_AFTER_CLICK_TICKS || chain.isEmpty())
+		if (!clicked)
 		{
 			return;
 		}
-		// Spam-casting starts the next cast before the end-of-cast check would have run. Not on a load tick: the
-		// old cast's end and the new scene's animation can come together there.
-		if (!loading)
-		{
-			resolveSameTile(tick);
-		}
+		// Clicked again on the way: the same transition goes on.
+		boolean goesOn = castPending && chain.equals(flight);
 		castPending = true;
 		castPlaying = true;
 		castSpotAnim = spotAnim;
+		flightProgress = goesOn ? flightProgress : progress.withAnimationTick(tick);
 		flight = new ArrayList<>(chain);
 		flightClickTick = lastClickTick;
 		chain.clear();
+		if (holdsPlayer() && flight.get(0).isCast())
+		{
+			// Casting takes a free player, so the last arrival let go unseen: its animation went on right into this
+			// one, as planting a seed right before a teleport.
+			arrivalTick = -1;
+		}
 	}
 
 	public void animationEnded(int tick)
@@ -357,6 +426,14 @@ public class TransitionTracker
 				{
 					blockedStepTick = tick;
 					blockedStepFrom = lastKey;
+					if (!chain.isEmpty())
+					{
+						progress = progress.withForced(true);
+					}
+				}
+				else if (!chain.isEmpty())
+				{
+					progress = progress.withStart(key).withStartTick(tick).withForced(false);
 				}
 			}
 		}
@@ -377,7 +454,7 @@ public class TransitionTracker
 		}
 		// The game ignores clicks until the transition's animation and forced steps are over, including the step off
 		// a balance's end that may follow a still tick (climbing down the Troll Stronghold rocks).
-		if (freeTick < 0 && arrivalTick >= 0 && (tick > arrivalTick && !animating || freeOnArrival) && !forcedStep
+		if (holdsPlayer() && tick > arrivalTick && !animating && !forcedStep
 			&& (balanceStep == null || unsettled == null))
 		{
 			freeTick = tick;
@@ -438,8 +515,7 @@ public class TransitionTracker
 	private boolean castDidNotStart(int tick)
 	{
 		ClickKey last = chain.get(chain.size() - 1);
-		return (last.getKind() == ClickKey.Kind.TAB || last.getKind() == ClickKey.Kind.ITEM)
-			&& tick - lastClickTick > ANIMATION_AFTER_CLICK_TICKS;
+		return last.isCast() && tick - lastClickTick > ANIMATION_AFTER_CLICK_TICKS;
 	}
 
 	/**
@@ -492,6 +568,7 @@ public class TransitionTracker
 		castPlaying = false;
 		List<ClickKey> trigger;
 		int clickTick;
+		arrivalProgress = getPendingProgress().withArrivalTick(tick);
 		if (flight != null)
 		{
 			trigger = flight;
@@ -509,6 +586,8 @@ public class TransitionTracker
 		{
 			chain.add(queued);
 			lastClickTick = tick;
+			// The server only gets to it next tick, as if clicked then.
+			progress = new Progress(tick + 1, landing, tick, false, -1, -1);
 			fromQueue = true;
 		}
 		queued = null;
@@ -519,11 +598,25 @@ public class TransitionTracker
 		appeared = world;
 		clickedWhileSettling = false;
 		arrivalTick = tick;
-		freeTick = -1;
+		freeingTeleport = freesOnLanding(trigger, world, landing);
+		castSpotAnim = false;
 		// A ladder's climb plays on past its change of plane, yet the game takes clicks from then; a jump down or a
 		// wall starts a landing animation on that tick, which holds the player.
-		freeOnArrival = reason == Arrival.Reason.PLANE && animationStartTick < tick;
+		boolean climbed = reason == Arrival.Reason.PLANE && animationStartTick < tick;
+		freeTick = freeingTeleport || climbed ? tick : -1;
 		listener.arrived(unsettled);
+	}
+
+	/**
+	 * Whether clicks work from the tick this teleport lands, as they do for spells, capes and jewellery. Not into the
+	 * house (an instance: {@code landing} is its template tile), which moves the player again a tick later, nor with
+	 * the ectophial, which the player refills right after landing.
+	 */
+	private boolean freesOnLanding(List<ClickKey> trigger, Tile world, Tile landing)
+	{
+		ClickKey first = trigger.get(0);
+		boolean ectophial = first.getKind() == ClickKey.Kind.ITEM && first.getId() == ItemID.ECTOPHIAL;
+		return castSpotAnim && !animating && world.equals(landing) && first.isCast() && !ectophial;
 	}
 
 	private void land()

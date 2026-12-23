@@ -4,10 +4,14 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.theholywaffle.prehover.Fixtures;
+import com.theholywaffle.prehover.landing.Walkable;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import net.runelite.api.MenuAction;
 
 /**
@@ -17,6 +21,8 @@ import net.runelite.api.MenuAction;
 final class Replay implements TransitionTracker.Listener
 {
 	final List<Arrival> arrived = new ArrayList<>();
+	/** The tick each of {@link #arrived} was clicked on. */
+	final List<Integer> clickedOn = new ArrayList<>();
 	final List<Arrival> landed = new ArrayList<>();
 	/** Where each landing was recorded, as {@link #landed}. */
 	final List<Destination> recorded = new ArrayList<>();
@@ -28,6 +34,13 @@ final class Replay implements TransitionTracker.Listener
 	/** Tick → the destination predicted after it, or null; and after the last click labelled with it. */
 	final Map<Integer, Destination> predictedAfterTick = new LinkedHashMap<>();
 	final Map<Integer, Destination> predictedAfterClick = new LinkedHashMap<>();
+	/** As {@link #predictedAfterTick} and {@link #predictedAfterClick}: {@link RouteLearner#expectedFreeTick}. */
+	final Map<Integer, Integer> expectedAfterTick = new LinkedHashMap<>();
+	final Map<Integer, Integer> expectedAfterClick = new LinkedHashMap<>();
+	/** The last one predicted, kept until the player is free, as the plugin does. */
+	private Destination heading;
+	/** Plane → the fixture's collision map; empty in one without. */
+	private final Map<Integer, CollisionMap> collision = new HashMap<>();
 	private Tile key;
 	private int now;
 
@@ -52,6 +65,7 @@ final class Replay implements TransitionTracker.Listener
 	{
 		learner.arrived(arrival);
 		arrived.add(arrival);
+		clickedOn.add(tracker.getArrivalProgress().getClickTick());
 		settlingOnArrival.add(tracker.isSettlingAfterLoad());
 	}
 
@@ -64,6 +78,12 @@ final class Replay implements TransitionTracker.Listener
 		settlingOnLanding.add(tracker.isSettlingAfterLoad());
 	}
 
+	/** The ticks the transitions moved the player on. */
+	List<Integer> arrivalTicks()
+	{
+		return arrived.stream().map(Arrival::getTick).collect(Collectors.toList());
+	}
+
 	static Replay of(String fixture) throws Exception
 	{
 		return of(new RouteBook(), fixture);
@@ -74,6 +94,10 @@ final class Replay implements TransitionTracker.Listener
 	{
 		Replay r = new Replay(book);
 		JsonObject root = Fixtures.json(fixture);
+		if (root.has("collision"))
+		{
+			r.readCollision(root.getAsJsonObject("collision"));
+		}
 		int tick = 0;
 		boolean spotAnim = false;
 		Tile world = null;
@@ -88,7 +112,9 @@ final class Replay implements TransitionTracker.Listener
 					r.key = tile(e.getAsJsonArray("key"));
 					r.now = tick;
 					r.tracker.tick(tick, world, r.key, signals(e));
+					r.learner.ticked();
 					r.predictedAfterTick.put(tick, r.predicted());
+					r.expectedAfterTick.put(tick, r.expected(tick));
 					if (r.tracker.getFreeTick() == tick)
 					{
 						r.freedOn.add(tick);
@@ -145,6 +171,7 @@ final class Replay implements TransitionTracker.Listener
 		learner.clicked(key);
 		tracker.click(key, tick);
 		predictedAfterClick.put(tick, predicted());
+		expectedAfterClick.put(tick, expected(tick - 1));
 	}
 
 	private Destination predicted()
@@ -157,6 +184,65 @@ final class Replay implements TransitionTracker.Listener
 	{
 		clickKey(e, tick, world);
 		predictedAfterClick.put(tick, predicted());
+		expectedAfterClick.put(tick, expected(tick - 1));
+	}
+
+	private int expected(int now)
+	{
+		if (!tracker.holdsPlayer())
+		{
+			heading = predicted();
+		}
+		return heading == null ? -1 : learner.expectedFreeTick(heading, now, false, this::walkTicks);
+	}
+
+	/** Every fixture with a map was recorded running, with energy to spare. */
+	private int walkTicks(Collection<String> tiles)
+	{
+		CollisionMap map = collision.get(key.getPlane());
+		if (map == null)
+		{
+			return -1;
+		}
+		List<int[]> to = new ArrayList<>();
+		for (String tile : tiles)
+		{
+			Tile t = Tile.parse(tile);
+			if (t.getPlane() == key.getPlane())
+			{
+				to.add(new int[]{t.getX() - map.x, t.getY() - map.y});
+			}
+		}
+		int steps = Walkable.steps(map.flags, key.getX() - map.x, key.getY() - map.y, to);
+		return steps < 0 ? -1 : Walkable.ticks(steps, Integer.MAX_VALUE);
+	}
+
+	/** Flags by [x][y] from the tile (x, y) on. */
+	private static final class CollisionMap
+	{
+		private int x;
+		private int y;
+		private int[][] flags;
+	}
+
+	private void readCollision(JsonObject root)
+	{
+		JsonObject symbols = root.getAsJsonObject("flags");
+		for (JsonElement el : root.getAsJsonArray("maps"))
+		{
+			JsonObject m = el.getAsJsonObject();
+			CollisionMap map = new CollisionMap();
+			map.x = m.get("x").getAsInt();
+			map.y = m.get("y").getAsInt();
+			JsonArray columns = m.getAsJsonArray("columns");
+			map.flags = new int[columns.size()][];
+			for (int x = 0; x < columns.size(); x++)
+			{
+				map.flags[x] = columns.get(x).getAsString().chars()
+					.map(c -> symbols.get(String.valueOf((char) c)).getAsInt()).toArray();
+			}
+			collision.put(m.get("plane").getAsInt(), map);
+		}
 	}
 
 	private void clickKey(JsonObject e, int tick, Tile world)

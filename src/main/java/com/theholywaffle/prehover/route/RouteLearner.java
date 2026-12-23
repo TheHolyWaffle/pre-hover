@@ -23,13 +23,22 @@ public class RouteLearner
 	@Getter
 	private Arrival lastLanded;
 	/** Where {@link #lastLanded} was recorded. */
-	@Getter
 	private Destination landedAt;
+	/** What {@link #lastLanded} was recorded under, until the ticks it took to free the player are counted; else null. */
+	private Destination.TriggerStats uncountedStats;
+	/** The last game tick that came after the client hung; -1 for none. */
+	private int hitchTick = -1;
 
 	public RouteLearner(TransitionTracker tracker, RouteBook book)
 	{
 		this.tracker = tracker;
 		this.book = book;
+	}
+
+	/** Where {@link #getLastLanded()} was recorded; null before the first, or once the player removed it. */
+	public Destination getLandedAt()
+	{
+		return landedAt == null || book.destination(landedAt.getId()) == null ? null : landedAt;
 	}
 
 	/** Before the tracker sees the click; null for a walk. */
@@ -55,6 +64,74 @@ public class RouteLearner
 		arrivalMenuShown = menuShown;
 		menuShown = false;
 		arriving = arrival;
+		uncountedStats = null;
+	}
+
+	/** The client hung before game tick {@code tick} and may have skipped some: ticks counted across it are too few. */
+	public void hitch(int tick)
+	{
+		hitchTick = tick;
+	}
+
+	/**
+	 * After the tracker saw a game tick: counts how long the last arrival took to free the player, once it did. Returns
+	 * whether it counted, which needs storing.
+	 */
+	public boolean ticked()
+	{
+		if (uncountedStats == null || tracker.getFreeTick() < 0)
+		{
+			return false;
+		}
+		if (uncountedStats.getFreeTicks() == null)
+		{
+			uncountedStats.setFreeTicks(new FreeTicks());
+		}
+		List<ClickKey> clicks = lastLanded.getTrigger();
+		uncountedStats.getFreeTicks().add(timed(tracker.getArrivalProgress(), clicks), tracker.getFreeTick(),
+			startsAtObject(clicks), hitchTick);
+		uncountedStats = null;
+		return true;
+	}
+
+	/**
+	 * The tick the transition to {@code d} should free the player on, as known after game tick {@code now}: the
+	 * first on which the game takes clicks again. -1 when there's no telling: the first time, when it varied, while a
+	 * menu or dialog the clicks opened is still up, while the arrival before still holds the player, or when it's over
+	 * in a tick anyway. {@code covered}: a fade or loading interface is up, so what opened came with that and isn't a
+	 * menu.
+	 */
+	public int expectedFreeTick(Destination d, int now, boolean covered, FreeTicks.Walk walk)
+	{
+		boolean arrived = tracker.holdsPlayer();
+		if (arrived && tracker.clickedOn())
+		{
+			return -1;
+		}
+		List<ClickKey> clicks = arrived ? (arriving == null ? lastLanded : arriving).getTrigger() : tracker.getPending();
+		Progress p = arrived ? tracker.getArrivalProgress() : tracker.getPendingProgress();
+		if (p == null || !arrived && p.getAnimationTick() < 0 && !covered && tracker.chainInterfaceOpen())
+		{
+			return -1;
+		}
+		Destination.TriggerStats stats = d.getTriggers().get(RouteBook.chainKey(clicks));
+		if (stats == null || stats.getFreeTicks() == null)
+		{
+			return -1;
+		}
+		return stats.getFreeTicks().expected(timed(p, clicks), now, startsAtObject(clicks) ? walk : tiles -> 0);
+	}
+
+	/** {@code p} with only the moments to count from: an NPC moves about, so where the walk up to it ended isn't one. */
+	private static Progress timed(Progress p, List<ClickKey> clicks)
+	{
+		return clicks.get(0).getKind() == ClickKey.Kind.NPC ? p.withStartTick(-1) : p;
+	}
+
+	/** The player walks up to an object clicked, but not once a menu it opened was picked from. */
+	private static boolean startsAtObject(List<ClickKey> clicks)
+	{
+		return clicks.size() == 1 && clicks.get(0).getKind() == ClickKey.Kind.OBJECT;
 	}
 
 	/** Records the arrival and returns where. */
@@ -65,6 +142,9 @@ public class RouteLearner
 		arriving = null;
 		landedAt = book.record(arrival.getTrigger(), before, arrival.getFrom(), arrival.getLanding(),
 			arrival.getTailTicks(), arrival.getMoveTicks(), arrivalMenuShown);
+		// Null when filed under another way in, as a pick went unseen: its ticks would count from the wrong click.
+		uncountedStats = landedAt.getTriggers().get(RouteBook.chainKey(arrival.getTrigger()));
+		ticked();
 		return landedAt;
 	}
 

@@ -18,7 +18,6 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,7 +29,7 @@ public class RoutesStorageTest
 	private static final ClickKey CAPE = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport Farming cape(t)", null);
 
 	private final Gson gson = new Gson();
-	private final ConfigManager configManager = mock(ConfigManager.class);
+	private final ConfigManager configManager = Fixtures.configManager();
 
 	@Test
 	public void anOversizedStoreFromAnOlderVersionIsStoredAgainSmall()

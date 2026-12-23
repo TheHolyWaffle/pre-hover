@@ -41,6 +41,12 @@ public class ClickKey
 		return kind == Kind.WIDGET || kind == Kind.DIALOG || kind == Kind.PICK;
 	}
 
+	/** Whether this click casts right away where the player stands: a spell, worn item or item. */
+	public boolean isCast()
+	{
+		return kind == Kind.TAB || kind == Kind.ITEM;
+	}
+
 	/** The click {@link #toString} wrote. */
 	public static ClickKey parse(String click)
 	{

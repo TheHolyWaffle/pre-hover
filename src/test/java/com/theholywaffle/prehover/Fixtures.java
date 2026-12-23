@@ -18,6 +18,8 @@ import net.runelite.api.Constants;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.WorldView;
 import net.runelite.api.events.ScriptPreFired;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.ConfigProfile;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -53,6 +55,15 @@ public final class Fixtures
 		{
 			throw new IOException(e);
 		}
+	}
+
+	/** A mocked config manager with a profile on. */
+	public static ConfigManager configManager()
+	{
+		ConfigProfile profile = mock(ConfigProfile.class);
+		ConfigManager configManager = mock(ConfigManager.class);
+		when(configManager.getProfile()).thenReturn(profile);
+		return configManager;
 	}
 
 	/** A mocked scene-sized top-level world view of {@code client}. */

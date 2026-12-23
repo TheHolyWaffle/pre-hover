@@ -106,6 +106,8 @@ public class PreHoverPlugin extends Plugin
 	/** The focal point is halfway through its ease after about eleven client cycles. */
 	private static final double EASE_MIDPOINT_MS = 215;
 	private static final double TICK_MS = 600;
+	/** A game tick this long after the one before came after the client hung: it may have skipped some. */
+	private static final int HITCH_MS = 1000;
 	private static final int NAV_PRIORITY = 7;
 	/** A profile switch says so right after changing the settings; wait this long to tell it from the player. */
 	private static final int SOUND_SETTING_SETTLE_MS = 250;
@@ -199,9 +201,13 @@ public class PreHoverPlugin extends Plugin
 	/** A fade or loading interface covers the scene; only overlays above widgets are visible. */
 	private boolean fading;
 	private boolean houseLoading;
+	/** Ticks from the last game tick until the transition should free the player; null when unknown. */
+	private Integer ticksLeft;
 	/** Tiles the player moved on the last tick: 2 when running. */
 	private int stepTiles;
-	private long tickMs;
+	long tickMs;
+	/** {@link #tickMs} for the countdown, as {@link Countdown#tickCame} has it. */
+	private long countedMs;
 	/**
 	 * The pitch, in radians, the game holds the camera at least at near higher ground, followed every client cycle by
 	 * the game's rule: the camera's own pitch can't tell it from the player still turning it.
@@ -240,6 +246,7 @@ public class PreHoverPlugin extends Plugin
 		aimed = List.of();
 		stepTiles = 0;
 		tickMs = System.currentTimeMillis();
+		countedMs = tickMs;
 		actions = new PanelActions(gson, clientThread::invoke, SwingUtilities::invokeLater, this::clearRoute,
 			this::icons, this::unseenSuggestions);
 		panel = new PreHoverPanel(actions, PreHoverPanel.swing(colorPickerManager), this::defaultStyle,
@@ -287,7 +294,7 @@ public class PreHoverPlugin extends Plugin
 				{
 					if (routes.keyTyped(c))
 					{
-						updateRoute();
+						clicked();
 					}
 				});
 			}
@@ -688,7 +695,13 @@ public class PreHoverPlugin extends Plugin
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
-		tickMs = System.currentTimeMillis();
+		long now = System.currentTimeMillis();
+		if (now - tickMs >= HITCH_MS)
+		{
+			routes.hitch(client.getTickCount());
+		}
+		tickMs = now;
+		countedMs = Countdown.tickCame(countedMs, tickMs);
 		Player player = client.getLocalPlayer();
 		if (player == null)
 		{
@@ -718,6 +731,7 @@ public class PreHoverPlugin extends Plugin
 			}
 		}
 		updateRoute();
+		updateCountdown(client.getTickCount());
 	}
 
 	/**
@@ -792,7 +806,7 @@ public class PreHoverPlugin extends Plugin
 	public void onMenuOptionClicked(MenuOptionClicked event)
 	{
 		routes.clicked(event);
-		updateRoute();
+		clicked();
 	}
 
 	@Subscribe
@@ -800,7 +814,7 @@ public class PreHoverPlugin extends Plugin
 	{
 		if (routes.scriptedMenuPick(event))
 		{
-			updateRoute();
+			clicked();
 		}
 	}
 
@@ -851,9 +865,7 @@ public class PreHoverPlugin extends Plugin
 		int tick = client.getTickCount();
 		if (routeArrivalTick >= 0)
 		{
-			boolean clickedOn = !routes.getTracker().getPending().isEmpty()
-				&& routes.getTracker().getPendingClickTick() >= routeArrivalTick;
-			if (clickedOn || shownAfterArrival() || tick - routeArrivalTick > ROUTE_TIMEOUT_TICKS)
+			if (routes.getTracker().clickedOn() || shownAfterArrival() || tick - routeArrivalTick > ROUTE_TIMEOUT_TICKS)
 			{
 				clearRoute();
 			}
@@ -883,9 +895,37 @@ public class PreHoverPlugin extends Plugin
 		route = next;
 	}
 
+	private void clicked()
+	{
+		updateRoute();
+		// The tick count is already that of the game tick to come.
+		updateCountdown(client.getTickCount() - 1);
+	}
+
+	/** Works out again when clicks should start to work, as known after game tick {@code tick}. */
+	private void updateCountdown(int tick)
+	{
+		int expected = config.countdown() == CountdownStyle.OFF || route == null || aimed.isEmpty() ? -1
+			: routes.expectedFreeTick(route.getDestination(), tick, sceneHidden(), stepTiles == 2);
+		int left = expected - tick;
+		// One that starts on the last tick is only a flash.
+		ticksLeft = expected < 0 || ticksLeft == null && left <= 1 ? null : left;
+	}
+
+	/** How long until clicks on what's shown should work; null when that's unknown or they do. */
+	Countdown countdown()
+	{
+		return ticksLeft == null ? null : Countdown.at(ticksLeft, System.currentTimeMillis() - countedMs);
+	}
+
 	/** Shows {@code next}'s targets from now on. */
 	private void follow(RouteBook.Route next)
 	{
+		if (route == null || route.getDestination() != next.getDestination())
+		{
+			// Another transition: the count so far isn't its own.
+			ticksLeft = null;
+		}
 		List<Aimed> targets = new ArrayList<>();
 		for (Target t : routes.getBook().targetsAt(next.getDestination()))
 		{
@@ -913,6 +953,7 @@ public class PreHoverPlugin extends Plugin
 		routeArrivalTick = -1;
 		arrivalKind = null;
 		visibleSinceMs = 0;
+		ticksLeft = null;
 		resetAim();
 	}
 

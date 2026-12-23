@@ -17,6 +17,7 @@ import com.theholywaffle.prehover.route.Tile;
 import com.theholywaffle.prehover.route.TransitionTracker;
 import java.awt.Color;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -45,12 +46,14 @@ import net.runelite.api.Player;
 import net.runelite.api.Point;
 import net.runelite.api.Scene;
 import net.runelite.api.ScriptEvent;
+import net.runelite.api.Skill;
 import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.ScriptPreFired;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.chat.ChatMessageManager;
@@ -83,6 +86,8 @@ public class Routes implements TransitionTracker.Listener
 	/** Learn the first object clicked within this many ticks of arriving. */
 	private static final int FIRST_CLICK_TICKS = 10;
 	private static final int MAX_LABELS = 32;
+	/** Heavier than this, in kg, running costs no more energy. */
+	private static final int MAX_RUN_WEIGHT = 64;
 	private static final Color WAY_IN_COLOR = new Color(0xa0a0a0);
 	/** As the game colours an object's name in a menu. */
 	private static final Color TILE_COLOR = new Color(0x00ffff);
@@ -93,6 +98,8 @@ public class Routes implements TransitionTracker.Listener
 	private final Client client;
 	private final PreHoverConfig config;
 	private final ConfigManager configManager;
+	/** The RuneLite profile these routes are from. */
+	private final long profileId;
 	private final Gson gson;
 	private final ChatMessageManager chat;
 
@@ -244,6 +251,7 @@ public class Routes implements TransitionTracker.Listener
 		this.client = client;
 		this.config = config;
 		this.configManager = configManager;
+		this.profileId = configManager.getProfile().getId();
 		this.gson = gson;
 		this.chat = chat;
 		this.book = load();
@@ -275,7 +283,7 @@ public class Routes implements TransitionTracker.Listener
 		if (!current.equals(json))
 		{
 			log.debug("Storing the routes again: {} to {} characters", json.length(), current.length());
-			configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, current);
+			store(current);
 		}
 		return loaded;
 	}
@@ -293,8 +301,22 @@ public class Routes implements TransitionTracker.Listener
 	void save()
 	{
 		String json = book.toJson(gson);
-		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, json);
+		store(json);
 		onChange.accept(json);
+	}
+
+	/**
+	 * Only in the profile the routes are from: RuneLite switches to another one a while before it says so, and only then
+	 * are that one's routes loaded.
+	 */
+	private void store(String json)
+	{
+		if (configManager.getProfile().getId() != profileId)
+		{
+			log.debug("Not storing the routes: the profile switched");
+			return;
+		}
+		configManager.setConfiguration(PreHoverConfig.GROUP, CONFIG_KEY, json);
 	}
 
 	void clicked(MenuOptionClicked event)
@@ -661,7 +683,12 @@ public class Routes implements TransitionTracker.Listener
 			d.setStandIn(arrival.getStandIn());
 		}
 		Tile landing = arrival.getLanding();
-		if (freeFocus != null && freeTile.getPlane() == landing.getPlane())
+		if (tracker.isFreeingTeleport())
+		{
+			// Free before the camera has followed: where it looks then says nothing about the landing.
+			d.setFreeFocus(null);
+		}
+		else if (freeFocus != null && freeTile.getPlane() == landing.getPlane())
 		{
 			d.setFreeFocus(new int[]{freeFocus[0] + (freeTile.getX() - landing.getX()) * Perspective.LOCAL_TILE_SIZE,
 				freeFocus[1] + (freeTile.getY() - landing.getY()) * Perspective.LOCAL_TILE_SIZE, freeFocus[2]});
@@ -722,8 +749,9 @@ public class Routes implements TransitionTracker.Listener
 		WorldPoint world = player.getWorldLocation();
 		lastPlayerKey = keyTile(world);
 		tracker.tick(client.getTickCount(), tile(world), lastPlayerKey, signals(player, lastPlayerTile));
+		boolean counted = learner.ticked();
 		lastPlayerTile = world;
-		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons())
+		if (client.getGameState() == GameState.LOGGED_IN && refreshIcons() || counted)
 		{
 			save();
 		}
@@ -873,6 +901,47 @@ public class Routes implements TransitionTracker.Listener
 	RouteBook.Route predict()
 	{
 		return learner.predict(config.minArrivals(), lastPlayerKey);
+	}
+
+	/** As {@link RouteLearner#hitch}. */
+	void hitch(int tick)
+	{
+		learner.hitch(tick);
+	}
+
+	/** As {@link RouteLearner#expectedFreeTick}; {@code running}: the player ran the last tick. */
+	int expectedFreeTick(Destination d, int now, boolean covered, boolean running)
+	{
+		return learner.expectedFreeTick(d, now, covered, tiles -> walkTicks(tiles, running));
+	}
+
+	/** Ticks for the player to get to the nearest of {@code tiles} (tile keys) on foot; -1 when unknown. */
+	private int walkTicks(Collection<String> tiles, boolean running)
+	{
+		WorldView worldView = client.getTopLevelWorldView();
+		CollisionData[] maps = worldView.getCollisionMaps();
+		LocalPoint from = lastPlayerTile == null ? null : SceneReader.local(worldView, lastPlayerTile);
+		int plane = lastPlayerTile == null ? -1 : lastPlayerTile.getPlane();
+		if (from == null || maps == null || maps[plane] == null)
+		{
+			return -1;
+		}
+		int steps = Walkable.steps(maps[plane].getFlags(), from.getSceneX(), from.getSceneY(),
+			sceneTiles(tiles, worldView, plane));
+		return steps < 0 ? -1 : Walkable.ticks(steps, runTicks(running));
+	}
+
+	/** Ticks the player's energy lasts running, without what makes it last longer; 0 when they walk. */
+	private int runTicks(boolean running)
+	{
+		// Ctrl-clicking runs without the setting.
+		if (client.getVarpValue(VarPlayerID.OPTION_RUN) == 0 && !running)
+		{
+			return 0;
+		}
+		int weight = Math.max(0, Math.min(MAX_RUN_WEIGHT, client.getWeight()));
+		double lost = (60 + 67.0 * weight / MAX_RUN_WEIGHT) * (1 - client.getBoostedSkillLevel(Skill.AGILITY) / 300.0);
+		return (int) Math.ceil(client.getEnergy() / lost);
 	}
 
 	/** Whether the last arrival hasn't landed yet: a climb or a teleport's animation still playing. */
@@ -1080,7 +1149,7 @@ public class Routes implements TransitionTracker.Listener
 		// In an instance the template plane isn't the plane the tile is on today.
 		int plane = here == null ? -1 : here.getPlane();
 		boolean[][] reachable = plane < 0 || maps == null || maps[plane] == null ? null
-			: Walkable.reachable(maps[plane].getFlags(), sceneTiles(d, worldView, plane));
+			: Walkable.reachable(maps[plane].getFlags(), sceneTiles(d.getLandings().keySet(), worldView, plane));
 		int minX = landing.getX();
 		int minY = landing.getY();
 		int maxX = minX;
@@ -1121,11 +1190,11 @@ public class Routes implements TransitionTracker.Listener
 		}
 	}
 
-	/** Scene {x, y} of the destination's landings that are in the scene on {@code plane}. */
-	private List<int[]> sceneTiles(Destination d, WorldView worldView, int plane)
+	/** Scene {x, y} of the {@code tiles} (tile keys) that are in the scene on {@code plane}. */
+	private List<int[]> sceneTiles(Collection<String> tiles, WorldView worldView, int plane)
 	{
 		List<int[]> out = new ArrayList<>();
-		for (String key : d.getLandings().keySet())
+		for (String key : tiles)
 		{
 			WorldPoint world = worldTile(Tile.parse(key));
 			LocalPoint local = world == null || world.getPlane() != plane ? null : SceneReader.local(worldView, world);

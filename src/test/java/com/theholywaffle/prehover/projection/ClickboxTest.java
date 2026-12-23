@@ -8,7 +8,9 @@ import java.util.List;
 import java.util.Random;
 import net.runelite.api.geometry.RectangleUnion;
 import java.util.Arrays;
+import net.runelite.api.geometry.SimplePolygon;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
@@ -210,5 +212,32 @@ public class ClickboxTest
 		List<int[]> boxes = faceBoxes(CAMERA, Meshes.placedAltar(7360, 7104, -100));
 		int strips = Clickbox.strips(boxes).size();
 		assertTrue(strips + " strips for " + boxes.size() + " faces", strips * 10 < boxes.size());
+	}
+
+	@Test
+	public void theOutlineStaysOutsideEveryPartOfTheHighlight()
+	{
+		assertEquals(new Rectangle(95, 195, 60, 60), Clickbox.grown(new Rectangle(100, 200, 50, 50), 5)
+			.getBounds());
+
+		// The game's own shape, whose path ends in its first corner without closing.
+		SimplePolygon box = new SimplePolygon(new int[]{100, 150, 150, 100}, new int[]{200, 200, 250, 250}, 4);
+		Shape round = Clickbox.grown(box, 20);
+		for (int[] corner : new int[][]{{88, 188}, {162, 188}, {162, 262}, {88, 262}})
+		{
+			assertTrue(round.contains(corner[0], corner[1]));
+		}
+
+		Area parts = new Area(new Rectangle(0, 0, 100, 100));
+		parts.add(new Area(new Rectangle(200, 0, 100, 100)));
+		parts.add(new Area(new Rectangle(0, 80, 300, 20)));
+		Shape outline = Clickbox.grown(parts, 5);
+		// In the hollow between them: 5 px off each.
+		assertTrue(outline.contains(104, 40));
+		assertFalse(outline.contains(106, 40));
+		assertFalse(outline.contains(194, 40));
+		assertTrue(outline.contains(196, 40));
+		assertFalse(outline.contains(150, 74));
+		assertTrue(outline.contains(150, 76));
 	}
 }

@@ -43,3 +43,4 @@ actions to the server (see [agents/hub-restrictions.md](agents/hub-restrictions.
 5. The landing-area algorithm. Done.
 6. Learn-by-doing, the side panel. Done.
 7. Suggestions instead of auto-learned targets, Shown/New/Hidden tabs, hide and mute, sets. Done.
+8. The countdown to when clicks work. Built, not yet confirmed in the game.
