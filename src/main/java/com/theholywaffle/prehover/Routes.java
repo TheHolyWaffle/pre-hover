@@ -322,12 +322,28 @@ public class Routes implements TransitionTracker.Listener
 		saving = true;
 		clientLater.execute(() ->
 		{
+			if (!saving)
+			{
+				// Saved by saveNow since.
+				return;
+			}
 			saving = false;
 			RouteBook.Copy copy = book.copy(gson);
 			unstored.set(copy);
 			background.execute(this::storeSaved);
 			onChange.accept(copy);
 		});
+	}
+
+	/** Stores what's still to be saved right away, telling nobody: other routes take over. Client thread. */
+	void saveNow()
+	{
+		if (saving)
+		{
+			saving = false;
+			unstored.set(book.copy(gson));
+		}
+		storeSaved();
 	}
 
 	/**

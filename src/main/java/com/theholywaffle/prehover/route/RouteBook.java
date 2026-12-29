@@ -1315,16 +1315,21 @@ public class RouteBook
 		return tree;
 	}
 
-	/** Drops the destinations with the fewest arrivals over the cap, with their targets. */
+	/**
+	 * Drops the destination with the fewest arrivals over the cap, but {@code keep}: one with targets, or that the
+	 * player hid or muted, only when there's no other, as in {@link #toJson(Gson)}.
+	 */
 	private void evict(Destination keep)
 	{
 		if (destinations.size() <= MAX_DESTINATIONS)
 		{
 			return;
 		}
-		List<Destination> sorted = new ArrayList<>(destinations);
-		sorted.remove(keep);
-		sorted.sort(Comparator.comparingInt(Destination::arrivals));
-		forget(sorted.get(0));
+		Predicate<Destination> other = d -> d != keep;
+		Predicate<Destination> spare = other.and(d -> targetsOf(d).isEmpty());
+		if (!forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) && !forgetLeastLandedOn(spare))
+		{
+			forget(leastLandedOn(other));
+		}
 	}
 }

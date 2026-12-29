@@ -783,6 +783,26 @@ public class RouteBookTest
 	}
 
 	@Test
+	public void theCapDropsAPlaceWithTargetsOrAPlayersChoiceLast()
+	{
+		RouteBook book = new RouteBook();
+		Destination kept = book.record(List.of(CAPE), null, null, new Tile(0, 0, 0), 3);
+		book.addManual(kept, "Shelves", List.of(new ObjectSnapshot(34506, new Tile(1, 1, 0))));
+		Destination muted = book.record(List.of(CAPE), null, null, new Tile(100, 0, 0), 3);
+		muted.setMuted(true);
+		for (int i = 2; i <= RouteBook.MAX_DESTINATIONS; i++)
+		{
+			Tile t = new Tile(i * 100, 0, 0);
+			book.record(List.of(CAPE), null, null, t, 3);
+			book.record(List.of(CAPE), null, null, t, 3);
+		}
+		assertEquals(RouteBook.MAX_DESTINATIONS, book.getDestinations().size());
+		assertSame(kept, book.destination(kept.getId()));
+		assertSame(muted, book.destination(muted.getId()));
+		assertEquals(1, book.getTargets().size());
+	}
+
+	@Test
 	public void loadingDropsChainsThatCanNoLongerHappen()
 	{
 		RouteBook book = new RouteBook();

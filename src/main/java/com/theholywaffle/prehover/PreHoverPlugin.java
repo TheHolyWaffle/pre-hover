@@ -332,6 +332,7 @@ public class PreHoverPlugin extends Plugin
 		keyManager.unregisterKeyListener(keys);
 		overlayManager.remove(overlay);
 		clientToolbar.removeNavigation(navButton);
+		navButton = null;
 		clearRoute();
 		routes.storeSaved();
 	}
@@ -369,7 +370,8 @@ public class PreHoverPlugin extends Plugin
 	 */
 	private void badge()
 	{
-		if (wantBadge == badged)
+		// Gone once the plugin stopped: a refresh still on its way, or the panel closing, mustn't bring it back.
+		if (navButton == null || wantBadge == badged)
 		{
 			return;
 		}
@@ -590,6 +592,8 @@ public class PreHoverPlugin extends Plugin
 		// The plugin keeps running: the old profile's routes would be stored over this one's at the next landing.
 		clientThread.invoke(() ->
 		{
+			// It may be the same profile, reloaded. A save still to come would also show the old routes in the panel.
+			routes.saveNow();
 			loadRoutes();
 			clearRoute();
 			actions.refresh();

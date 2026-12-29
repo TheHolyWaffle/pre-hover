@@ -9,6 +9,7 @@ import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Tile;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
 import net.runelite.client.config.ConfigManager;
@@ -118,6 +119,23 @@ public class RoutesStorageTest
 
 		background.remove().run();
 		routes.storeSaved();
+		verify(configManager, times(1)).setConfiguration(anyString(), anyString(), anyString());
+	}
+
+	@Test
+	public void savingNowStoresAChangeStillWaitingAndTellsNobodyLater()
+	{
+		Queue<Runnable> client = new ArrayDeque<>();
+		List<RouteBook.Copy> told = new ArrayList<>();
+		Routes routes = new Routes(null, null, configManager, gson, null, told::add, a -> { }, client::add,
+			Runnable::run);
+		record(routes, 1);
+		routes.save();
+		routes.saveNow();
+		assertEquals(1, stored().getDestinations().size());
+
+		client.remove().run();
+		assertTrue(told.isEmpty());
 		verify(configManager, times(1)).setConfiguration(anyString(), anyString(), anyString());
 	}
 
