@@ -37,6 +37,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.DoubleFunction;
 import java.util.function.Function;
 import javax.inject.Inject;
@@ -72,6 +73,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ItemManager;
@@ -146,6 +148,9 @@ public class PreHoverPlugin extends Plugin
 
 	@Inject
 	private ClientThread clientThread;
+
+	@Inject
+	private ScheduledExecutorService executor;
 
 	@Inject
 	private KeyManager keyManager;
@@ -315,7 +320,8 @@ public class PreHoverPlugin extends Plugin
 	/** Starts over with the routes stored in the profile that's on. */
 	private void loadRoutes()
 	{
-		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
+		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived,
+			clientThread::invokeLater, executor);
 		actions.attach(routes, panel);
 	}
 
@@ -327,6 +333,14 @@ public class PreHoverPlugin extends Plugin
 		overlayManager.remove(overlay);
 		clientToolbar.removeNavigation(navButton);
 		clearRoute();
+		routes.storeNow();
+	}
+
+	/** Before RuneLite writes the profile, at a lower priority. */
+	@Subscribe
+	public void onClientShutdown(ClientShutdown event)
+	{
+		routes.storeNow();
 	}
 
 	/** Swing thread. */

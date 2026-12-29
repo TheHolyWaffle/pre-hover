@@ -127,6 +127,9 @@ class PreHoverPanel extends PluginPanel
 	/** Changes to the routes, carried out on the client thread. */
 	interface Actions
 	{
+		/** The panel opened: {@link PreHoverPanel#show} it the routes, which it isn't while closed. */
+		void opened();
+
 		void setState(int targetId, Target.State state);
 
 		/** Changes the target's current style, so changes made before the panel caught up aren't undone. */
@@ -243,7 +246,9 @@ class PreHoverPanel extends PluginPanel
 	private boolean hiddenOpen;
 	private Tab tab = Tab.SHOWN;
 	@Getter
-	private boolean open;
+	private volatile boolean open;
+	/** Whether it has yet to be shown the routes as they are, since it opened. */
+	private boolean opening;
 	/** Called when the panel closes. */
 	@Setter
 	private Runnable onClose = () -> { };
@@ -427,6 +432,8 @@ class PreHoverPanel extends PluginPanel
 			draw();
 		}
 		seeSuggestions();
+		opening = true;
+		actions.opened();
 	}
 
 	@Override
@@ -458,6 +465,14 @@ class PreHoverPanel extends PluginPanel
 		{
 			view = next;
 			draw();
+		}
+		if (opening)
+		{
+			opening = false;
+			if (unseen() > 0)
+			{
+				select(Tab.SUGGESTED);
+			}
 		}
 		seeSuggestions();
 	}

@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Style;
@@ -44,18 +45,31 @@ final class PanelActions implements PreHoverPanel.Actions
 		this.panel = panel;
 	}
 
+	/** The panel asks for the routes as it opens: it got none while it was closed. */
+	@Override
+	public void opened()
+	{
+		clientThread.execute(this::refresh);
+	}
+
 	/** Sends a copy of the routes to the panel. Client thread. */
 	void refresh()
 	{
-		refresh(gson.toJson(routes.getBook()));
+		refresh(routes.getBook().toTree(gson));
 	}
 
-	/** Sends the panel a copy of the routes stored as {@code routesJson}. Client thread. */
-	void refresh(String routesJson)
+	/** Sends the panel a copy of the routes, stored as {@code stored}, if it's open. Client thread. */
+	void refresh(JsonObject stored)
 	{
-		RouteBook copy = gson.fromJson(routesJson, RouteBook.class);
-		// Pictures aren't stored, so the JSON has none.
 		RouteBook live = routes.getBook();
+		if (!panel.isOpen())
+		{
+			boolean unseen = live.hasUnseenSuggestions();
+			swing.execute(() -> unseenSuggestions.accept(unseen));
+			return;
+		}
+		RouteBook copy = gson.fromJson(stored, RouteBook.class);
+		// Pictures aren't stored, so the JSON has none.
 		for (Destination d : copy.getDestinations())
 		{
 			Destination own = live.destination(d.getId());
@@ -71,8 +85,9 @@ final class PanelActions implements PreHoverPanel.Actions
 		Integer last = routes.lastDestinationId();
 		swing.execute(() ->
 		{
-			panel.show(copy, pictures, last);
+			// First: showing them may mark them seen.
 			unseenSuggestions.accept(unseen);
+			panel.show(copy, pictures, last);
 		});
 	}
 

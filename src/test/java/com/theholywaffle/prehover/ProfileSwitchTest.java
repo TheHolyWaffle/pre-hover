@@ -10,6 +10,7 @@ import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Target;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
 import net.runelite.api.ActorSpotAnim;
 import net.runelite.api.Client;
@@ -38,7 +39,6 @@ import net.runelite.client.ui.components.colorpicker.ColorPickerManager;
 import net.runelite.client.ui.overlay.OverlayManager;
 import static org.junit.Assert.assertEquals;
 import org.junit.Test;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -54,7 +54,7 @@ public class ProfileSwitchTest
 
 	private final Client client = mock(Client.class);
 	private final ConfigManager configManager = Fixtures.configManager();
-	private final ClientThread clientThread = mock(ClientThread.class);
+	private final ClientThread clientThread = Fixtures.clientThread();
 	private final Player player = mock(Player.class);
 	private final Gson gson = new Gson();
 	/** The routes of the profile that's on, as stored. */
@@ -116,11 +116,6 @@ public class ProfileSwitchTest
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenAnswer(i -> stored);
 		doAnswer(i -> stored = i.getArgument(2)).when(configManager)
 			.setConfiguration(eq(PreHoverConfig.GROUP), eq(Routes.CONFIG_KEY), anyString());
-		doAnswer(i ->
-		{
-			i.getArgument(0, Runnable.class).run();
-			return null;
-		}).when(clientThread).invoke(any(Runnable.class));
 		when(client.getGameState()).thenReturn(GameState.LOGGED_IN);
 		when(client.getLocalPlayer()).thenReturn(player);
 		replay(events, fixture.get("after").toString());
@@ -240,6 +235,7 @@ public class ProfileSwitchTest
 			binder.bind(Client.class).toProvider(() -> client);
 			binder.bind(ConfigManager.class).toProvider(() -> configManager);
 			binder.bind(ClientThread.class).toProvider(() -> clientThread);
+			binder.bind(ScheduledExecutorService.class).toProvider(Fixtures::executor);
 			binder.bind(Gson.class).toInstance(gson);
 			MOCKED.forEach(type -> bindMock(binder, type));
 		}).injectMembers(plugin);

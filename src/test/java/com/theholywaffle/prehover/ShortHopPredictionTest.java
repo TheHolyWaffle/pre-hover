@@ -12,6 +12,7 @@ import com.theholywaffle.prehover.route.Tile;
 import java.awt.Rectangle;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -424,7 +425,8 @@ public class ShortHopPredictionTest
 			binder.bind(PreHoverOverlay.class).toProvider(() -> mock(PreHoverOverlay.class));
 			binder.bind(ChatMessageManager.class).toProvider(() -> mock(ChatMessageManager.class));
 			binder.bind(ClientToolbar.class).toProvider(() -> mock(ClientToolbar.class));
-			binder.bind(ClientThread.class).toProvider(() -> mock(ClientThread.class));
+			binder.bind(ClientThread.class).toProvider(Fixtures::clientThread);
+			binder.bind(ScheduledExecutorService.class).toProvider(Fixtures::executor);
 			binder.bind(KeyManager.class).toProvider(() -> mock(KeyManager.class));
 			binder.bind(ItemManager.class).toProvider(() -> mock(ItemManager.class));
 			binder.bind(SpriteManager.class).toProvider(() -> mock(SpriteManager.class));

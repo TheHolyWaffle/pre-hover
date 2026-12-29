@@ -1,6 +1,7 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.theholywaffle.prehover.landing.Walkable;
 import com.theholywaffle.prehover.projection.PlacedModel;
 import com.theholywaffle.prehover.projection.Snapshot;
@@ -26,6 +27,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -105,8 +108,15 @@ public class Routes implements TransitionTracker.Listener
 
 	@Getter
 	private RouteBook book;
-	/** Called with the stored JSON after every saved change, on the client thread. */
-	private final Consumer<String> onChange;
+	/** Called with the routes as they're stored after every saved change, on the client thread. */
+	private final Consumer<JsonObject> onChange;
+	/** Runs on the client thread, once what it does now is done. */
+	private final Executor clientLater;
+	private final Executor background;
+	/** Whether a {@link #save} is still to come. */
+	private boolean saving;
+	/** The routes as last saved, until they're stored; null when they are. */
+	private final AtomicReference<JsonObject> unstored = new AtomicReference<>();
 	@Getter
 	private final TransitionTracker tracker = new TransitionTracker(this);
 	/** Per {@link #modelKey}. */
@@ -244,8 +254,10 @@ public class Routes implements TransitionTracker.Listener
 	private Tile lastPlayerKey;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
-		Consumer<String> onChange, Consumer<Arrival> onArrival)
+		Consumer<JsonObject> onChange, Consumer<Arrival> onArrival, Executor clientLater, Executor background)
 	{
+		this.clientLater = clientLater;
+		this.background = background;
 		this.onChange = onChange;
 		this.onArrival = onArrival;
 		this.client = client;
@@ -298,11 +310,64 @@ public class Routes implements TransitionTracker.Listener
 		freeTile = keyTile(at);
 	}
 
+	/**
+	 * Saves the routes in a moment, once for all changes made until then. Only the copy is made on the client thread:
+	 * writing out a big book there costs frames, right as the player lands.
+	 */
 	void save()
 	{
-		String json = book.toJson(gson);
-		store(json);
-		onChange.accept(json);
+		if (saving)
+		{
+			return;
+		}
+		saving = true;
+		clientLater.execute(() ->
+		{
+			saving = false;
+			JsonObject tree = book.toTree(gson);
+			unstored.set(tree);
+			background.execute(this::storeSaved);
+			onChange.accept(tree);
+		});
+	}
+
+	/** Stores the routes last saved, unless they take too much room: then they're trimmed and saved again. */
+	private synchronized void storeSaved()
+	{
+		JsonObject tree = unstored.getAndSet(null);
+		if (tree == null)
+		{
+			return;
+		}
+		String json = gson.toJson(tree);
+		if (!RouteBook.isTooBig(json))
+		{
+			store(json);
+			return;
+		}
+		// Until the smaller one is there, for storeNow.
+		unstored.compareAndSet(null, tree);
+		clientLater.execute(() ->
+		{
+			if (book.trim())
+			{
+				save();
+			}
+			else if (unstored.compareAndSet(tree, null))
+			{
+				store(json);
+			}
+		});
+	}
+
+	/** Stores what was saved but isn't stored yet, whatever its size: the plugin or the client is stopping. */
+	synchronized void storeNow()
+	{
+		JsonObject tree = unstored.getAndSet(null);
+		if (tree != null)
+		{
+			store(gson.toJson(tree));
+		}
 	}
 
 	/**

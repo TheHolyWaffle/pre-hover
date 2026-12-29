@@ -1223,18 +1223,26 @@ public class RouteBook
 
 	String toJson(Gson gson, int maxChars)
 	{
-		String json = serialise(gson);
-		while (json.length() > maxChars)
+		String json = gson.toJson(toTree(gson));
+		while (json.length() > maxChars && trim())
 		{
-			Predicate<Destination> spare = d -> d != lastRecorded && targetsOf(d).isEmpty();
-			if (!forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) && !forgetLeastTimed()
-				&& !forgetLeastLandedOn(spare))
-			{
-				break;
-			}
-			json = serialise(gson);
+			json = gson.toJson(toTree(gson));
 		}
 		return json;
+	}
+
+	/** Whether {@code json}, a stored book, takes more room than it may: {@link #trim} it. */
+	public static boolean isTooBig(String json)
+	{
+		return json.length() > MAX_STORED_CHARS;
+	}
+
+	/** Forgets what's missed least, to make the stored book smaller; false when there's nothing left to spare. */
+	public boolean trim()
+	{
+		Predicate<Destination> spare = d -> d != lastRecorded && targetsOf(d).isEmpty();
+		return forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) || forgetLeastTimed()
+			|| forgetLeastLandedOn(spare);
 	}
 
 	/** Forgets the least landed on of {@code which}, which have no targets; false without any. */
@@ -1261,7 +1269,8 @@ public class RouteBook
 		return destinations.stream().filter(which).min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
 	}
 
-	private String serialise(Gson gson)
+	/** The book as it's stored. A copy: later changes to the book don't show in it, so any thread may write it out. */
+	public JsonObject toTree(Gson gson)
 	{
 		JsonObject tree = gson.toJsonTree(this).getAsJsonObject();
 		Set<Integer> withTargets = new HashSet<>();
@@ -1278,7 +1287,7 @@ public class RouteBook
 				o.remove("blocked");
 			}
 		}
-		return gson.toJson(tree);
+		return tree;
 	}
 
 	/** Drops the destinations with the fewest arrivals over the cap, with their targets. */

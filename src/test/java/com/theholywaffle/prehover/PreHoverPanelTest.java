@@ -139,9 +139,13 @@ public class PreHoverPanelTest
 		start();
 	}
 
-	/** Builds the panel, actions and routes the way the plugin's startUp does, on the stored config. */
+	/**
+	 * Builds the panel, actions and routes the way the plugin's startUp does, on the stored config. The panel is open,
+	 * unless the one before was closed.
+	 */
 	private void start()
 	{
+		boolean open = panel == null || panel.isOpen();
 		ConfigManager configManager = Fixtures.configManager();
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY))
 			.thenAnswer(i -> config.get(Routes.CONFIG_KEY));
@@ -177,9 +181,14 @@ public class PreHoverPanelTest
 			});
 		Client client = mock(Client.class);
 		when(client.getTopLevelWorldView()).thenReturn(mock(WorldView.class));
-		routes = new Routes(client, null, configManager, gson, null, actions::refresh, a -> { });
+		routes = new Routes(client, null, configManager, gson, null, actions::refresh, a -> { }, Runnable::run,
+			Runnable::run);
 		actions.attach(routes, panel);
 		actions.refresh();
+		if (open)
+		{
+			panel.onActivate();
+		}
 	}
 
 	private RouteBook stored()
@@ -207,6 +216,20 @@ public class PreHoverPanelTest
 		pictures.put(icon, updated);
 		routes.save();
 		assertNotSame(row, destination(house));
+	}
+
+	@Test
+	public void aLandingLeavesAClosedPanelAloneUntilItOpens()
+	{
+		panel.onDeactivate();
+		Container row = destination(house);
+		routes.getBook().destination(house).setName("Rimmington");
+		routes.save();
+		assertSame(row, destination(house));
+		assertEquals("Rimmington", stored().destination(house).getName());
+
+		panel.onActivate();
+		assertEquals("Rimmington", shownName(house));
 	}
 
 	@Test
@@ -731,6 +754,7 @@ public class PreHoverPanelTest
 		int booth = targetId(1);
 		suggest(shelves, false);
 		suggest(booth, false);
+		tab("shown");
 		assertEquals(List.of("Digsite pendant"), named(panel, "enabled").stream()
 			.map(c -> c.getAccessibleContext().getAccessibleName()).collect(Collectors.toList()));
 		assertNull(destination(guild));
@@ -788,6 +812,7 @@ public class PreHoverPanelTest
 	@Test
 	public void openingThePanelWithUnseenSuggestionsShowsThemAndMarksThemSeen()
 	{
+		panel.onDeactivate();
 		suggest(targetId(0), false);
 		assertTrue(unseen);
 		panel.onActivate();

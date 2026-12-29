@@ -52,7 +52,7 @@ public class RoutesNamingTest
 		when(client.getComponentTable()).thenReturn(interfaces);
 		standOn(new WorldPoint(1948, 7106, 2));
 		routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null, json -> { },
-			a -> { });
+			a -> { }, Runnable::run, Runnable::run);
 		routes.tick(player);
 	}
 

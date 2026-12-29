@@ -8,7 +8,9 @@ import com.theholywaffle.prehover.route.Destination;
 import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Tile;
+import java.util.ArrayDeque;
 import java.util.List;
+import java.util.Queue;
 import net.runelite.client.config.ConfigManager;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -18,7 +20,9 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,7 +42,7 @@ public class RoutesStorageTest
 		assertTrue(old.length() > SYNC_LIMIT);
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(old);
 
-		Routes routes = new Routes(null, null, configManager, gson, null, json -> { }, a -> { });
+		Routes routes = new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run, Runnable::run);
 
 		ArgumentCaptor<String> stored = ArgumentCaptor.forClass(String.class);
 		verify(configManager).setConfiguration(eq(PreHoverConfig.GROUP), eq(Routes.CONFIG_KEY), stored.capture());
@@ -61,7 +65,7 @@ public class RoutesStorageTest
 		book.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3).setName("Farming Guild");
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(book.toJson(gson));
 
-		new Routes(null, null, configManager, gson, null, json -> { }, a -> { });
+		new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run, Runnable::run);
 
 		verify(configManager, never()).setConfiguration(anyString(), anyString(), anyString());
 	}
@@ -71,9 +75,84 @@ public class RoutesStorageTest
 	{
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn("{\"not\":\"routes\"}");
 
-		new Routes(null, null, configManager, gson, null, json -> { }, a -> { });
+		new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run, Runnable::run);
 
 		verify(configManager, never()).setConfiguration(anyString(), anyString(), anyString());
+	}
+
+	@Test
+	public void changesMadeTogetherAreStoredOnceOffTheClientThread()
+	{
+		Queue<Runnable> client = new ArrayDeque<>();
+		Queue<Runnable> background = new ArrayDeque<>();
+		Routes routes = new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, client::add,
+			background::add);
+		record(routes, 1);
+		routes.save();
+		record(routes, 2);
+		routes.save();
+		assertEquals(1, client.size());
+		client.remove().run();
+		verify(configManager, never()).setConfiguration(anyString(), anyString(), anyString());
+
+		// What changes from here on is for the next save.
+		record(routes, 3);
+		background.remove().run();
+		assertEquals(2, stored().getDestinations().size());
+		routes.save();
+		client.remove().run();
+		background.remove().run();
+		assertEquals(3, stored().getDestinations().size());
+	}
+
+	@Test
+	public void stoppingStoresWhatIsStillWaiting()
+	{
+		Queue<Runnable> background = new ArrayDeque<>();
+		Routes routes = new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run,
+			background::add);
+		record(routes, 1);
+		routes.save();
+		routes.storeNow();
+		assertEquals(1, stored().getDestinations().size());
+
+		background.remove().run();
+		routes.storeNow();
+		verify(configManager, times(1)).setConfiguration(anyString(), anyString(), anyString());
+	}
+
+	@Test
+	public void aBookOverTheCapIsTrimmedBeforeItIsStored()
+	{
+		Routes routes = new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run,
+			Runnable::run);
+		for (int i = 0; i < 100; i++)
+		{
+			record(routes, i).setName("x".repeat(2000));
+		}
+		routes.save();
+
+		ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+		verify(configManager, times(1)).setConfiguration(anyString(), anyString(), json.capture());
+		assertFalse(RouteBook.isTooBig(json.getValue()));
+		int kept = stored().getDestinations().size();
+		assertTrue(kept > 60 && kept < 100);
+		assertEquals(kept, routes.getBook().getDestinations().size());
+	}
+
+	/** Lands somewhere of its own for each {@code n}. */
+	private static Destination record(Routes routes, int n)
+	{
+		return routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1000 + n, "Teleport", null)), null,
+			null, new Tile(2000 + 20 * n, 3000, 0), 3);
+	}
+
+	private RouteBook stored()
+	{
+		ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+		verify(configManager, atLeastOnce()).setConfiguration(eq(PreHoverConfig.GROUP), eq(Routes.CONFIG_KEY),
+			json.capture());
+		return RouteBook.fromJson(gson, json.getValue());
 	}
 
 	/** As older versions stored routes: pictures, every survey, and fights. */

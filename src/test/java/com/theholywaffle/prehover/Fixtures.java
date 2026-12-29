@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import net.runelite.api.Client;
@@ -18,8 +19,12 @@ import net.runelite.api.Constants;
 import net.runelite.api.ScriptEvent;
 import net.runelite.api.WorldView;
 import net.runelite.api.events.ScriptPreFired;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.ConfigProfile;
+import org.mockito.invocation.InvocationOnMock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -64,6 +69,29 @@ public final class Fixtures
 		ConfigManager configManager = mock(ConfigManager.class);
 		when(configManager.getProfile()).thenReturn(profile);
 		return configManager;
+	}
+
+	/** A client thread that runs what it's given in place. */
+	public static ClientThread clientThread()
+	{
+		ClientThread clientThread = mock(ClientThread.class);
+		doAnswer(Fixtures::run).when(clientThread).invoke(any(Runnable.class));
+		doAnswer(Fixtures::run).when(clientThread).invokeLater(any(Runnable.class));
+		return clientThread;
+	}
+
+	/** RuneLite's executor, running what it's given in place. */
+	public static ScheduledExecutorService executor()
+	{
+		ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
+		doAnswer(Fixtures::run).when(executor).execute(any(Runnable.class));
+		return executor;
+	}
+
+	private static Object run(InvocationOnMock call)
+	{
+		call.getArgument(0, Runnable.class).run();
+		return null;
 	}
 
 	/** A mocked scene-sized top-level world view of {@code client}. */

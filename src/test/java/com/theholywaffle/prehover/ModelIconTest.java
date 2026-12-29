@@ -241,7 +241,7 @@ public class ModelIconTest
 		when(scene.getTiles()).thenReturn(tiles);
 		List<String> saves = new ArrayList<>();
 		Routes routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null,
-			saves::add, a -> { });
+			saved -> saves.add(saved.toString()), a -> { }, Runnable::run, Runnable::run);
 		Tile at = new Tile(3750, 3751, 0);
 		Destination d = routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1, "Teleport", null)),
 			null, null, at, 1);
@@ -310,7 +310,7 @@ public class ModelIconTest
 
 		Gson gson = new Gson();
 		Routes routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), gson, null,
-			json -> { }, a -> { });
+			json -> { }, a -> { }, Runnable::run, Runnable::run);
 		Tile from = new Tile(1950, 7051, 0);
 		Tile landing = new Tile(3764, 3880, 0);
 		ClickKey root = new ClickKey(ClickKey.Kind.OBJECT, mountedPendant, "Fossil Island", from);
@@ -335,7 +335,8 @@ public class ModelIconTest
 		ConfigManager restarted = Fixtures.configManager();
 		when(restarted.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY))
 			.thenReturn(gson.toJson(routes.getBook()));
-		routes = new Routes(client, mock(PreHoverConfig.class), restarted, gson, null, json -> { }, a -> { });
+		routes = new Routes(client, mock(PreHoverConfig.class), restarted, gson, null, json -> { }, a -> { },
+			Runnable::run, Runnable::run);
 		RouteBook copy = routes.getBook();
 		// Not stored, to keep the routes small enough for the profile to sync: drawn again when the route is used.
 		assertNull(copy.destination(saved.getId()).getIcon());
@@ -388,7 +389,7 @@ public class ModelIconTest
 		when(birdhouse.getRenderable()).thenReturn(first);
 		List<String> saves = new ArrayList<>();
 		Routes routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null,
-			saves::add, a -> { });
+			saved -> saves.add(saved.toString()), a -> { }, Runnable::run, Runnable::run);
 		Tile at = new Tile(3750, 3751, 0);
 		Destination d = routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1, "Teleport", null)),
 			null, null, at, 1);
