@@ -51,8 +51,7 @@ public class RoutesNamingTest
 		when(interfaces.iterator()).thenAnswer(i -> Collections.emptyIterator());
 		when(client.getComponentTable()).thenReturn(interfaces);
 		standOn(new WorldPoint(1948, 7106, 2));
-		routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null, json -> { },
-			a -> { }, Runnable::run, Runnable::run);
+		routes = Fixtures.routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson());
 		routes.tick(player);
 	}
 

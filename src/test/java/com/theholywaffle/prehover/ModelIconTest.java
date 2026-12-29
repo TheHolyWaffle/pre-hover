@@ -239,9 +239,9 @@ public class ModelIconTest
 		when(tile.getLocalLocation()).thenReturn(centre);
 		tiles[0][50][51] = tile;
 		when(scene.getTiles()).thenReturn(tiles);
-		List<String> saves = new ArrayList<>();
+		List<RouteBook.Copy> saves = new ArrayList<>();
 		Routes routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null,
-			saved -> saves.add(saved.toString()), a -> { }, Runnable::run, Runnable::run);
+			saves::add, a -> { }, Runnable::run, Runnable::run);
 		Tile at = new Tile(3750, 3751, 0);
 		Destination d = routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1, "Teleport", null)),
 			null, null, at, 1);
@@ -309,8 +309,7 @@ public class ModelIconTest
 		when(pendant.getRenderable()).thenReturn(model);
 
 		Gson gson = new Gson();
-		Routes routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), gson, null,
-			json -> { }, a -> { }, Runnable::run, Runnable::run);
+		Routes routes = Fixtures.routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), gson);
 		Tile from = new Tile(1950, 7051, 0);
 		Tile landing = new Tile(3764, 3880, 0);
 		ClickKey root = new ClickKey(ClickKey.Kind.OBJECT, mountedPendant, "Fossil Island", from);
@@ -335,8 +334,7 @@ public class ModelIconTest
 		ConfigManager restarted = Fixtures.configManager();
 		when(restarted.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY))
 			.thenReturn(gson.toJson(routes.getBook()));
-		routes = new Routes(client, mock(PreHoverConfig.class), restarted, gson, null, json -> { }, a -> { },
-			Runnable::run, Runnable::run);
+		routes = Fixtures.routes(client, mock(PreHoverConfig.class), restarted, gson);
 		RouteBook copy = routes.getBook();
 		// Not stored, to keep the routes small enough for the profile to sync: drawn again when the route is used.
 		assertNull(copy.destination(saved.getId()).getIcon());
@@ -387,9 +385,9 @@ public class ModelIconTest
 		when(definition.getImpostor()).thenReturn(hole);
 		Model first = model(cube(false));
 		when(birdhouse.getRenderable()).thenReturn(first);
-		List<String> saves = new ArrayList<>();
+		List<RouteBook.Copy> saves = new ArrayList<>();
 		Routes routes = new Routes(client, mock(PreHoverConfig.class), Fixtures.configManager(), new Gson(), null,
-			saved -> saves.add(saved.toString()), a -> { }, Runnable::run, Runnable::run);
+			saves::add, a -> { }, Runnable::run, Runnable::run);
 		Tile at = new Tile(3750, 3751, 0);
 		Destination d = routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.ITEM, 1, "Teleport", null)),
 			null, null, at, 1);

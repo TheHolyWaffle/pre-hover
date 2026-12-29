@@ -416,23 +416,14 @@ class PreHoverPanel extends PluginPanel
 		return "target:" + t.getId();
 	}
 
-	/** Opens on the suggestions while there are new ones. */
+	/** Opens on the suggestions while there are new ones, once {@link #show} has the routes as they are. */
 	@Override
 	public void onActivate()
 	{
 		open = true;
 		hiddenOpen = false;
-		Tab before = tab;
-		if (unseen() > 0)
-		{
-			select(Tab.SUGGESTED);
-		}
-		if (tab == before)
-		{
-			draw();
-		}
-		seeSuggestions();
 		opening = true;
+		draw();
 		actions.opened();
 	}
 

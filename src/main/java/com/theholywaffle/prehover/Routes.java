@@ -1,7 +1,6 @@
 package com.theholywaffle.prehover;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonObject;
 import com.theholywaffle.prehover.landing.Walkable;
 import com.theholywaffle.prehover.projection.PlacedModel;
 import com.theholywaffle.prehover.projection.Snapshot;
@@ -109,14 +108,14 @@ public class Routes implements TransitionTracker.Listener
 	@Getter
 	private RouteBook book;
 	/** Called with the routes as they're stored after every saved change, on the client thread. */
-	private final Consumer<JsonObject> onChange;
+	private final Consumer<RouteBook.Copy> onChange;
 	/** Runs on the client thread, once what it does now is done. */
 	private final Executor clientLater;
 	private final Executor background;
 	/** Whether a {@link #save} is still to come. */
 	private boolean saving;
 	/** The routes as last saved, until they're stored; null when they are. */
-	private final AtomicReference<JsonObject> unstored = new AtomicReference<>();
+	private final AtomicReference<RouteBook.Copy> unstored = new AtomicReference<>();
 	@Getter
 	private final TransitionTracker tracker = new TransitionTracker(this);
 	/** Per {@link #modelKey}. */
@@ -254,7 +253,7 @@ public class Routes implements TransitionTracker.Listener
 	private Tile lastPlayerKey;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
-		Consumer<JsonObject> onChange, Consumer<Arrival> onArrival, Executor clientLater, Executor background)
+		Consumer<RouteBook.Copy> onChange, Consumer<Arrival> onArrival, Executor clientLater, Executor background)
 	{
 		this.clientLater = clientLater;
 		this.background = background;
@@ -324,49 +323,23 @@ public class Routes implements TransitionTracker.Listener
 		clientLater.execute(() ->
 		{
 			saving = false;
-			JsonObject tree = book.toTree(gson);
-			unstored.set(tree);
+			RouteBook.Copy copy = book.copy(gson);
+			unstored.set(copy);
 			background.execute(this::storeSaved);
-			onChange.accept(tree);
+			onChange.accept(copy);
 		});
 	}
 
-	/** Stores the routes last saved, unless they take too much room: then they're trimmed and saved again. */
-	private synchronized void storeSaved()
+	/**
+	 * Stores what was saved but isn't stored yet: in the background, or right away when the plugin or the client is
+	 * stopping. One at a time, so an older copy never lands on a newer one.
+	 */
+	synchronized void storeSaved()
 	{
-		JsonObject tree = unstored.getAndSet(null);
-		if (tree == null)
+		RouteBook.Copy copy = unstored.getAndSet(null);
+		if (copy != null)
 		{
-			return;
-		}
-		String json = gson.toJson(tree);
-		if (!RouteBook.isTooBig(json))
-		{
-			store(json);
-			return;
-		}
-		// Until the smaller one is there, for storeNow.
-		unstored.compareAndSet(null, tree);
-		clientLater.execute(() ->
-		{
-			if (book.trim())
-			{
-				save();
-			}
-			else if (unstored.compareAndSet(tree, null))
-			{
-				store(json);
-			}
-		});
-	}
-
-	/** Stores what was saved but isn't stored yet, whatever its size: the plugin or the client is stopping. */
-	synchronized void storeNow()
-	{
-		JsonObject tree = unstored.getAndSet(null);
-		if (tree != null)
-		{
-			store(gson.toJson(tree));
+			store(copy.toJson(gson));
 		}
 	}
 

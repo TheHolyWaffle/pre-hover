@@ -78,6 +78,30 @@ public class RouteBook
 		Map<String, Integer> landings;
 	}
 
+	/** The book as it's stored, at one moment: later changes to the book don't show in it. For any thread. */
+	@Value
+	public static class Copy
+	{
+		JsonObject tree;
+		/** The ID of {@link RouteBook#lastRecorded}; null without one. */
+		Integer lastRecorded;
+
+		/** A book of its own. */
+		public RouteBook read(Gson gson)
+		{
+			RouteBook book = gson.fromJson(tree, RouteBook.class);
+			book.lastRecorded = lastRecorded == null ? null : book.destination(lastRecorded);
+			return book;
+		}
+
+		/** As {@link RouteBook#toJson(Gson)}. What's forgotten to make it fit stays in the book it's a copy of. */
+		public String toJson(Gson gson)
+		{
+			String json = gson.toJson(tree);
+			return json.length() <= MAX_STORED_CHARS ? json : read(gson).toJson(gson);
+		}
+	}
+
 	/**
 	 * Reads the ids it can and drops the rest: they're learned again, and shouldn't cost the player their routes. Writes
 	 * them as a list: Gson writes a set with only a deserializer on its field as an empty object.
@@ -1223,26 +1247,18 @@ public class RouteBook
 
 	String toJson(Gson gson, int maxChars)
 	{
-		String json = gson.toJson(toTree(gson));
-		while (json.length() > maxChars && trim())
+		String json = serialise(gson);
+		while (json.length() > maxChars)
 		{
-			json = gson.toJson(toTree(gson));
+			Predicate<Destination> spare = d -> d != lastRecorded && targetsOf(d).isEmpty();
+			if (!forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) && !forgetLeastTimed()
+				&& !forgetLeastLandedOn(spare))
+			{
+				break;
+			}
+			json = serialise(gson);
 		}
 		return json;
-	}
-
-	/** Whether {@code json}, a stored book, takes more room than it may: {@link #trim} it. */
-	public static boolean isTooBig(String json)
-	{
-		return json.length() > MAX_STORED_CHARS;
-	}
-
-	/** Forgets what's missed least, to make the stored book smaller; false when there's nothing left to spare. */
-	public boolean trim()
-	{
-		Predicate<Destination> spare = d -> d != lastRecorded && targetsOf(d).isEmpty();
-		return forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) || forgetLeastTimed()
-			|| forgetLeastLandedOn(spare);
 	}
 
 	/** Forgets the least landed on of {@code which}, which have no targets; false without any. */
@@ -1269,8 +1285,17 @@ public class RouteBook
 		return destinations.stream().filter(which).min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
 	}
 
-	/** The book as it's stored. A copy: later changes to the book don't show in it, so any thread may write it out. */
-	public JsonObject toTree(Gson gson)
+	public Copy copy(Gson gson)
+	{
+		return new Copy(toTree(gson), lastRecorded == null ? null : lastRecorded.getId());
+	}
+
+	private String serialise(Gson gson)
+	{
+		return gson.toJson(toTree(gson));
+	}
+
+	private JsonObject toTree(Gson gson)
 	{
 		JsonObject tree = gson.toJsonTree(this).getAsJsonObject();
 		Set<Integer> withTargets = new HashSet<>();

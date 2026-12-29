@@ -42,7 +42,7 @@ public class RoutesStorageTest
 		assertTrue(old.length() > SYNC_LIMIT);
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(old);
 
-		Routes routes = new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run, Runnable::run);
+		Routes routes = Fixtures.routes(null, null, configManager, gson);
 
 		ArgumentCaptor<String> stored = ArgumentCaptor.forClass(String.class);
 		verify(configManager).setConfiguration(eq(PreHoverConfig.GROUP), eq(Routes.CONFIG_KEY), stored.capture());
@@ -65,7 +65,7 @@ public class RoutesStorageTest
 		book.record(List.of(CAPE), null, null, new Tile(1248, 3726, 0), 3).setName("Farming Guild");
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn(book.toJson(gson));
 
-		new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run, Runnable::run);
+		Fixtures.routes(null, null, configManager, gson);
 
 		verify(configManager, never()).setConfiguration(anyString(), anyString(), anyString());
 	}
@@ -75,7 +75,7 @@ public class RoutesStorageTest
 	{
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY)).thenReturn("{\"not\":\"routes\"}");
 
-		new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run, Runnable::run);
+		Fixtures.routes(null, null, configManager, gson);
 
 		verify(configManager, never()).setConfiguration(anyString(), anyString(), anyString());
 	}
@@ -113,31 +113,33 @@ public class RoutesStorageTest
 			background::add);
 		record(routes, 1);
 		routes.save();
-		routes.storeNow();
+		routes.storeSaved();
 		assertEquals(1, stored().getDestinations().size());
 
 		background.remove().run();
-		routes.storeNow();
+		routes.storeSaved();
 		verify(configManager, times(1)).setConfiguration(anyString(), anyString(), anyString());
 	}
 
 	@Test
-	public void aBookOverTheCapIsTrimmedBeforeItIsStored()
+	public void aBookOverTheCapIsStoredTrimmedWithTheLastLanding()
 	{
-		Routes routes = new Routes(null, null, configManager, gson, null, json -> { }, a -> { }, Runnable::run,
-			Runnable::run);
-		for (int i = 0; i < 100; i++)
+		Routes routes = Fixtures.routes(null, null, configManager, gson);
+		// The last landing is on the least visited place: the first to go, if it could.
+		for (int i = 0; i < 2 * 99; i++)
 		{
-			record(routes, i).setName("x".repeat(2000));
+			record(routes, i % 99).setName("x".repeat(2000));
 		}
+		int last = record(routes, 99).getId();
 		routes.save();
 
 		ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
 		verify(configManager, times(1)).setConfiguration(anyString(), anyString(), json.capture());
-		assertFalse(RouteBook.isTooBig(json.getValue()));
+		assertTrue(json.getValue().length() <= 160_000);
 		int kept = stored().getDestinations().size();
 		assertTrue(kept > 60 && kept < 100);
-		assertEquals(kept, routes.getBook().getDestinations().size());
+		assertNotNull(stored().destination(last));
+		assertEquals(100, routes.getBook().getDestinations().size());
 	}
 
 	/** Lands somewhere of its own for each {@code n}. */

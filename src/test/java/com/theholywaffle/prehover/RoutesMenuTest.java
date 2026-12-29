@@ -90,8 +90,7 @@ public class RoutesMenuTest
 			return e;
 		});
 
-		routes = new Routes(client, null, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { },
-			Runnable::run, Runnable::run);
+		routes = Fixtures.routes(client, null, Fixtures.configManager(), new Gson());
 		routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null)), null, null,
 			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE), 3)
 			.setName("Portal Nexus > Weiss");
@@ -260,8 +259,7 @@ public class RoutesMenuTest
 	{
 		PreHoverConfig config = mock(PreHoverConfig.class);
 		when(config.learning()).thenReturn(LearnMode.OFF);
-		routes = new Routes(client, config, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { },
-			Runnable::run, Runnable::run);
+		routes = Fixtures.routes(client, config, Fixtures.configManager(), new Gson());
 		altarAt(10, 20);
 		for (int i = 0; i < 5; i++)
 		{
@@ -388,8 +386,7 @@ public class RoutesMenuTest
 	{
 		PreHoverConfig config = mock(PreHoverConfig.class);
 		when(config.learning()).thenReturn(LearnMode.SHOW);
-		routes = new Routes(client, config, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { },
-			Runnable::run, Runnable::run);
+		routes = Fixtures.routes(client, config, Fixtures.configManager(), new Gson());
 		ClickKey cast = new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null);
 		com.theholywaffle.prehover.route.Tile landing =
 			new com.theholywaffle.prehover.route.Tile(BASE_X + 12, BASE_Y + 20, PLANE);
@@ -431,8 +428,7 @@ public class RoutesMenuTest
 		when(player.getWorldLocation()).thenReturn(new WorldPoint(BASE_X + 12, BASE_Y + 4, PLANE));
 		LocalPoint standing = new LocalPoint(12 * 128 + 64, 4 * 128 + 64, worldView);
 		when(player.getLocalLocation()).thenReturn(standing);
-		routes = new Routes(client, null, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { },
-			Runnable::run, Runnable::run);
+		routes = Fixtures.routes(client, null, Fixtures.configManager(), new Gson());
 		routes.getBook().record(List.of(new ClickKey(ClickKey.Kind.TAB, 1, "Cast", null)), null, null,
 			new com.theholywaffle.prehover.route.Tile(1948, 7044, 2), 3).setName("Teleport to House");
 

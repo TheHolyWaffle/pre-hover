@@ -333,14 +333,14 @@ public class PreHoverPlugin extends Plugin
 		overlayManager.remove(overlay);
 		clientToolbar.removeNavigation(navButton);
 		clearRoute();
-		routes.storeNow();
+		routes.storeSaved();
 	}
 
 	/** Before RuneLite writes the profile, at a lower priority. */
 	@Subscribe
 	public void onClientShutdown(ClientShutdown event)
 	{
-		routes.storeNow();
+		routes.storeSaved();
 	}
 
 	/** Swing thread. */

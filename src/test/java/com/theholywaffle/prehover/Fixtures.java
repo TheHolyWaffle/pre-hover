@@ -71,6 +71,13 @@ public final class Fixtures
 		return configManager;
 	}
 
+	/** Routes that save and store in place, with nobody told of changes or arrivals. */
+	public static Routes routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson)
+	{
+		return new Routes(client, config, configManager, gson, null, copy -> { }, a -> { }, Runnable::run,
+			Runnable::run);
+	}
+
 	/** A client thread that runs what it's given in place. */
 	public static ClientThread clientThread()
 	{

@@ -8,7 +8,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.concurrent.ScheduledExecutorService;
 import javax.sound.sampled.AudioFileFormat;
 import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
@@ -23,7 +22,6 @@ import net.runelite.client.util.Filepath;
 import org.junit.Test;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -146,13 +144,7 @@ public class ReadySoundsTest
 	public void aCustomSoundNotPickedYetPlaysTheDefault() throws Exception
 	{
 		AudioPlayer player = mock(AudioPlayer.class);
-		ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
-		doAnswer(i ->
-		{
-			((Runnable) i.getArgument(0)).run();
-			return null;
-		}).when(executor).execute(any());
-		ReadySounds sounds = new ReadySounds(mock(Client.class), player, executor);
+		ReadySounds sounds = new ReadySounds(mock(Client.class), player, Fixtures.executor());
 
 		sounds.play(ReadySound.CUSTOM, 100);
 		verify(player).play(ReadySounds.class, ReadySound.DEFAULT.getFile(), 0f);

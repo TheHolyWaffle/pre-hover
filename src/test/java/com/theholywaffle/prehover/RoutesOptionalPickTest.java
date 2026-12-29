@@ -41,8 +41,7 @@ public class RoutesOptionalPickTest
 		PreHoverConfig config = mock(PreHoverConfig.class);
 		when(config.minArrivals()).thenReturn(1);
 		when(config.learning()).thenReturn(LearnMode.OFF);
-		routes = new Routes(client, config, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { },
-			Runnable::run, Runnable::run);
+		routes = Fixtures.routes(client, config, Fixtures.configManager(), new Gson());
 		house = routes.getBook().record(List.of(HOUSE, ANYWAY), null, FROM, HOUSE_TILE, 4);
 	}
 
