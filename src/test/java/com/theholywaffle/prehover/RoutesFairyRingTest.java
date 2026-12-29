@@ -32,7 +32,7 @@ public class RoutesFairyRingTest
 		Fixtures.worldView(client, 1900, 7000, 2);
 		PreHoverConfig config = mock(PreHoverConfig.class);
 		when(config.minArrivals()).thenReturn(1);
-		Routes routes = new Routes(client, config, Fixtures.configManager(), new Gson(), null, json -> { }, a -> { });
+		Routes routes = Fixtures.routes(client, config, Fixtures.configManager(), new Gson());
 		RouteBook book = routes.getBook();
 		Destination cis = book.record(List.of(LAST_CIS), null, TREE, LIBRARY, 4);
 		book.record(List.of(CONFIGURE), null, TREE, LIBRARY, 4);

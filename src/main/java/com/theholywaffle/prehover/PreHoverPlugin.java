@@ -37,6 +37,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.DoubleFunction;
 import java.util.function.Function;
 import javax.inject.Inject;
@@ -72,6 +73,7 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ClientShutdown;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.game.ItemManager;
@@ -146,6 +148,9 @@ public class PreHoverPlugin extends Plugin
 
 	@Inject
 	private ClientThread clientThread;
+
+	@Inject
+	private ScheduledExecutorService executor;
 
 	@Inject
 	private KeyManager keyManager;
@@ -315,7 +320,8 @@ public class PreHoverPlugin extends Plugin
 	/** Starts over with the routes stored in the profile that's on. */
 	private void loadRoutes()
 	{
-		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived);
+		routes = new Routes(client, config, configManager, gson, chatMessageManager, actions::refresh, this::arrived,
+			clientThread::invokeLater, executor);
 		actions.attach(routes, panel);
 	}
 
@@ -326,7 +332,16 @@ public class PreHoverPlugin extends Plugin
 		keyManager.unregisterKeyListener(keys);
 		overlayManager.remove(overlay);
 		clientToolbar.removeNavigation(navButton);
+		navButton = null;
 		clearRoute();
+		routes.storeSaved();
+	}
+
+	/** Before RuneLite writes the profile, at a lower priority. */
+	@Subscribe
+	public void onClientShutdown(ClientShutdown event)
+	{
+		routes.storeSaved();
 	}
 
 	/** Swing thread. */
@@ -355,7 +370,8 @@ public class PreHoverPlugin extends Plugin
 	 */
 	private void badge()
 	{
-		if (wantBadge == badged)
+		// Gone once the plugin stopped: a refresh still on its way, or the panel closing, mustn't bring it back.
+		if (navButton == null || wantBadge == badged)
 		{
 			return;
 		}
@@ -576,6 +592,8 @@ public class PreHoverPlugin extends Plugin
 		// The plugin keeps running: the old profile's routes would be stored over this one's at the next landing.
 		clientThread.invoke(() ->
 		{
+			// It may be the same profile, reloaded. A save still to come would also show the old routes in the panel.
+			routes.saveNow();
 			loadRoutes();
 			clearRoute();
 			actions.refresh();

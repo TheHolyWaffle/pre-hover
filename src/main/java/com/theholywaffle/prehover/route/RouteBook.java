@@ -78,6 +78,30 @@ public class RouteBook
 		Map<String, Integer> landings;
 	}
 
+	/** The book as it's stored, at one moment: later changes to the book don't show in it. For any thread. */
+	@Value
+	public static class Copy
+	{
+		JsonObject tree;
+		/** The ID of {@link RouteBook#lastRecorded}; null without one. */
+		Integer lastRecorded;
+
+		/** A book of its own. */
+		public RouteBook read(Gson gson)
+		{
+			RouteBook book = gson.fromJson(tree, RouteBook.class);
+			book.lastRecorded = lastRecorded == null ? null : book.destination(lastRecorded);
+			return book;
+		}
+
+		/** As {@link RouteBook#toJson(Gson)}. What's forgotten to make it fit stays in the book it's a copy of. */
+		public String toJson(Gson gson)
+		{
+			String json = gson.toJson(tree);
+			return json.length() <= MAX_STORED_CHARS ? json : read(gson).toJson(gson);
+		}
+	}
+
 	/**
 	 * Reads the ids it can and drops the rest: they're learned again, and shouldn't cost the player their routes. Writes
 	 * them as a list: Gson writes a set with only a deserializer on its field as an empty object.
@@ -1261,7 +1285,17 @@ public class RouteBook
 		return destinations.stream().filter(which).min(Comparator.comparingInt(Destination::arrivals)).orElse(null);
 	}
 
+	public Copy copy(Gson gson)
+	{
+		return new Copy(toTree(gson), lastRecorded == null ? null : lastRecorded.getId());
+	}
+
 	private String serialise(Gson gson)
+	{
+		return gson.toJson(toTree(gson));
+	}
+
+	private JsonObject toTree(Gson gson)
 	{
 		JsonObject tree = gson.toJsonTree(this).getAsJsonObject();
 		Set<Integer> withTargets = new HashSet<>();
@@ -1278,19 +1312,24 @@ public class RouteBook
 				o.remove("blocked");
 			}
 		}
-		return gson.toJson(tree);
+		return tree;
 	}
 
-	/** Drops the destinations with the fewest arrivals over the cap, with their targets. */
+	/**
+	 * Drops the destination with the fewest arrivals over the cap, but {@code keep}: one with targets, or that the
+	 * player hid or muted, only when there's no other, as in {@link #toJson(Gson)}.
+	 */
 	private void evict(Destination keep)
 	{
 		if (destinations.size() <= MAX_DESTINATIONS)
 		{
 			return;
 		}
-		List<Destination> sorted = new ArrayList<>(destinations);
-		sorted.remove(keep);
-		sorted.sort(Comparator.comparingInt(Destination::arrivals));
-		forget(sorted.get(0));
+		Predicate<Destination> other = d -> d != keep;
+		Predicate<Destination> spare = other.and(d -> targetsOf(d).isEmpty());
+		if (!forgetLeastLandedOn(spare.and(d -> !d.isHidden() && !d.isMuted())) && !forgetLeastLandedOn(spare))
+		{
+			forget(leastLandedOn(other));
+		}
 	}
 }

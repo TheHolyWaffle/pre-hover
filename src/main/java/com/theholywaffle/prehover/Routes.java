@@ -26,6 +26,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -105,8 +107,15 @@ public class Routes implements TransitionTracker.Listener
 
 	@Getter
 	private RouteBook book;
-	/** Called with the stored JSON after every saved change, on the client thread. */
-	private final Consumer<String> onChange;
+	/** Called with the routes as they're stored after every saved change, on the client thread. */
+	private final Consumer<RouteBook.Copy> onChange;
+	/** Runs on the client thread, once what it does now is done. */
+	private final Executor clientLater;
+	private final Executor background;
+	/** Whether a {@link #save} is still to come. */
+	private boolean saving;
+	/** The routes as last saved, until they're stored; null when they are. */
+	private final AtomicReference<RouteBook.Copy> unstored = new AtomicReference<>();
 	@Getter
 	private final TransitionTracker tracker = new TransitionTracker(this);
 	/** Per {@link #modelKey}. */
@@ -244,8 +253,10 @@ public class Routes implements TransitionTracker.Listener
 	private Tile lastPlayerKey;
 
 	Routes(Client client, PreHoverConfig config, ConfigManager configManager, Gson gson, ChatMessageManager chat,
-		Consumer<String> onChange, Consumer<Arrival> onArrival)
+		Consumer<RouteBook.Copy> onChange, Consumer<Arrival> onArrival, Executor clientLater, Executor background)
 	{
+		this.clientLater = clientLater;
+		this.background = background;
 		this.onChange = onChange;
 		this.onArrival = onArrival;
 		this.client = client;
@@ -298,11 +309,54 @@ public class Routes implements TransitionTracker.Listener
 		freeTile = keyTile(at);
 	}
 
+	/**
+	 * Saves the routes in a moment, once for all changes made until then. Only the copy is made on the client thread:
+	 * writing out a big book there costs frames, right as the player lands.
+	 */
 	void save()
 	{
-		String json = book.toJson(gson);
-		store(json);
-		onChange.accept(json);
+		if (saving)
+		{
+			return;
+		}
+		saving = true;
+		clientLater.execute(() ->
+		{
+			if (!saving)
+			{
+				// Saved by saveNow since.
+				return;
+			}
+			saving = false;
+			RouteBook.Copy copy = book.copy(gson);
+			unstored.set(copy);
+			background.execute(this::storeSaved);
+			onChange.accept(copy);
+		});
+	}
+
+	/** Stores what's still to be saved right away, telling nobody: other routes take over. Client thread. */
+	void saveNow()
+	{
+		if (saving)
+		{
+			saving = false;
+			unstored.set(book.copy(gson));
+		}
+		storeSaved();
+	}
+
+	/**
+	 * Stores what was saved but isn't stored yet: in the background, or right away when the plugin or the client is
+	 * stopping. One at a time, so an older copy never lands on a newer one.
+	 */
+	synchronized void storeSaved()
+	{
+		RouteBook.Copy copy = unstored.getAndSet(null);
+		if (copy != null)
+		{
+			store(copy.toJson(gson));
+		}
 	}
 
 	/**

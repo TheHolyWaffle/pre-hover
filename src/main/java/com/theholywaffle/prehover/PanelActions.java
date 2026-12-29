@@ -38,24 +38,44 @@ final class PanelActions implements PreHoverPanel.Actions
 		this.icons = icons;
 	}
 
+	/** Uses {@code routes} from now on. The panel's rows are the old ones': their IDs may be others' in these. */
 	void attach(Routes routes, PreHoverPanel panel)
 	{
 		this.routes = routes;
 		this.panel = panel;
+		swing.execute(panel::clear);
+	}
+
+	/** The panel asks for the routes as it opens: it got none while it was closed. */
+	@Override
+	public void opened()
+	{
+		clientThread.execute(() ->
+		{
+			refresh();
+			swing.execute(panel::openOnSuggestions);
+		});
 	}
 
 	/** Sends a copy of the routes to the panel. Client thread. */
 	void refresh()
 	{
-		refresh(gson.toJson(routes.getBook()));
+		refresh(routes.getBook().copy(gson));
 	}
 
-	/** Sends the panel a copy of the routes stored as {@code routesJson}. Client thread. */
-	void refresh(String routesJson)
+	/** Sends the panel {@code current}, a copy of the routes as they are, if it's open. Client thread. */
+	void refresh(RouteBook.Copy current)
 	{
-		RouteBook copy = gson.fromJson(routesJson, RouteBook.class);
-		// Pictures aren't stored, so the JSON has none.
 		RouteBook live = routes.getBook();
+		boolean unseen = live.hasUnseenSuggestions();
+		// Before showing them, which may mark them seen.
+		swing.execute(() -> unseenSuggestions.accept(unseen));
+		if (!panel.isOpen())
+		{
+			return;
+		}
+		RouteBook copy = current.read(gson);
+		// Pictures aren't stored, so the copy has none.
 		for (Destination d : copy.getDestinations())
 		{
 			Destination own = live.destination(d.getId());
@@ -67,13 +87,8 @@ final class PanelActions implements PreHoverPanel.Actions
 			t.setIcon(own == null ? null : own.getIcon());
 		}
 		Map<String, Image> pictures = icons.apply(copy);
-		boolean unseen = copy.hasUnseenSuggestions();
 		Integer last = routes.lastDestinationId();
-		swing.execute(() ->
-		{
-			panel.show(copy, pictures, last);
-			unseenSuggestions.accept(unseen);
-		});
+		swing.execute(() -> panel.show(copy, pictures, last));
 	}
 
 	@Override

@@ -8,6 +8,7 @@ import com.theholywaffle.prehover.route.ObjectSnapshot;
 import com.theholywaffle.prehover.route.RouteBook;
 import com.theholywaffle.prehover.route.Tile;
 import java.util.List;
+import java.util.concurrent.ScheduledExecutorService;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.MenuAction;
@@ -127,6 +128,7 @@ public class ScriptedMenuPredictionTest
 			binder.bind(ChatMessageManager.class).toProvider(() -> mock(ChatMessageManager.class));
 			binder.bind(ClientToolbar.class).toProvider(() -> mock(ClientToolbar.class));
 			binder.bind(ClientThread.class).toProvider(() -> mock(ClientThread.class));
+			binder.bind(ScheduledExecutorService.class).toProvider(Fixtures::executor);
 			binder.bind(KeyManager.class).toProvider(() -> mock(KeyManager.class));
 			binder.bind(ItemManager.class).toProvider(() -> mock(ItemManager.class));
 			binder.bind(SpriteManager.class).toProvider(() -> mock(SpriteManager.class));

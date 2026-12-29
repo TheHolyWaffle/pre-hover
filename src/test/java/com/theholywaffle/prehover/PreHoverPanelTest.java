@@ -18,10 +18,12 @@ import java.awt.Image;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseListener;
 import java.awt.image.BufferedImage;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -44,6 +46,7 @@ import net.runelite.client.ui.components.IconTextField;
 import net.runelite.client.util.Text;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -82,6 +85,9 @@ public class PreHoverPanelTest
 	private int routesChanged;
 	private boolean unseen;
 	private PreHoverPanel panel;
+	private PanelActions actions;
+	/** What's to run on the Swing thread, while a test holds it back; null to run it in place. */
+	private Queue<Runnable> heldSwing;
 	private Routes routes;
 	private int guild;
 	private int house;
@@ -139,15 +145,19 @@ public class PreHoverPanelTest
 		start();
 	}
 
-	/** Builds the panel, actions and routes the way the plugin's startUp does, on the stored config. */
+	/**
+	 * Builds the panel, actions and routes the way the plugin's startUp does, on the stored config. The panel is open,
+	 * unless the one before was closed.
+	 */
 	private void start()
 	{
+		boolean open = panel == null || panel.isOpen();
 		ConfigManager configManager = Fixtures.configManager();
 		when(configManager.getConfiguration(PreHoverConfig.GROUP, Routes.CONFIG_KEY))
 			.thenAnswer(i -> config.get(Routes.CONFIG_KEY));
 		doAnswer(i -> config.put(i.getArgument(1), i.getArgument(2)))
 			.when(configManager).setConfiguration(eq(PreHoverConfig.GROUP), anyString(), anyString());
-		PanelActions actions = new PanelActions(gson, Runnable::run, Runnable::run, () -> routesChanged++,
+		actions = new PanelActions(gson, Runnable::run, this::onSwing, () -> routesChanged++,
 			b -> pictures, unseen -> this.unseen = unseen);
 		PreHoverPanel.Sounds sounds = new PreHoverPanel.Sounds()
 		{
@@ -177,9 +187,26 @@ public class PreHoverPanelTest
 			});
 		Client client = mock(Client.class);
 		when(client.getTopLevelWorldView()).thenReturn(mock(WorldView.class));
-		routes = new Routes(client, null, configManager, gson, null, actions::refresh, a -> { });
+		routes = new Routes(client, null, configManager, gson, null, actions::refresh, a -> { }, Runnable::run,
+			Runnable::run);
 		actions.attach(routes, panel);
 		actions.refresh();
+		if (open)
+		{
+			panel.onActivate();
+		}
+	}
+
+	private void onSwing(Runnable task)
+	{
+		if (heldSwing == null)
+		{
+			task.run();
+		}
+		else
+		{
+			heldSwing.add(task);
+		}
 	}
 
 	private RouteBook stored()
@@ -207,6 +234,47 @@ public class PreHoverPanelTest
 		pictures.put(icon, updated);
 		routes.save();
 		assertNotSame(row, destination(house));
+	}
+
+	@Test
+	public void aLandingLeavesAClosedPanelAloneUntilItOpens()
+	{
+		panel.onDeactivate();
+		Container row = destination(house);
+		routes.getBook().destination(house).setName("Rimmington");
+		routes.save();
+		assertSame(row, destination(house));
+		assertEquals("Rimmington", stored().destination(house).getName());
+
+		panel.onActivate();
+		assertEquals("Rimmington", shownName(house));
+	}
+
+	@Test
+	public void anotherProfilesRoutesLeaveNoOldRowsInAClosedPanel()
+	{
+		panel.onDeactivate();
+		assertNotNull(destination(house));
+		actions.attach(Fixtures.routes(null, null, Fixtures.configManager(), gson), panel);
+		assertNull(destination(house));
+	}
+
+	@Test
+	public void routesSentBeforeThePanelReopenedDontKeepItFromTheSuggestions()
+	{
+		heldSwing = new ArrayDeque<>();
+		routes.save();
+		panel.onDeactivate();
+		Target t = routes.getBook().getTargets().get(0);
+		t.setState(Target.State.SUGGESTED);
+		t.setSeen(false);
+		panel.onActivate();
+		while (!heldSwing.isEmpty())
+		{
+			heldSwing.remove().run();
+		}
+		assertEquals(1, named(panel, "suggestion").size());
+		assertTrue(stored().target(t.getId()).isSeen());
 	}
 
 	@Test
@@ -731,6 +799,7 @@ public class PreHoverPanelTest
 		int booth = targetId(1);
 		suggest(shelves, false);
 		suggest(booth, false);
+		tab("shown");
 		assertEquals(List.of("Digsite pendant"), named(panel, "enabled").stream()
 			.map(c -> c.getAccessibleContext().getAccessibleName()).collect(Collectors.toList()));
 		assertNull(destination(guild));
@@ -788,6 +857,7 @@ public class PreHoverPanelTest
 	@Test
 	public void openingThePanelWithUnseenSuggestionsShowsThemAndMarksThemSeen()
 	{
+		panel.onDeactivate();
 		suggest(targetId(0), false);
 		assertTrue(unseen);
 		panel.onActivate();
