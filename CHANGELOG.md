@@ -1,5 +1,16 @@
 # Changelog
 
+## December 30, 2026
+
+### Fixed
+
+- After a fairy ring, the highlight glows and the countdown ends when clicks start to work, instead
+  of 3 ticks late. Pre-Hover picks this up the first time you walk off while the arrival animation
+  is still playing, and does the same for any other way of travelling where that works.
+- Landing no longer causes a short stutter when you have many places remembered.
+- With a very large number of places remembered, places with objects you added are no longer
+  forgotten before places without any.
+
 ## December 23, 2026
 
 ### New
