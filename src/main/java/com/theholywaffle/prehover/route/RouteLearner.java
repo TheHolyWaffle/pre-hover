@@ -33,6 +33,7 @@ public class RouteLearner
 	{
 		this.tracker = tracker;
 		this.book = book;
+		tracker.setLetsGo(book::freesPlayer);
 	}
 
 	/** Where {@link #getLastLanded()} was recorded; null before the first, or once the player removed it. */
@@ -79,17 +80,23 @@ public class RouteLearner
 	 */
 	public boolean ticked()
 	{
+		int freeing = tracker.takeClickFreedAnimation();
+		boolean learned = freeing != -1 && book.addFreeingAnimation(freeing);
 		if (uncountedStats == null || tracker.getFreeTick() < 0)
 		{
-			return false;
+			return learned;
 		}
 		if (uncountedStats.getFreeTicks() == null)
 		{
 			uncountedStats.setFreeTicks(new FreeTicks());
 		}
 		List<ClickKey> clicks = lastLanded.getTrigger();
-		uncountedStats.getFreeTicks().add(timed(tracker.getArrivalProgress(), clicks), tracker.getFreeTick(),
-			startsAtObject(clicks), hitchTick);
+		Progress progress = timed(tracker.getArrivalProgress(), clicks);
+		if (tracker.isFreedMidAnimation() && hitchTick < progress.getArrivalTick())
+		{
+			uncountedStats.getFreeTicks().dropLater(progress, tracker.getFreeTick());
+		}
+		uncountedStats.getFreeTicks().add(progress, tracker.getFreeTick(), startsAtObject(clicks), hitchTick);
 		uncountedStats = null;
 		return true;
 	}

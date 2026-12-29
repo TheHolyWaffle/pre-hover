@@ -1,9 +1,16 @@
 package com.theholywaffle.prehover.route;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonSerializationContext;
+import com.google.gson.JsonSerializer;
+import com.google.gson.annotations.JsonAdapter;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -13,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import lombok.Getter;
 import lombok.Value;
@@ -47,6 +55,12 @@ public class RouteBook
 	@Getter
 	private List<TargetSet> sets = new ArrayList<>();
 	private int nextId = 1;
+	/**
+	 * Player animations that don't hold the player after an arrival, though they play on: a click walked them off while
+	 * one played (a fairy ring's arrival, 3266). The tracker takes clicks to work through them.
+	 */
+	@JsonAdapter(IdsOrEmpty.class)
+	private Set<Integer> freeingAnimations = new TreeSet<>();
 	/** Where the player landed last: it can still get a target, so it's kept however big the book is. */
 	private transient Destination lastRecorded;
 
@@ -62,6 +76,50 @@ public class RouteBook
 		Tile departure;
 		/** Tile key → landings of the clicks so far, as {@link Destination.TriggerStats#landingsAfter}. */
 		Map<String, Integer> landings;
+	}
+
+	/**
+	 * Reads the ids it can and drops the rest: they're learned again, and shouldn't cost the player their routes. Writes
+	 * them as a list: Gson writes a set with only a deserializer on its field as an empty object.
+	 */
+	static class IdsOrEmpty implements JsonSerializer<Set<Integer>>, JsonDeserializer<Set<Integer>>
+	{
+		@Override
+		public JsonElement serialize(Set<Integer> ids, Type type, JsonSerializationContext context)
+		{
+			JsonArray out = new JsonArray();
+			ids.forEach(out::add);
+			return out;
+		}
+
+		@Override
+		public Set<Integer> deserialize(JsonElement json, Type type, JsonDeserializationContext context)
+		{
+			Set<Integer> ids = new TreeSet<>();
+			if (json.isJsonArray())
+			{
+				for (JsonElement id : json.getAsJsonArray())
+				{
+					if (id.isJsonPrimitive() && id.getAsJsonPrimitive().isNumber())
+					{
+						ids.add(id.getAsInt());
+					}
+				}
+			}
+			return ids;
+		}
+	}
+
+	/** Whether animation {@code id} lets the player go after an arrival: see {@link #freeingAnimations}. */
+	public boolean freesPlayer(int id)
+	{
+		return freeingAnimations.contains(id);
+	}
+
+	/** Remembers that animation {@code id} lets the player go; returns whether that's new, which needs storing. */
+	public boolean addFreeingAnimation(int id)
+	{
+		return freeingAnimations.add(id);
 	}
 
 	/** Reads a stored or exported book and cleans it. Throws {@link IllegalArgumentException} when it isn't one. */
@@ -183,6 +241,7 @@ public class RouteBook
 		{
 			sets = new ArrayList<>();
 		}
+		freeingAnimations = freeingAnimations == null ? new TreeSet<>() : freeingAnimations;
 		sets.removeIf(s -> s == null || s.getName() == null);
 		Set<Integer> setIds = new HashSet<>();
 		for (TargetSet s : sets)

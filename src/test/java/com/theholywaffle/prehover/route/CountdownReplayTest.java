@@ -1,5 +1,7 @@
 package com.theholywaffle.prehover.route;
 
+import com.google.gson.JsonObject;
+import com.theholywaffle.prehover.Fixtures;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -66,6 +68,53 @@ public class CountdownReplayTest
 	{
 		assertEquals(4, check(Replay.of("countdown-teleport-house.json"), "Cast Teleport to House"));
 		assertEquals(2, check(Replay.of("transition-diary-cape-walk-clicks.json"), "Karamja (Shilo)"));
+	}
+
+	@Test
+	public void aFairyRingCountsDownToTheTickAfterItsLanding() throws Exception
+	{
+		// Not to the end of its arrival animation, 3 ticks later: the game lets go before.
+		Replay r = Replay.of("countdown-fairy-ring-zanaris.json");
+		// Recorded without a collision map, so the walk up to the ring has no estimate here: counted from the ring's
+		// animation, 3 ticks before landing. Each way in is timed on its first two trips.
+		Map<String, Integer> seen = new HashMap<>();
+		List<String> wrong = new ArrayList<>();
+		int counted = 0;
+		for (Arrival a : r.arrived)
+		{
+			String option = a.getTrigger().get(0).getOption();
+			if (!option.startsWith("Ring-") || seen.merge(option, 1, Integer::sum) <= FreeTicks.MIN_COUNT)
+			{
+				continue;
+			}
+			counted++;
+			assertTrue(r.freedOn.contains(a.getTick() + 1));
+			for (int t = a.getTick() - 3; t <= a.getTick(); t++)
+			{
+				if (r.expectedAfterTick.get(t) != a.getTick() + 1)
+				{
+					wrong.add(option + " tick " + t + ": " + r.expectedAfterTick.get(t));
+				}
+			}
+		}
+		assertEquals(List.of(), wrong);
+		// Zanaris twice, AJP once.
+		assertEquals(3, counted);
+	}
+
+	@Test
+	public void timingsFromBeforeAnAnimationWasKnownToLetGoDontKeepTheCountdownAway() throws Exception
+	{
+		// An existing profile: every trip timed to the end of the arrival animation, as before walk offs were seen.
+		JsonObject before = Fixtures.json("countdown-fairy-ring-zanaris.json");
+		before.getAsJsonArray("events").forEach(e -> e.getAsJsonObject().remove("dest"));
+		RouteBook book = new RouteBook();
+		Replay.of(book, before);
+		assertEquals(false, book.freesPlayer(3266));
+		Replay r = Replay.of(book, "countdown-fairy-ring-zanaris.json");
+		// The first trip replaces the old timings, so the third counts down, as on a route never timed before.
+		assertEquals(Integer.valueOf(1550), r.expectedAfterTick.get(1548));
+		assertEquals(Integer.valueOf(1577), r.expectedAfterTick.get(1575));
 	}
 
 	@Test

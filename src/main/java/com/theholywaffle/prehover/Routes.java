@@ -762,7 +762,10 @@ public class Routes implements TransitionTracker.Listener
 	{
 		boolean walkable = walkable(from, player.getWorldLocation());
 		int[] offset = SceneReader.drawnOffset(client.getTopLevelWorldView(), player);
-		return offset == null ? new TickSignals(walkable, true) : TickSignals.drawn(walkable, offset[0], offset[1]);
+		LocalPoint flag = client.getLocalDestinationLocation();
+		Tile destination = flag == null ? null : tile(WorldPoint.fromLocal(client, flag));
+		return offset == null ? new TickSignals(walkable, true, destination)
+			: TickSignals.drawn(walkable, offset[0], offset[1], destination);
 	}
 
 	/** Whether walking or running could have moved the player from {@code from} to {@code to}; true when unknown. */

@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntPredicate;
 import net.runelite.api.Constants;
 import net.runelite.api.gameval.ItemID;
 
@@ -116,6 +117,25 @@ public class TransitionTracker
 	private boolean freeingTeleport;
 	private int animationStartTick = -1000;
 	private int freeTick = -1;
+	/** {@link #freeTick} came while an animation played on: a click has shown it lets go. */
+	private boolean freedMidAnimation;
+	/** The tick of the last arrival when that was a scene load. */
+	private int loadArrivalTick = -1000;
+	/** The player's animation, -1 for none. */
+	private int animationId = -1;
+	/** Animations a click has shown don't hold the player: they walked off while one played. */
+	private IntPredicate letsGo = id -> false;
+	/** The tile the player stood on the tick before {@link #lastWorld}. */
+	private Tile worldBefore;
+	/**
+	 * The tick a click looks to have walked the player off while the arrival still held them, waiting for the next to
+	 * bear it out; -1 for none. With the walk flag then, and the animation that was playing (-1 for none).
+	 */
+	private int walkOffTick = -1;
+	private Tile walkOffFlag;
+	private int walkOffAnimation = -1;
+	/** An animation a click just showed doesn't hold the player, until taken; -1 for none. */
+	private int clickFreedAnimation = -1;
 
 	public TransitionTracker(Listener listener)
 	{
@@ -126,6 +146,15 @@ public class TransitionTracker
 	public int getFreeTick()
 	{
 		return freeTick;
+	}
+
+	/**
+	 * Whether {@link #getFreeTick()} came while an animation played on that a click has shown lets go. Before that was
+	 * known, the free tick was taken to be the animation's end, so later ones timed then are wrong.
+	 */
+	public boolean isFreedMidAnimation()
+	{
+		return freedMidAnimation;
 	}
 
 	/** The clicks of the transition that may be under way, oldest first; empty when none. */
@@ -166,6 +195,23 @@ public class TransitionTracker
 	public boolean isFreeingTeleport()
 	{
 		return freeingTeleport;
+	}
+
+	/** Says which animations don't hold the player, as learned from {@link #takeClickFreedAnimation()} before. */
+	public void setLetsGo(IntPredicate letsGo)
+	{
+		this.letsGo = letsGo;
+	}
+
+	/**
+	 * The animation a click has just shown doesn't hold the player: they walked off while it played. -1 for none. Each
+	 * is given once.
+	 */
+	public int takeClickFreedAnimation()
+	{
+		int id = clickFreedAnimation;
+		clickFreedAnimation = -1;
+		return id;
 	}
 
 	/** Whether the last arrival still holds the player: the game drops clicks until {@link #getFreeTick()}. */
@@ -249,8 +295,9 @@ public class TransitionTracker
 			holdsPlayer() ? -1 : tick - 1, false, -1, -1);
 	}
 
-	public void animationStarted(int tick, boolean spotAnim)
+	public void animationStarted(int tick, boolean spotAnim, int id)
 	{
+		animationId = id;
 		boolean clicked = tick - Math.max(lastClickTick, approachTick) <= ANIMATION_AFTER_CLICK_TICKS && !chain.isEmpty();
 		// Spam-casting starts the next cast before the end-of-cast check would have run. Not on a load tick: the
 		// old cast's end and the new scene's animation can come together there.
@@ -284,6 +331,7 @@ public class TransitionTracker
 
 	public void animationEnded(int tick)
 	{
+		animationId = -1;
 		if (animating)
 		{
 			animating = false;
@@ -361,6 +409,8 @@ public class TransitionTracker
 	public void tick(int tick, Tile world, Tile key, TickSignals signals)
 	{
 		boolean moved = lastWorld != null && !world.equals(lastWorld);
+		boolean walk = moved && world.getPlane() == lastWorld.getPlane() && world.chebyshev(lastWorld) <= JUMP_TILES
+			&& signals.isWalkable();
 		// A step over a tightrope or rocks, or a slide; not a climb's last change of plane. Also the step off rocks
 		// after a still tick on the last one: the game holds the player through it.
 		boolean forcedStep = moved && world.getPlane() == lastWorld.getPlane()
@@ -371,7 +421,6 @@ public class TransitionTracker
 		{
 			boolean plane = world.getPlane() != lastWorld.getPlane();
 			int tiles = world.chebyshev(lastWorld);
-			boolean walk = !plane && tiles <= JUMP_TILES && signals.isWalkable();
 			boolean blockedOne = !plane && tiles == 1 && !signals.isWalkable();
 			int[] step = blockedOne ? new int[]{world.getX() - lastWorld.getX(), world.getY() - lastWorld.getY()} : null;
 			boolean blockedStep = blockedOne && !castPlaying;
@@ -452,14 +501,26 @@ public class TransitionTracker
 				approachDistance = distance;
 			}
 		}
+		if (walkOffTick == tick - 1)
+		{
+			confirmWalkOff(world, walk && !forcedStep);
+		}
 		// The game ignores clicks until the transition's animation and forced steps are over, including the step off
 		// a balance's end that may follow a still tick (climbing down the Troll Stronghold rocks).
-		if (holdsPlayer() && tick > arrivalTick && !animating && !forcedStep
+		if (holdsPlayer() && tick > arrivalTick && !holdingAnimation() && !forcedStep
 			&& (balanceStep == null || unsettled == null))
 		{
 			freeTick = tick;
+			freedMidAnimation = animating;
+		}
+		if (holdsPlayer() && walk && !forcedStep && walksOff(tick, world, signals.getDestination()))
+		{
+			walkOffTick = tick;
+			walkOffFlag = signals.getDestination();
+			walkOffAnimation = animating ? animationId : -1;
 		}
 		loading = false;
+		worldBefore = lastWorld;
 		lastWorld = world;
 		lastKey = key;
 		boolean still = tick > unsettledMoveTick && !animating && tick > animationEndTick && signals.isDrawnOnTile();
@@ -519,6 +580,45 @@ public class TransitionTracker
 	}
 
 	/**
+	 * An animation is playing that holds the player: any but those a click has shown let go. Only says whether clicks
+	 * work: what's part of the arrival, and when it lands, still goes by any animation.
+	 */
+	private boolean holdingAnimation()
+	{
+		return animating && !letsGo.test(animationId);
+	}
+
+	/**
+	 * Whether a click looks to have walked the player off on this tick, though the arrival holds them: clicked since the
+	 * arrival, they stood still last tick and now step towards the walk flag. The caller has checked that it's a step a
+	 * walk can make, and not a forced one (a balance's step off). Not on the load's own move a tick after it.
+	 */
+	private boolean walksOff(int tick, Tile world, Tile flag)
+	{
+		return !inLoadSettle(tick) && tick > arrivalTick && Math.max(lastClickTick, walkClickTick) > arrivalTick
+			&& flag != null && lastWorld.equals(worldBefore) && flag.getPlane() == world.getPlane()
+			&& flag.chebyshev(world) < flag.chebyshev(lastWorld);
+	}
+
+	/**
+	 * The tick after {@link #walksOff}: still with the player standing, or on towards the flag with a walk, a click
+	 * walked them off. The game took it the tick before that step, so that's the free tick, as for a click right on the
+	 * free tick. Else it was forced movement after all.
+	 */
+	private void confirmWalkOff(Tile world, boolean walked)
+	{
+		boolean stood = world.equals(lastWorld);
+		boolean on = walked && walkOffFlag.chebyshev(world) <= walkOffFlag.chebyshev(lastWorld);
+		if ((stood || on) && holdsPlayer())
+		{
+			freeTick = Math.max(arrivalTick, walkOffTick - 1);
+			freedMidAnimation = walkOffAnimation != -1;
+			clickFreedAnimation = walkOffAnimation;
+		}
+		walkOffTick = -1;
+	}
+
+	/**
 	 * Forced movement: while the transition's animation plays, or a move walking can't make (a balance). Or the
 	 * POH's settle right after the load. Not a move that starts while the last still plays: a run is drawn tiles
 	 * behind too.
@@ -540,7 +640,7 @@ public class TransitionTracker
 
 	private boolean inLoadSettle(int tick)
 	{
-		return unsettled.getReason() == Arrival.Reason.LOADING && tick - unsettled.getTick() <= 1;
+		return tick - loadArrivalTick <= 1;
 	}
 
 	private void resolveSameTile(int tick)
@@ -598,12 +698,15 @@ public class TransitionTracker
 		appeared = world;
 		clickedWhileSettling = false;
 		arrivalTick = tick;
+		loadArrivalTick = reason == Arrival.Reason.LOADING ? tick : -1000;
+		walkOffTick = -1;
 		freeingTeleport = freesOnLanding(trigger, world, landing);
 		castSpotAnim = false;
 		// A ladder's climb plays on past its change of plane, yet the game takes clicks from then; a jump down or a
 		// wall starts a landing animation on that tick, which holds the player.
 		boolean climbed = reason == Arrival.Reason.PLANE && animationStartTick < tick;
 		freeTick = freeingTeleport || climbed ? tick : -1;
+		freedMidAnimation = false;
 		listener.arrived(unsettled);
 	}
 

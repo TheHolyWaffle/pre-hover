@@ -233,7 +233,7 @@ public class RoutesNamingTest
 		Widget spell = mock(Widget.class);
 		when(spell.getSpriteId()).thenReturn(356);
 		click(MenuAction.CC_OP, 1, -1, "Cast", "<col=00ff00>Teleport to House", 14286882, spell);
-		routes.getTracker().animationStarted(tick, true);
+		routes.getTracker().animationStarted(tick, true, -1);
 		Destination house = teleportTo(new WorldPoint(1922, 7051, 2));
 		assertEquals("Teleport to House", house.getName());
 		assertEquals(356, house.getIconSpriteId());
@@ -244,7 +244,7 @@ public class RoutesNamingTest
 		when(slot.getDynamicChildren()).thenReturn(new Widget[]{mock(Widget.class), cape});
 		tick += 5;
 		click(MenuAction.CC_OP, 3, -1, "Farm Teleport", "<col=ff9040>Ardougne cloak 4", 25362448, slot);
-		routes.getTracker().animationStarted(tick, true);
+		routes.getTracker().animationStarted(tick, true, -1);
 		Destination farm = teleportTo(new WorldPoint(2673, 3375, 0));
 		assertEquals("Ardougne cloak 4 (Farm Teleport)", farm.getName());
 		assertEquals(9811, farm.getIconItemId());
@@ -281,7 +281,7 @@ public class RoutesNamingTest
 			standOn(new WorldPoint(2700, 3400, 0));
 			routes.tick(player);
 			click(MenuAction.CC_OP, 1, -1, "Cast", "<col=00ff00>Camelot Teleport", 14286885, null);
-			routes.getTracker().animationStarted(tick, true);
+			routes.getTracker().animationStarted(tick, true, -1);
 			d = teleportTo(new WorldPoint(2757, 3478, 0));
 			assertTrue(routes.getTracker().isFreeingTeleport());
 			assertNull(d.getFreeFocus());
