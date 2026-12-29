@@ -57,7 +57,7 @@ final class Replay implements TransitionTracker.Listener
 	/** {@link TransitionTracker#isSettlingAfterLoad()} as each arrival and landing was reported. */
 	final List<Boolean> settlingOnArrival = new ArrayList<>();
 	final List<Boolean> settlingOnLanding = new ArrayList<>();
-	/** Each tick the game took clicks again after an arrival. */
+	/** Each tick the game took clicks again after an arrival, in the order they were known. */
 	final List<Integer> freedOn = new ArrayList<>();
 
 	@Override
@@ -92,8 +92,13 @@ final class Replay implements TransitionTracker.Listener
 	/** Replays {@code fixture} into {@code book}, which may hold routes learned before. */
 	static Replay of(RouteBook book, String fixture) throws Exception
 	{
+		return of(book, Fixtures.json(fixture));
+	}
+
+	/** Replays a fixture already read, which a test may have changed. */
+	static Replay of(RouteBook book, JsonObject root)
+	{
 		Replay r = new Replay(book);
-		JsonObject root = Fixtures.json(fixture);
 		if (root.has("collision"))
 		{
 			r.readCollision(root.getAsJsonObject("collision"));
@@ -115,9 +120,11 @@ final class Replay implements TransitionTracker.Listener
 					r.learner.ticked();
 					r.predictedAfterTick.put(tick, r.predicted());
 					r.expectedAfterTick.put(tick, r.expected(tick));
-					if (r.tracker.getFreeTick() == tick)
+					// Set on this tick, or a tick back by a click that walked the player off.
+					int free = r.tracker.getFreeTick();
+					if (free >= 0 && (r.freedOn.isEmpty() || r.freedOn.get(r.freedOn.size() - 1) != free))
 					{
-						r.freedOn.add(tick);
+						r.freedOn.add(free);
 					}
 					break;
 				case "pick":
@@ -144,7 +151,7 @@ final class Replay implements TransitionTracker.Listener
 					}
 					else
 					{
-						r.tracker.animationStarted(tick + 1, spotAnim);
+						r.tracker.animationStarted(tick + 1, spotAnim, e.get("id").getAsInt());
 					}
 					break;
 				case "spotAnim":
@@ -276,16 +283,18 @@ final class Replay implements TransitionTracker.Listener
 		}
 	}
 
-	/** Recorded since 2026-12-14; older fixtures have neither field. */
+	/** Recorded since 2026-12-14; older fixtures have neither field, nor the walk flag. */
 	private static TickSignals signals(JsonObject tick)
 	{
 		boolean walkable = !tick.has("walkable") || tick.get("walkable").getAsBoolean();
+		// Recorded since 2026-12-29.
+		Tile destination = tick.has("dest") ? tile(tick.getAsJsonArray("dest")) : null;
 		if (!tick.has("drawn"))
 		{
-			return new TickSignals(walkable, true);
+			return new TickSignals(walkable, true, destination);
 		}
 		JsonArray drawn = tick.getAsJsonArray("drawn");
-		return TickSignals.drawn(walkable, drawn.get(0).getAsInt(), drawn.get(1).getAsInt());
+		return TickSignals.drawn(walkable, drawn.get(0).getAsInt(), drawn.get(1).getAsInt(), destination);
 	}
 
 	private static Tile tile(JsonArray a)

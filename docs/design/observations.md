@@ -262,6 +262,24 @@ the highlight before clicks worked, and waited there.
 - Before, a teleport that changed plane was free on landing by the ladder's rule, others a tick later: Camelot, cast
   from the ground and from roofs, had two timings and often no countdown. Now it has one.
 
+## 2026-12-29
+
+**A fairy ring lets go a tick after landing** (POH Spiritual Fairy Tree to Zanaris 4 times and AJP 7 times, spam-clicking
+the ground on landing)
+
+- The arrival animation (3266) plays to 4 ticks after landing; the countdown and the glow waited for its end. A
+  click made in the tick after landing moved the player on the next (+2) on 6 of the 7 trips clicked then; clicks in
+  the landing tick itself never moved them a tick later (3 of 3). So clicks work from +1. The seventh, right after a
+  slow scene load, had clicks 100–420 ms into +1 that only moved the player at +3.
+- The walk flag is set on the tick of the click, even one the game ignores, and cleared once the player is on it.
+  Some clicks made while held set no flag.
+- Every recorded session since 2026-12-14 (63, 1,102 arrivals) replayed with "a click and a walkable step after a still
+  tick, on again the tick after" but without the flag: it fired on 5 fairy ring landings and 4 farming or birdhouse
+  actions a click cut short (all real), and on 6 steps off the Troll Stronghold rocks' last rock, forced, with a walk
+  clicked right before. The tracker's forced-step rule already tells those apart; the flag is a guard on top.
+- How often that's shown without trying: 2 of the 29 ring landings recorded before this day were walked off
+  mid-animation. One is enough, for every ring.
+
 ## Live scenarios still to run
 
 Steps 6 and 7 (side panel, suggestions, sets) and the aim margin are built and unit-tested but not yet confirmed in

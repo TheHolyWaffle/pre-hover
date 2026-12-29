@@ -1046,6 +1046,33 @@ public class RouteBookTest
 	}
 
 	@Test
+	public void animationsThatLetThePlayerGoAreStored()
+	{
+		Gson gson = new Gson();
+		RouteBook book = new RouteBook();
+		assertTrue(book.addFreeingAnimation(3266));
+		assertFalse(book.addFreeingAnimation(3266));
+		assertTrue(gson.toJson(book).contains("\"freeingAnimations\":[3266]"));
+		RouteBook loaded = RouteBook.fromJson(gson, gson.toJson(book));
+		assertTrue(loaded.freesPlayer(3266));
+		assertFalse(loaded.freesPlayer(714));
+		// From before there were any.
+		assertFalse(RouteBook.fromJson(gson, "{\"destinations\":[],\"targets\":[]}").freesPlayer(3266));
+	}
+
+	@Test
+	public void unreadableAnimationsThatLetGoDontTakeTheRoutesDown()
+	{
+		for (String broken : List.of("\"x\"", "{}", "[\"a\",3266,null]", "null", "7"))
+		{
+			RouteBook book = RouteBook.fromJson(new Gson(), "{\"destinations\":[{\"id\":1,\"landings\":"
+				+ "{\"1,2,0\":1}}],\"targets\":[],\"freeingAnimations\":" + broken + "}");
+			assertNotNull(broken, book.destination(1));
+			assertEquals(broken, broken.contains("3266"), book.freesPlayer(3266));
+		}
+	}
+
+	@Test
 	public void unreadableTimingsDontTakeTheRoutesDown()
 	{
 		for (String broken : List.of("{\"counts\":{\"ARRIVAL\":{\"oops\":2}}}", "{\"starts\":7}", "{\"counts\":[1]}",

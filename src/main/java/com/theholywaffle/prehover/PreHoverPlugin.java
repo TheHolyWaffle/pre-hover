@@ -678,7 +678,8 @@ public class PreHoverPlugin extends Plugin
 		}
 		else
 		{
-			routes.getTracker().animationStarted(client.getTickCount(), player.getSpotAnims().iterator().hasNext());
+			routes.getTracker().animationStarted(client.getTickCount(), player.getSpotAnims().iterator().hasNext(),
+				player.getAnimation());
 		}
 	}
 

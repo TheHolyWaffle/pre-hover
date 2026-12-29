@@ -1,5 +1,6 @@
 package com.theholywaffle.prehover.route;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -264,7 +265,7 @@ public class TransitionTrackerTest
 			t.tick(2 + i, at, at);
 		}
 		// 20 ticks after the click, right after reaching the rocks.
-		t.animationStarted(22, false);
+		t.animationStarted(22, false, -1);
 		t.tick(22, new Tile(3200, 3201, 0), new Tile(3200, 3201, 0));
 		assertTrue(t.getPending().containsAll(List.of(climb)));
 	}
@@ -486,7 +487,7 @@ public class TransitionTrackerTest
 		t.tick(8, ground, ground);
 		t.click(new ClickKey(ClickKey.Kind.OBJECT, 14927, "Climb-up", ground), 9);
 		t.tick(9, ground, ground);
-		t.animationStarted(10, false);
+		t.animationStarted(10, false, -1);
 		for (int tick = 10; tick < 13; tick++)
 		{
 			t.tick(tick, roof, roof);
@@ -634,6 +635,72 @@ public class TransitionTrackerTest
 	}
 
 	@Test
+	public void aWalkClickedAsTheGameStepsThePlayerOffTheLastRockDoesntFreeThemEarly() throws Exception
+	{
+		// The worst case for telling a walk off from forced movement: the step off is one a walk could make, after a
+		// still tick, and towards where the player clicked just before it.
+		JsonObject fixture = Fixtures.json("transition-troll-rocks-down-step-off.json");
+		JsonArray events = new JsonArray();
+		for (JsonElement el : fixture.getAsJsonArray("events"))
+		{
+			JsonObject e = el.getAsJsonObject();
+			int tick = e.has("tick") ? e.get("tick").getAsInt() : -1;
+			if (e.get("type").getAsString().equals("tick") && tick == 866)
+			{
+				JsonObject walk = new Gson().fromJson("{type: click, tick: 866, option: 'Walk here', target: '', action: WALK,"
+					+ " id: 0, itemId: 0, param0: 0, param1: 0}", JsonObject.class);
+				events.add(walk);
+			}
+			if (e.get("type").getAsString().equals("tick") && tick >= 866 && tick <= 868)
+			{
+				e.add("dest", new Gson().fromJson("[2835, 3693, 0]", JsonArray.class));
+			}
+			events.add(e);
+		}
+		fixture.add("events", events);
+		Replay r = Replay.of(new RouteBook(), fixture);
+		assertEquals(List.of(867), r.freedOn);
+	}
+
+	@Test
+	public void aClickShowsAnAnimationLetsGoThoughItPlaysOn() throws Exception
+	{
+		Replay r = Replay.of("countdown-fairy-ring-zanaris.json");
+		List<Integer> rings = new ArrayList<>();
+		for (Arrival a : r.arrived)
+		{
+			if (a.getTrigger().get(0).getOption().startsWith("Ring-"))
+			{
+				rings.add(a.getTick());
+			}
+		}
+		assertEquals(List.of(1490, 1524, 1549, 1576, 1602, 1624, 1646), rings);
+		// The first time, the arrival animation still seemed to hold the player, until a walk clicked a tick
+		// after landing moved them on the next: known a tick later still, once they walked on. From then on it lets go.
+		assertTrue(r.freedOn.contains(1491));
+		assertTrue(r.book.freesPlayer(3266));
+		for (int ring : rings.subList(1, rings.size()))
+		{
+			assertTrue("ring at " + ring, r.freedOn.contains(ring + 1));
+		}
+	}
+
+	@Test
+	public void aWalkOffNeedsTheWalkFlag() throws Exception
+	{
+		// Recorded before the flag was: the first trip's walk off proves nothing, so the animation holds the player to its end.
+		JsonObject fixture = Fixtures.json("countdown-fairy-ring-zanaris.json");
+		for (JsonElement el : fixture.getAsJsonArray("events"))
+		{
+			el.getAsJsonObject().remove("dest");
+		}
+		Replay r = Replay.of(new RouteBook(), fixture);
+		assertFalse(r.book.freesPlayer(3266));
+		assertFalse(r.freedOn.contains(1491));
+		assertTrue(r.freedOn.contains(1494));
+	}
+
+	@Test
 	public void theRocksClickedTheTickAfterTheStepOffDoNothing() throws Exception
 	{
 		Replay r = Replay.of("transition-troll-rocks-down-click-after-step-off.json");
@@ -683,13 +750,13 @@ public class TransitionTrackerTest
 		Tile here = new Tile(1248, 3726, 0);
 		t.tick(1, here, here);
 		t.click(new ClickKey(ClickKey.Kind.ITEM, 9810, "Teleport", null), 2);
-		t.animationStarted(2, true);
+		t.animationStarted(2, true, -1);
 		t.tick(2, here, here);
 		t.animationEnded(5);
 		t.tick(5, here, here);
 		t.click(new ClickKey(ClickKey.Kind.OBJECT, 409, "Pray-at", new Tile(1249, 3726, 0)), 6);
 		t.tick(6, here, here);
-		t.animationStarted(7, false);
+		t.animationStarted(7, false, -1);
 		assertEquals(1, r.landed.size());
 		t.tick(7, here, here);
 		assertEquals(7, t.getFreeTick());
@@ -908,7 +975,7 @@ public class TransitionTrackerTest
 		ClickKey drink = new ClickKey(ClickKey.Kind.OBJECT, 29241, "Drink", new Tile(1967, 7040, 2));
 		r.tracker.tick(100, pool, pool);
 		r.tracker.click(drink, 101);
-		r.tracker.animationStarted(102, false);
+		r.tracker.animationStarted(102, false, -1);
 		r.tracker.tick(102, pool, pool);
 		r.tracker.animationEnded(104);
 		r.tracker.tick(104, pool, pool);
@@ -944,7 +1011,7 @@ public class TransitionTrackerTest
 		ClickKey next = new ClickKey(ClickKey.Kind.OBJECT, 33176, "Pick", new Tile(1240, 3729, 0));
 		r.tracker.tick(100, patch, patch);
 		r.tracker.click(pick, 100);
-		r.tracker.animationStarted(101, false);
+		r.tracker.animationStarted(101, false, -1);
 		r.tracker.tick(101, patch, patch);
 		r.tracker.click(next, 102);
 		r.tracker.animationEnded(103);
@@ -961,7 +1028,7 @@ public class TransitionTrackerTest
 		ClickKey cape = new ClickKey(ClickKey.Kind.TAB, 25362448, "Teleport Farming cape(t)", null);
 		r.tracker.tick(100, here, here);
 		r.tracker.click(cape, 100);
-		r.tracker.animationStarted(101, true);
+		r.tracker.animationStarted(101, true, -1);
 		r.tracker.tick(101, here, here);
 		r.tracker.animationEnded(104);
 		r.tracker.tick(104, there, there);

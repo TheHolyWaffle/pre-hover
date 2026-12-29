@@ -69,8 +69,18 @@
   wall) holds them. A teleport by spell, cape, jewellery or other item (its animation with a teleport graphic, over by
   then) frees the player on the tick it lands: every click made in the tick after worked at once (observations.md,
   2026-12-22). Except into the house, which moves the player again a tick later, and with the ectophial, which the
-  player refills: those stay with the rule above. A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
-  the way. Always measured per tick at runtime, never taken from what's stored: how long a transition holds the player
+  player refills: those stay with the rule above. An animation that plays on after landing holds the player unless a
+  click has shown it doesn't: a fairy ring's arrival animation (3266) plays to 4 ticks after landing, yet clicks work
+  from a tick after (observations.md, 2026-12-29). A click shows it when it walks a player still held off: they stood
+  still last tick and now take a step a walk can make, not a forced one (the step off the Troll Stronghold rocks'
+  last rock, after a still tick, is one a walk could make too), towards the walk flag
+  (`client.getLocalDestinationLocation()`), with a click since the landing, and not on the scene load's own move a tick
+  after it. The next tick bears it out: still standing, or on towards the flag. Then the free tick is the tick before
+  that step, and the animation playing is stored as one that lets go (`freeingAnimations`), for every way in. None are built in: until a
+  click comes early enough to show it, the free tick stays at the animation's end. Without the
+  flag nothing counts.
+  A climb's last change of plane counts as free once its animation has ended, and a tightrope's last step onto walkable ground does even while the player is still drawn on
+  the way. Always measured per tick at runtime, never taken from what's stored but for the animations that let go: how long a transition holds the player
   differs per obstacle (1 to 3 ticks after landing on the Seers' rooftop). See observations.md, 2026-12-15. What's
   stored only feeds the countdown's estimate, see "Expecting the free tick". Where the camera looks then,
   from the player's tile in local units, is stored per destination (`freeFocus`), but not for a teleport that frees the
@@ -144,7 +154,8 @@ For the countdown (`FreeTicks`, `Progress`). An estimate only: nothing glows or 
   where the transition starts, the tick before the click at the earliest), its **animation** starting, and the
   **arrival**. Each is a histogram (`ticks → count`, 8 at most). Each trip that takes another number of ticks
   takes one off, so a wrong timing wears out in a few trips whatever caused it, and a route whose timing changed is
-  learned again (`countdown-troll-rocks-hangs.json`). A number counts once it was timed twice and it holds 80% of the
+  learned again (`countdown-troll-rocks-hangs.json`). Timings later than a free tick that came while an animation known to
+  let go played on are dropped at once: they were taken from that animation's end, before a click showed it lets go. A number counts once it was timed twice and it holds 80% of the
   counts; from the start, a tick more counts as the same, as the server gets a click made late in a
   tick on the next one. Counted whether or not the countdown is on, so it works as soon as it's turned on. When the
   client hangs it may skip ticks, and the count comes out too low (climbs down the Troll Stronghold rocks, 3.6 s each:
@@ -175,6 +186,7 @@ Destination { ..., firstClickArrivals: {click: [arrival]}, muted, standIn: [dx, 
 Target      { id, destinationId, name, objects: [ObjectSnapshot], option, style, sets: [setId],
               state: SUGGESTED|ON|OFF|HIDDEN, source: MANUAL|LEARNED, suggestedMs, suggestedAfter, seen }
 TargetSet   { id, name, on }
+RouteBook   { destinations, targets, sets, nextId, freeingAnimations: [animationId] }
 ObjectSnapshot { objectId, worldPoint, orientation, hull: [[dx, dy, dz]...] }
 ```
 

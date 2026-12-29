@@ -92,6 +92,31 @@ public class FreeTicks
 		}
 	}
 
+	/**
+	 * Drops the timings from when the arrival's animation was still taken to hold the player to its end, now that they
+	 * turn out to be free on {@code free} while it plays. Wearing out one by one, they'd keep the countdown away for up
+	 * to 7 trips. Only when there are any, which a later free tick after the arrival shows: ticks from the other
+	 * moments may vary for other reasons.
+	 */
+	void dropLater(Progress p, int free)
+	{
+		int afterArrival = free - p.getArrivalTick();
+		if (counts.getOrDefault(From.ARRIVAL, Map.of()).keySet().stream().anyMatch(ticks -> ticks > afterArrival))
+		{
+			dropLater(From.START, p.getStartTick(), free);
+			dropLater(From.ANIMATION, p.getAnimationTick(), free);
+			dropLater(From.ARRIVAL, p.getArrivalTick(), free);
+		}
+	}
+
+	private void dropLater(From from, int tick, int free)
+	{
+		if (tick >= 0 && counts.containsKey(from))
+		{
+			counts.get(from).keySet().removeIf(ticks -> ticks > free - tick && !fits(from, ticks, free - tick));
+		}
+	}
+
 	private void trimStarts()
 	{
 		while (starts.size() > MAX_STARTS)
