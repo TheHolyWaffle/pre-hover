@@ -38,17 +38,23 @@ final class PanelActions implements PreHoverPanel.Actions
 		this.icons = icons;
 	}
 
+	/** Uses {@code routes} from now on. The panel's rows are the old ones': their IDs may be others' in these. */
 	void attach(Routes routes, PreHoverPanel panel)
 	{
 		this.routes = routes;
 		this.panel = panel;
+		swing.execute(panel::clear);
 	}
 
 	/** The panel asks for the routes as it opens: it got none while it was closed. */
 	@Override
 	public void opened()
 	{
-		clientThread.execute(this::refresh);
+		clientThread.execute(() ->
+		{
+			refresh();
+			swing.execute(panel::openOnSuggestions);
+		});
 	}
 
 	/** Sends a copy of the routes to the panel. Client thread. */

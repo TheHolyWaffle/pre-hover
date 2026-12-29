@@ -127,7 +127,7 @@ class PreHoverPanel extends PluginPanel
 	/** Changes to the routes, carried out on the client thread. */
 	interface Actions
 	{
-		/** The panel opened: {@link PreHoverPanel#show} it the routes, which it isn't while closed. */
+		/** The panel opened: {@link #show} it the routes, which it isn't while closed, then {@link #openOnSuggestions}. */
 		void opened();
 
 		void setState(int targetId, Target.State state);
@@ -247,8 +247,6 @@ class PreHoverPanel extends PluginPanel
 	private Tab tab = Tab.SHOWN;
 	@Getter
 	private volatile boolean open;
-	/** Whether it has yet to be shown the routes as they are, since it opened. */
-	private boolean opening;
 	/** Called when the panel closes. */
 	@Setter
 	private Runnable onClose = () -> { };
@@ -416,13 +414,11 @@ class PreHoverPanel extends PluginPanel
 		return "target:" + t.getId();
 	}
 
-	/** Opens on the suggestions while there are new ones, once {@link #show} has the routes as they are. */
 	@Override
 	public void onActivate()
 	{
 		open = true;
 		hiddenOpen = false;
-		opening = true;
 		draw();
 		actions.opened();
 	}
@@ -457,15 +453,24 @@ class PreHoverPanel extends PluginPanel
 			view = next;
 			draw();
 		}
-		if (opening)
-		{
-			opening = false;
-			if (unseen() > 0)
-			{
-				select(Tab.SUGGESTED);
-			}
-		}
 		seeSuggestions();
+	}
+
+	/** Goes to new suggestions, once the panel opened and shows the routes. Swing thread only. */
+	void openOnSuggestions()
+	{
+		if (open && tab != Tab.SUGGESTED && unseen() > 0)
+		{
+			select(Tab.SUGGESTED);
+			seeSuggestions();
+		}
+	}
+
+	/** Drops the routes shown, until it's shown others. Swing thread only. */
+	void clear()
+	{
+		view = new View(List.of(), List.of());
+		draw();
 	}
 
 	private void seeSuggestions()
